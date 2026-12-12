@@ -1,0 +1,38 @@
+{
+  "productName": "拾念",
+  "version": "0.1.0",
+  "identifier": "local.shinian.desktop",
+  "build": { "frontendDist": "./dist" },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "拾念", "width": 1180, "height": 780, "minWidth": 480, "minHeight": 500 },
+      {
+        "label": "quick",
+        "title": "快速输入",
+        "visible": false,
+        "width": 560,
+        "height": 365,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "center": true
+      },
+      {
+        "label": "toast",
+        "visible": false,
+        "width": 310,
+        "height": 50,
+        "decorations": false,
+        "focus": false,
+        "focusable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": { "icon": ["icons/icon.ico"] }
+}

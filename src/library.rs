@@ -1,0 +1,132 @@
+use crate::{uuid, Result, INVALID};
+use rusqlite::{Connection, OpenFlags};
+use serde::{Deserialize, Serialize};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+const UNAVAILABLE: &str = "LIBRARY_UNAVAILABLE";
+fn home() -> PathBuf {
+    PathBuf::from(env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA")).join("Shinian")
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub path: PathBuf,
+    pub library_id: String,
+    pub flash: String,
+    pub quick: String,
+    pub source: bool,
+    pub read: bool,
+    pub write: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            path: home().join("Library"),
+            library_id: String::new(),
+            flash: "Ctrl+Alt+C".into(),
+            quick: "Ctrl+Alt+I".into(),
+            source: true,
+            read: false,
+            write: false,
+        }
+    }
+}
+impl Settings {
+    pub fn load() -> Result<Self> {
+        let data = fs::read(home().join("settings.json")).map_err(|_| UNAVAILABLE)?;
+        serde_json::from_slice(&data).map_err(|_| UNAVAILABLE)
+    }
+    pub fn save(&self) -> Result<()> {
+        let dir = home();
+        let tmp = dir.join("settings.tmp");
+        fs::create_dir_all(&dir)
+            .and_then(|_| fs::write(&tmp, serde_json::to_vec_pretty(self)?))
+            .and_then(|_| fs::rename(tmp, dir.join("settings.json")))
+            .map_err(|_| "WRITE_FAILED")
+    }
+    pub fn open(&self) -> Result<Connection> {
+        if self.library_id.is_empty() {
+            return Err(UNAVAILABLE);
+        }
+        let (db, id) = open(&self.path)?;
+        if id != self.library_id {
+            return Err(UNAVAILABLE);
+        }
+        Ok(db)
+    }
+    pub fn select(&self, path: PathBuf, mode: &str) -> Result<Self> {
+        if !path.is_absolute() {
+            return Err(INVALID);
+        }
+        let file = path.join("items.db");
+        if mode != "open" {
+            if mode == "migrate" && (path.starts_with(&self.path) || self.path.starts_with(&path)) {
+                return Err(INVALID);
+            }
+            fs::create_dir_all(&path).map_err(|_| UNAVAILABLE)?;
+            if fs::read_dir(&path)
+                .map_err(|_| UNAVAILABLE)?
+                .next()
+                .is_some()
+            {
+                return Err("NOT_EMPTY");
+            }
+            match mode {
+                "create" => {
+                    let db = Connection::open(&file).map_err(|_| UNAVAILABLE)?;
+                    db.execute_batch(include_str!("schema.sql"))
+                        .map_err(|_| UNAVAILABLE)?;
+                    db.execute("INSERT INTO library VALUES(?)", [uuid()])
+                        .map_err(|_| UNAVAILABLE)?;
+                }
+                "migrate" => self
+                    .open()?
+                    .backup("main", &file, None)
+                    .map_err(|_| "WRITE_FAILED")?,
+                _ => return Err(INVALID),
+            }
+        }
+        let (db, id) = open(&path)?;
+        if db
+            .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .as_deref()
+            != Ok("ok")
+        {
+            return Err(UNAVAILABLE);
+        }
+        db.execute_batch("BEGIN IMMEDIATE; UPDATE library SET id=id; ROLLBACK;")
+            .map_err(|_| UNAVAILABLE)?;
+        let mut next = self.clone();
+        if mode != "migrate" {
+            next.read = false;
+            next.write = false
+        }
+        next.path = path;
+        next.library_id = id;
+        Ok(next)
+    }
+}
+fn open(path: &Path) -> Result<(Connection, String)> {
+    let db = Connection::open_with_flags(path.join("items.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|_| UNAVAILABLE)?;
+    db.busy_timeout(Duration::from_millis(350))
+        .map_err(|_| UNAVAILABLE)?;
+    db.pragma_update(None, "foreign_keys", true)
+        .map_err(|_| UNAVAILABLE)?;
+    if db.is_readonly("main").map_err(|_| UNAVAILABLE)? {
+        return Err(UNAVAILABLE);
+    }
+    let id = db
+        .query_row(
+            "SELECT id FROM library,pragma_user_version WHERE user_version=1",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|_| UNAVAILABLE)?;
+    Ok((db, id))
+}

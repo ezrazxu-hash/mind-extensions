@@ -1,0 +1,27 @@
+[package]
+name = "shinian"
+version = "0.1.0"
+edition = "2021"
+default-run = "desktop"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "2.10", features = ["tray-icon","custom-protocol"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+rusqlite = { version = "0.37", features = ["bundled","backup"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+arboard = "3"
+image = {version="0.25",default-features=false,features=["png","jpeg","bmp","webp"]}
+base64 = "0.22"
+rfd = "0.15"
+windows-sys = {version="0.61",features=["Win32_UI_WindowsAndMessaging","Win32_System_Threading","Win32_System_DataExchange","Win32_UI_Input_KeyboardAndMouse"]}
+
+[profile.dev]
+debug = 0

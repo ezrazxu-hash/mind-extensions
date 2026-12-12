@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拾念 · 想法收集器</title>
+<style>
+*{box-sizing:border-box}body{--g:#116c60;--line:#e3e9e7;--m:#62736f;--wash:#e4f3ed;margin:0;font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;color:#1c302e;display:grid;grid-template-columns:clamp(195px,17vw,260px) clamp(315px,28vw,450px) 1fr;grid-template-rows:72px 1fr;height:100dvh}
+button,input,textarea,select{font:inherit;color:inherit;border-radius:8px}button{background:none;border:none;cursor:pointer;padding:8px 11px;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background .15s}
+button:hover{background:#edf3f1}button:disabled{opacity:.45;cursor:default}button.primary{background:var(--g);color:white}button.primary:hover{background:#085349}svg{width:18px;height:18px;flex:none}input,select,textarea,.outline{background:white;border:1px solid #d8e1de;padding:8px 11px;min-width:0}input,textarea{width:100%}textarea{resize:vertical}label{display:block;margin:14px 0 5px;color:var(--m)}:focus-visible{outline:2px solid #249887;outline-offset:1px}
+aside,section,article{min-width:0;overflow:auto}aside{grid-row:1/3;background:#f2f7f4;display:flex;flex-direction:column;padding:0 14px 12px}aside,section{border-right:1px solid var(--line)}.brand,.row,header,footer{display:flex;align-items:center;gap:10px}.brand{height:72px;flex:none;font-size:21px;font-weight:700;padding-left:10px;letter-spacing:2px}.brand svg{width:33px;height:33px}.brand small{letter-spacing:0;font-weight:400}
+aside button{width:100%;justify-content:start;padding:9px 13px;gap:13px;margin:1px 0;overflow-wrap:anywhere}aside button.active,.active{background:#d9eee5;color:#096557;font-weight:600}.cap,small,.muted,time{font-size:12px;color:var(--m)}.cap{margin:21px 12px 8px;letter-spacing:1px}.dot{width:9px;height:9px;border-radius:50%;margin:0 5px;flex:none}.scape{margin:auto -14px 12px;width:calc(100% + 28px);height:auto;min-height:64px}
+header{grid-column:2/4;padding:0 24px;border-bottom:1px solid var(--line)}.search{background:#f4f6f6;display:flex;align-items:center;padding:0 12px;border-radius:9px;color:var(--m);width:min(48%,520px);margin-right:auto}.search input{background:none;border:0;outline:none}.search:focus-within{box-shadow:0 0 0 2px var(--g)}kbd{font:12px 'Segoe UI',sans-serif;border:1px solid #dce4e1;padding:1px 6px;border-radius:5px;white-space:nowrap;background:white;color:var(--m)}
+section{padding:18px 13px}.between{justify-content:space-between}.wrap,footer{flex-wrap:wrap}h2,h3,h1,p{margin:0}h2{font-size:19px}h1{font-size:clamp(23px,2vw,32px);line-height:1.45;margin:20px 0 14px;letter-spacing:-.5px}.listHeading{padding:0 9px 10px}.item{display:block;text-align:left;width:100%;padding:15px;border-radius:10px;margin:3px 0}.item.chosen{background:#e8f5f0;box-shadow:inset 0 0 0 1px #b6ded0}.item b,.line{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.item b{font-size:15px}.line{color:#576966;margin:5px 0 10px;font-size:13px}.item .row{gap:6px}.item svg{width:15px;height:15px}.gold{color:#b8790c}.gold svg{fill:#f9c45d}.right{margin-left:auto}
+article{padding:19px clamp(22px,3.6vw,78px) 45px;overflow-wrap:anywhere}.tools{padding-bottom:16px;border-bottom:1px solid var(--line);gap:2px}.tools button{color:#50615d}.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;border-radius:6px;padding:3px 9px;background:var(--wash);color:var(--g)}.tag{background:#f1f3f6;color:#485870}.meta{color:var(--m);font-size:13px;margin-bottom:18px}.body{white-space:pre-wrap;font-size:16px;line-height:1.95;margin:27px 0}.note{padding:18px 21px;background:#f3f8f5;border-radius:10px;margin-bottom:25px;white-space:pre-wrap;line-height:1.9}.note b{color:var(--g);margin-bottom:7px}footer{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}.empty{text-align:center;margin:16vh 0;color:var(--m)}.empty p{margin-bottom:20px}
+dialog{color:inherit;border:0;border-radius:16px;width:min(540px,94vw);padding:25px;box-shadow:0 20px 75px #10282123}dialog::backdrop{background:#19353050;backdrop-filter:blur(3px)}dialog h2{margin-bottom:12px}dialog footer{justify-content:end}dialog button.full{width:100%;justify-content:start}dialog p{margin:10px 0}#toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#153d36;color:white;border-radius:10px;padding:11px 20px;z-index:20}#toast:empty,.mobile{display:none}#toast button{color:#bcfce8;padding:0 6px}#toast button:hover{background:#14574b}.filters select{max-width:100%;font-size:13px;flex:auto}.filters{margin:8px}.task{text-align:left;justify-content:start;width:100%}input[type=checkbox]{width:auto}pre{overflow:auto;background:#f2f5f4;padding:12px}
+@media(max-width:950px){body{grid-template-columns:190px 1fr}header{grid-column:2}article{display:none}body.read article{display:block}body.read section{display:none}.mobile{display:inline-flex}header{padding:0 10px}.search{flex:1}kbd,header small{display:none}}
+@media(max-width:640px){body{grid-template-columns:1fr;grid-template-rows:60px auto 1fr}header{grid-column:1;grid-row:1}aside{grid-row:2;flex-direction:row;padding:5px;gap:5px}aside button{width:auto;white-space:nowrap}.brand,.cap.side,.scape{display:none}#nav,#tags{display:flex}header{gap:3px}header button{font-size:12px;white-space:nowrap}.search{min-width:42px}header button{padding:8px}.tools{flex-wrap:wrap}.tools button{padding:7px}.tools small{display:none}#toast{width:max-content;max-width:95%}}
+#tagManager{margin-top:12px;color:var(--g);font-weight:600}
+#tagManager span{font-size:18px}
+#options,#catalog{margin:16px 0;max-height:42vh;overflow:auto;padding:3px}
+#tagError{color:#a03120;margin-top:6px}
+#modal button{flex-shrink:0}
+#options button,.tagRow b{overflow-wrap:anywhere;max-width:100%}
+.tagRow{border-bottom:1px solid var(--line);padding:7px 0;gap:4px}
+.tagRow small{white-space:nowrap}
+#stopRename[hidden]{display:none}
+#tags button{flex-shrink:0}
+@media(max-width:640px){#tagManager{margin-top:0}#modal{padding:16px}.tagRow button{padding:6px}}
+.entry{position:relative}.entry .item{padding-right:44px}
+.more{letter-spacing:1px;color:#536662;min-width:38px;min-height:36px;font-size:12px}
+#actions{position:fixed;inset:auto;margin:0;padding:0;width:176px;border:1px solid var(--line);border-radius:11px;box-shadow:0 8px 30px #10282124}
+#actions::backdrop{background:transparent;backdrop-filter:none}
+#actions>div{padding:6px}
+#actions button{width:100%;justify-content:start;min-height:42px}
+#actions .danger{border-top:1px solid var(--line);margin-top:4px}
+#actions button:focus:not(:focus-visible){outline:none}
+.entry>.more{position:absolute;right:4px;top:9px;color:#73817d}
+.danger,.tools .danger,#removalError{color:#ad3934}
+button.danger:hover{background:#fcebea;color:#a9322e}
+button.destructive{background:#ad3934}button.destructive:hover{background:#872820}
+.confirmBody{overflow-wrap:anywhere}.confirmBody input{width:auto;flex:none}
+.tools{flex-wrap:wrap}.task{min-width:0;overflow-wrap:anywhere}
+#modal.preferences{width:min(650px,95vw);max-height:92dvh;overflow-wrap:anywhere}
+.prefTabs{display:flex;gap:4px;margin:4px 0 22px;border-bottom:1px solid var(--line);padding-bottom:12px;flex-wrap:wrap}
+.prefTabs button{font-size:13px}
+.preferences h3{margin-top:12px}
+.notice,.ruleCard{padding:14px;border:1px solid var(--line);border-radius:10px;margin:14px 0}
+.notice{background:#eff7f4;font-size:13px;color:#225a50}
+.ruleCard label{margin:0;flex:none}.ruleCard input,.preferences input[type=checkbox]{accent-color:var(--g)}
+.ruleCard p{font-size:13px;color:var(--m)}
+.preferences .grow{flex:1;min-width:0}
+#prefError{color:#aa382e;margin-top:10px}
+@media(max-width:540px){.prefTabs button{padding:6px}.preferences .grow{flex-basis:100%}.preferences .row{flex-wrap:wrap}}
+.programFilter{position:relative;min-width:0;max-width:58%;margin-left:auto;color:var(--m);gap:0}
+.programFilter svg{position:absolute;left:10px;width:16px;pointer-events:none}
+.programFilter select{width:100%;padding:6px 8px 6px 32px;font-size:13px;cursor:pointer;text-overflow:ellipsis}
+.programFilter select:hover{border-color:var(--g)}
+.programFilter.filtered{background:var(--wash);color:var(--g);border-radius:8px}
+.programFilter.filtered select{background:transparent;border-color:transparent;font-weight:600}
+.inboxHeading h2,.inboxHeading small{white-space:nowrap}
+</style>
+<aside><div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#106f60"/><path d="M7 18Q18 18 18 29Q7 29 7 18" fill="#95e4bd"/><path d="M13 17Q14 6 29 7Q28 22 19 23L24 13L17 19Z" fill="white"/></svg>拾念 <small>个人空间</small></div>
+<div class="cap side">工作台</div><div id="nav"></div><button id="tagManager" onclick="manageTags()">标签管理 <span class="right">＋</span></button><div id="tags"></div>
+<svg class="scape" viewBox="0 0 240 112" aria-hidden="true"><circle cx="159" cy="41" r="19" fill="#f3d6a1"/><path fill="#dcece4" d="M0 78Q28 70 65 44T159 59T240 33V112H0"/><path fill="#c6dfd5" d="M0 45Q50 60 81 79T185 66T240 47V112H0"/><path fill="#a2cbbf" d="M0 69Q35 57 106 89T240 75V112H0"/><path fill="#79afa1" d="M0 78Q40 76 87 99T240 86V112H0"/><path stroke="#628f84" fill="none" d="M65 24l6 3 6-5m10 10 4 2 5-4"/></svg>
+<button onclick="settings()" id="setup"></button></aside>
+<header><div class="search" id="find"><input aria-label="搜索" id="q" placeholder="搜索全部内容" autocomplete="off"><kbd>Ctrl K</kbd></div><button class="outline" onclick="location.hash='shortcuts'" aria-label="快捷键体验">快捷键</button><small id="local">本地原型</small><button class="outline" id="flash" onclick="tray()">闪存</button><button class="primary" id="add" onclick="quick()">快速记录</button></header>
+<section id="list"></section><article id="detail"></article><dialog id="modal"></dialog><div role="status" id="toast"></div>
+<style>
+#stage{display:none}
+body.demo{display:block}
+.demo>aside,.demo>section,.demo>article,.demo>header{display:none}
+.demo #stage{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100dvh;background:#191f2b;color:#d4dce8}
+#editor{display:flex;flex-direction:column;min-width:0;min-height:0}
+#editor .bar{padding:14px 20px;background:#121722;color:#aab6c9;font-size:13px}
+.lamp{width:9px;height:9px;border-radius:50%;background:#81c5b2;box-shadow:16px 0 #dab778,32px 0 #7e93b0;margin-right:42px}
+#file{padding:11px 24px;border-top:2px solid #69c8ae;width:max-content;color:#b1e9da;background:#202837}
+#code{resize:none;flex:1;color:#d4dfee;border:0;border-radius:0;background:#191f2b;outline:none;font:16px/2 Consolas,monospace;padding:32px 5%;caret-color:#80f6d4;tab-size:2}
+#code::selection{background:#35577e;color:white}
+#terminal{border-top:1px solid #343e50;padding:20px 5%;font:14px/2 Consolas,monospace;color:#a2b4cd}
+#terminal b{color:#83dbbb}
+#panel{background:#f6f9f7;color:#213b36;overflow:auto;padding:28px 24px}
+#panel h2{font-size:24px;margin:28px 0 6px}
+#panel p{color:#576965;font-size:13px;margin-bottom:20px}
+#panel .shortcut{width:100%;padding:15px 12px;margin:6px 0;justify-content:space-between;background:white;border:1px solid #d8e4df;color:#105b50;font-weight:600}
+#panel .shortcut:hover{border-color:#228274;background:#eaf6f1}
+#panel select{width:100%}
+#panel .back{padding:0;color:var(--g)}
+#sample{margin:8px 0 22px;padding:12px;background:#e6efeb;border-radius:8px;font:13px/1.6 Consolas,monospace;overflow-wrap:anywhere}
+#panel hr{border:0;border-top:1px solid #dce5e1;margin:22px 0}
+#modal.capture{padding:20px 23px;width:min(575px,94vw)}
+.capture::backdrop{background:#06162f38;backdrop-filter:none}
+.capture textarea{font-size:17px;border:0;outline:none;background:#f6f9f8;padding:15px;resize:none}
+.capture textarea:focus{box-shadow:inset 0 0 0 1px #75ad9f}
+.capture #why{margin-top:6px;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.capture footer{margin-top:12px;padding-top:12px}
+.capture label{margin:0;display:flex;align-items:center;gap:4px}
+.capture input[type=checkbox]{accent-color:var(--g)}
+.capture #submit{gap:12px}
+.capture #submit kbd{background:transparent;color:white;border-color:#ffffff66}
+#warning{color:#993b26;background:#fff1ea;border-radius:7px;padding:9px;margin-top:10px}
+#warning:empty{display:none}
+.demo #toast{left:calc((100% - 340px)/2);box-shadow:0 8px 28px #0003;background:#f1fff9;color:#125748;font-weight:600}
+.demo #toast button{color:#106558;text-decoration:underline}
+.demo #toast button:hover{background:#d3eee3}
+@media(max-width:800px){.demo #stage{grid-template-columns:1fr;grid-template-rows:42dvh auto}#terminal{display:none}#panel{padding:14px 20px}#panel h2{margin-top:10px}#code{font-size:13px;padding:10px 20px}.demo #toast{left:50%;bottom:59dvh}#stage kbd,.capture kbd{display:inline}}
+</style>
+<div id="stage">
+<div id="editor">
+<div class="bar row"><span class="lamp"></span>mind-extensions　 /　 Visual Studio Code</div>
+<div id="file">TS　 session.ts</div>
+<textarea id="code" aria-label="模拟编辑器，可输入和选择文本" spellcheck="false">// 会话管理 · 重构登录流程
+export async function getSession(userId: string) {
+  const session = await cache.get(userId)
+
+  if (!session) {
+    return await loadSession(userId)
+  }
+
+  return session
+}
+
+// 下一步：为缓存未命中补充测试</textarea>
+<div id="terminal">终端　　输出　　调试控制台<br>› npm test<br><b>✓ 12 tests passed</b>　 0.42s</div>
+<div class="bar row">⑂ main <span class="right" id="pos"></span>　 UTF-8　 TypeScript</div>
+</div>
+<div id="panel">
+<button class="back" onclick="location.hash='P03'">← 返回收件箱</button>
+<h2>快捷键体验</h2>
+<p>在模拟编辑器中放好光标，按下快捷键或点击下方按钮。保存后，接着在原处输入。</p>
+<button class="shortcut" onclick="quick()">快速记录 <kbd>Ctrl + Alt + I</kbd></button>
+<button class="shortcut" onclick="flash()">剪贴板闪存 <kbd>Ctrl + Alt + C</kbd></button>
+<hr>
+<label for="scenario">模拟场景</label>
+<select id="scenario"><option value="normal">正常保存</option><option value="empty">闪存 · 剪贴板为空</option><option value="deny">闪存 · 读取失败</option><option value="fail">首次写入失败，重试恢复</option></select>
+<label>模拟剪贴板 · 仅本页</label>
+<div id="sample">const session = await cache.get(userId)</div>
+<p>选中代码并按 Ctrl+C 可替换示例。闪存只读取这里的文本，不读取系统剪贴板。</p>
+<button class="outline" onclick="location.hash='P04'">搜索记录　<kbd>Ctrl K</kbd></button>
+</div></div>
+<script>
+const $=id=>document.getElementById(id), esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const paths={
+收件箱:'M3 13l4-9h10l4 9v7H3z M3 13h5l2 3h4l2-3h5',
+全部内容:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+重点关注:'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+提醒:'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0M12 1v2',
+待办:'M20 12v8H4V4h12M9 10l4 4 8-10',
+周期回顾:'M4 10a8 8 0 1 1 2 8M4 4v6h6M12 7v5l3 2',
+归档:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+回收站:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',思维存档:'M3 6h7l2 2h9v12H3z',设置:'M3 6h7m4 0h7M3 18h12m4 0h2M3 12h2m4 0h12M14 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M9 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M19 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+搜索:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',加:'M5 12h14M12 5v14',闪存:'M14 2L4 14h7l-1 8 10-13h-7z',
+编辑:'M4 15L16 3l5 5L9 20l-6 1zM13 6l5 5',复制:'M9 9h12v12H9zM5 15H3V3h12v2',思考:'M9 17h6c0-4 4-4 4-9a7 7 0 0 0-14 0c0 5 4 5 4 9M10 21h4',来源:'M3 4h18v13H3zM8 21h8M12 17v4'}
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="'+paths[k]+'"/></svg>'
+for(let [id,k] of [['find','搜索'],['add','加'],['flash','闪存'],['setup','设置']])$(id).insertAdjacentHTML('afterbegin',icon(k)+(id=='setup'?'设置':''))
+const now=Date.now(),day=86400000,key='idea-demo-v1',q=$('q'),m=$('modal')
+function item(id,title,body,note,src,tags,type,age){return {id,title,body,note,src,tags,type,time:now-age*60000,status:'未整理',tasks:[]}}
+let data=[
+item(1,'Agent 为什么会遗忘架构约束？','上下文压缩之后，Agent 还能记住项目最初的设计约束吗？\n\n今天在重构登录模块时，第二轮方案又引入了已经明确排除的全局状态。想弄清楚，约束是在压缩时被省略了，还是在生成方案时没有被引用。','下次保留压缩前后的两份上下文，用同一个任务做对照。先检查约束是否还在，再比较实现方案。','Codex',['Agent','架构设计'],'问题',8),
+item(2,'Session 要独立成服务吗？','两个项目需要共享登录，现有的会话管理还能复用吗？','先梳理两个项目的登录流程。','VS Code',['架构设计'],'问题',59),
+item(3,'让收集动作更轻一点','能不能只按一个键，就把选中的段落存起来？','保存后留在当前页面。','手动输入',['产品灵感'],'想法',155),
+item(4,'关于渐进式披露的设计笔记','把不常用的选项留给用户需要它们的时候。','可以用在快速记录浮窗。','浏览器',['产品灵感'],'参考',1448),
+item(5,'Rust Workspace 的依赖管理','[workspace.dependencies]\nserde = "1"','','VS Code',['开发'],'知识',1512),
+item(6,'想法收集器 · 产品讨论','原始讨论包含产品界面、架构图和交互组件。','保留原始表现形式，同时支持检索正文。','浏览器',['产品灵感'],'资料',3100),
+item(7,'整理旧项目的说明文档','保留常用命令与依赖清单。','','手动输入',['开发'],'想法',5200)]
+data[0].star=data[3].star=true;data[1].tasks=['梳理两个项目的登录流程'];data[2].alarm=now+day;data[5].file=true;data[6].arch=true
+let source=true,view='收件箱',id=1,rows=[],tags=[],filter={},draft='',why='',timer,skip=[],memory=false,back
+try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;tags=saved.tags||[]}}catch{memory=true}
+function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags}));memory=false}catch{memory=true}draw()}
+function say(s,action=''){clearTimeout(timer);$('toast').innerHTML=esc(s)+action;timer=setTimeout(()=>$('toast').textContent='',3500)}
+const title=x=>x.title||x.body.trim().split('\n')[0],current=()=>data.find(x=>x.id===id),date=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),state=x=>x.arch?'归档':x.status
+function go(v,n){view=v;id=n;filter={};q.value='';skip=[];document.body.classList.toggle('read',!!n);draw();$('list').scrollTop=0;$('detail').scrollTop=0}
+function pick(n){id=n;document.body.classList.add('read');draw();$('detail').scrollTop=0}
+function choose(k,opts){return '<select aria-label="'+k+'" onchange="filter[\''+k+'\']=this.value;draw()"><option value="">全部'+k+'</option>'+opts.map(o=>'<option '+(filter[k]===o?'selected':'')+'>'+esc(o)+'</option>').join('')+'</select>'}
+function setProgram(value){
+ filter.程序=value
+ draw()
+ $('list').scrollTop=$('detail').scrollTop=0
+ $('program').focus()
+}
+function inboxHeading(programs){
+ const selected=filter.程序
+ return `<div class="row listHeading inboxHeading"><h2>收件箱</h2><small>${rows.length} 条</small>
+ <div class="row programFilter ${selected?'filtered':''}">${icon('来源')}
+ <select id="program" aria-label="按来源程序筛选" onchange="setProgram(this.value)">
+ <option value="">全部程序</option>${options([...programs],selected)}</select>
+ </div></div>`
+}
+function search(){if(view!='搜索'){back=[view,id,$('list').scrollTop];view='搜索';filter={}}document.body.classList.remove('read');draw()}
+function leave(){go(back[0],back[1]);$('list').scrollTop=back[2];q.blur()}
+q.onfocus=q.oninput=search
+function draw(){
+$('local').textContent=memory?'仅本次会话':'本地原型'
+tags=[...new Set([...tags,...data.flatMap(x=>x.tags)])]
+$('nav').innerHTML=Object.keys(paths).slice(0,9).map(v=>'<button class="'+(v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+'</button>').join('')
+$('tags').innerHTML=tags.map((t,i)=>'<button class="'+(view=='#'+t?'active':'')+'" onclick="go(\'#\'+tags['+i+'])"><i class="dot" style="background:'+['#519889','#8785c7','#dca057','#628eb7'][i%4]+'"></i>'+esc(t)+'</button>').join('')
+let words=q.value.trim().toLowerCase().split(/\s+/),review=view=='周期回顾',s=view=='搜索',alarms=view=='提醒',tasks=view=='待办'
+rows=data.filter(x=>{
+if(view==='回收站')return !!x.deletedAt
+if(x.deletedAt)return false
+if(s)return (!filter.来源||filter.来源===x.src)&&(!filter.状态||filter.状态===state(x))&&(!filter.时间||x.time>=new Date().setHours(0,0,0,0)-(filter.时间=='今天'?0:6*day))&&words.every(w=>[x.title,x.body,x.note,x.src,...x.tags].some(v=>v.toLowerCase().includes(w)))
+if(view.startsWith('#'))return x.tags.includes(view.slice(1))&&!x.arch
+return {'收件箱':!x.arch&&x.status=='未整理','归档':x.arch,'全部内容':true,'重点关注':x.star&&!x.arch,'待办':x.tasks.length,'提醒':x.alarm,'周期回顾':!x.arch&&!skip.includes(x.id)&&(x.star||x.status!='已整理'||x.alarm<=Date.now()),'思维存档':x.file}[view]})
+if(review){let rank=x=>x.alarm<=Date.now()?0:x.star?1:2;rows=rows.sort((a,b)=>rank(a)-rank(b)||(a.seen||0)-(b.seen||0)||a.time-b.time).slice(0,10)}
+if(view==="回收站")rows.sort((a,b)=>b.deletedAt-a.deletedAt)
+if(alarms)rows.sort((a,b)=>a.alarm-b.alarm)
+let heading=''
+if(view==='收件箱'){
+ const programs=new Set(rows.map(x=>x.src))
+ if(filter.程序){
+  programs.add(filter.程序)
+  rows=rows.filter(x=>x.src===filter.程序)
+ }
+ heading=inboxHeading(programs)
+}
+if(!rows.some(x=>x.id==id))id=rows[0]?.id
+let prev=''
+$('list').innerHTML=(heading||'<div class="row between listHeading"><h2>'+esc(view)+'</h2>'+(s?'<button onclick="leave()">退出搜索</button>':'<small>'+rows.length+' 条</small>')+'</div>')+
+(s?'<div class="row wrap filters">'+choose('来源',[...new Set(data.filter(x=>!x.deletedAt).map(x=>x.src))])+choose('时间',['今天','最近七天'])+choose('状态',['未整理','已整理','孵化','归档'])+'<button onclick="filter={};draw()">清除筛选</button></div>':'')+
+(!rows.length&&filter.程序?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:rows.map(x=>{
+let d=new Date(x.deletedAt||x.time),delta=Math.round((new Date().setHours(0,0,0,0)-new Date(x.deletedAt||x.time).setHours(0,0,0,0))/day),group=alarms?(x.alarm>Date.now()?'待触发':'已到期'):tasks?(x.tasks.some(t=>!t.startsWith('✓ '))?'未完成':'已完成'):review?'本轮记录':delta==0?'今天':delta==1?'昨天':'更早',head=group==prev?'':'<div class="cap">'+group+'</div>';prev=group
+return head+'<div class="entry"><button class="item '+(x.id==id?'chosen':'')+'" onclick="pick('+x.id+')"><div class="row"><b>'+esc(title(x))+'</b>'+(x.star?'<span class="gold right">'+icon('重点关注')+'</span>':'')+'</div><span class="line">'+esc(alarms?date(x.alarm):tasks?x.tasks.join(' · '):s&&words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body)+'</span><small class="row">'+icon(x.alarm?'提醒':'来源')+esc(x.src)+(x.arch?' · 已归档':'')+'<time class="right">'+(delta>1?date(+d).split(' ')[0]:d.toTimeString().slice(0,5))+'</time></small></button>'+moreButton(x,x.deletedAt?'purge':tasks?'task':alarms?'alarm':'record')+'</div>'}).join('')||'<div class="empty"><p>'+(s?'没有匹配的记录':review?'本轮回顾完成':'这里还没有记录')+'</p><button class="outline" onclick="go(\'全部内容\')">浏览全部内容</button></div>')
+let x=current()
+$('detail').innerHTML='<button class="mobile" onclick="document.body.classList.remove(\'read\')">‹ 返回列表</button>'+(!x?'<div class="empty">选择一条记录查看详情</div>':x.deletedAt?recycleDetail(x):`
+<div class="row tools"><span class="pill">${state(x)}</span><button class="right" aria-label="重点关注" aria-pressed="${!!x.star}" onclick="current().star=!current().star;save()"><span class="row ${x.star?'gold':''}">${icon('重点关注')}</span></button>
+<button onclick="edit()">${icon('编辑')}编辑</button><button onclick="copy()">${icon('复制')}复制</button><button onclick="archive()">${icon('归档')}${x.arch?'恢复':'归档'}</button>${moreButton(x,'record')}</div>
+<h1>${esc(title(x))}</h1><div class="row wrap meta">${icon('来源')}${esc(x.src)} · ${date(x.time)} · ${x.src=='Codex'?'Agent':'个人'}</div>
+<div class="row wrap">${x.type?'<span class="pill">'+esc(x.type)+'</span>':''}${x.tags.map(t=>'<button class="pill tag" onclick="tagPicker()"># '+esc(t)+'</button>').join('')}<button class="pill outline" onclick="tagPicker()">＋ 添加标签</button></div>
+<div class="body">${esc(x.body)}</div>
+${x.note?'<div class="note"><b class="row">'+icon('思考')+'我的思考</b>'+esc(x.note)+'</div>':''}
+${x.file?'<p><a href="./idea_collector_discussion.html" target="_blank" rel="noopener">打开原始讨论 HTML ↗</a>　<button class="outline" onclick="download()">导出正文</button></p>':''}
+${x.tasks.map((t,i)=>'<div class="row"><button class="task" onclick="toggle('+i+')">'+(t.startsWith('✓ ')?'已完成 · ':'□ ')+esc(t)+'</button>'+moreButton(x,'task',i)+'</div>').join('')}
+<footer><button class="outline" onclick="alarm()">${icon('提醒')}${x.alarm?date(x.alarm):'设置提醒'}</button>${x.alarm?moreButton(x,'alarm'):''}<button class="outline" onclick="task()">${icon('待办')}创建待办</button>${review?'<button onclick="next(false)">跳过</button><button class="primary" onclick="next(true)">标记已看</button>':''}</footer>`)
+}
+function recycleDetail(x){
+ return `<div class="row wrap tools"><span class="pill">回收站</span>
+ <button class="outline right" onclick="restoreItem(${x.id})">还原记录</button>
+ ${moreButton(x,'purge')}</div>
+ <h1>${esc(title(x))}</h1><div class="meta">删除于 ${date(x.deletedAt)} · 原状态 ${state(x)}</div>
+ <div class="body">${esc(x.body)}</div>${x.note?'<div class="note">'+esc(x.note)+'</div>':''}
+ <p>关联待办 ${x.tasks.length} 条${x.alarm?' · 提醒已暂停，恢复后仅未来提醒会重新生效':''}</p>`
+}
+const actions=document.createElement('dialog')
+actions.id='actions'
+actions.setAttribute('aria-label','更多操作')
+document.body.append(actions)
+actions.onclick=e=>{if(e.target===actions)actions.close()}
+actions.onkeydown=e=>{
+ e.stopPropagation()
+ if(['ArrowUp','ArrowDown'].includes(e.key)){
+  e.preventDefault()
+  const choices=[...actions.querySelectorAll('button')]
+  choices[(choices.indexOf(document.activeElement)+(e.key==='ArrowUp'?-1:1)+choices.length)%choices.length].focus()
+ }
+}
+function showActions(anchor,normal,onNormal,danger,onDanger){
+ actions.innerHTML='<div><button type="button"></button><button type="button" class="danger"></button></div>'
+ const [first,last]=actions.querySelectorAll('button')
+ first.textContent=normal;last.textContent=danger
+ first.onclick=()=>{actions.close();onNormal()}
+ last.onclick=()=>{actions.close();onDanger()}
+ const rect=anchor.getBoundingClientRect()
+ actions.showModal()
+ const w=actions.offsetWidth,h=actions.offsetHeight
+ actions.style.left=Math.max(8,Math.min(innerWidth-w-8,rect.right-w))+'px'
+ actions.style.top=Math.max(8,rect.bottom+h+12<innerHeight?rect.bottom+4:rect.top-h-4)+'px'
+ first.focus({preventScroll:true})
+}
+window.addEventListener('resize',()=>actions.close())
+function moreButton(x,kind,index){
+ const name={record:'记录',task:'待办',alarm:'提醒',purge:'已删除记录'}[kind]
+ return `<button class="more" type="button" title="更多操作" aria-haspopup="dialog" aria-label="${name}更多操作 · ${esc(index==null?title(x):x.tasks[index])}" onclick="itemActions(this,${x.id},'${kind}',${index??-1})">•••</button>`
+}
+function itemActions(anchor,n,kind,index){
+ const name={record:'删除记录',task:'删除待办',alarm:'取消提醒',purge:'永久删除'}[kind]
+ let normal='查看详情',run=()=>pick(n)
+ if(kind==='purge'){normal='还原记录';run=()=>restoreItem(n)}
+ else if(kind==='alarm'){normal='修改提醒';run=()=>{pick(n);alarm()}}
+ else if(kind==='task'&&index>=0){normal='切换完成状态';run=()=>{pick(n);toggle(index)}}
+ else if(kind==='record'&&!anchor.closest('.entry')){normal='添加或移除标签';run=tagPicker}
+ showActions(anchor,normal,run,name,()=>removeItem(n,kind,index))
+}
+function commitRemoval(change){
+ const snapshot=JSON.stringify(data),selected=id
+ const i=rows.findIndex(x=>x.id===id)
+ const neighbor=(rows[i+1]||rows[i-1])?.id
+ change()
+ save()
+ if(memory){
+  data=JSON.parse(snapshot);id=selected;draw()
+  if(m.open)$('removalError').textContent='写入失败，已保留原数据。请检查本地存储。'
+  else say('写入失败，已保留原数据')
+  return false
+ }
+ if(selected!==id&&rows.some(x=>x.id===neighbor)){id=neighbor;draw()}
+ if(!rows.length)document.body.classList.remove('read')
+ return true
+}
+function restoreItem(n){
+ const x=data.find(v=>v.id===n)
+ if(!x?.deletedAt)return
+ const expired=x.alarm<=Date.now()
+ if(commitRemoval(()=>{delete x.deletedAt;if(expired)delete x.alarm})){
+  say(expired?'已还原 · 已过期提醒未启用':'已还原记录',`<button onclick="go('全部内容',${n})">查看</button>`)
+ }
+}
+function removeItem(n,kind='record',index=-1){
+ const x=data.find(v=>v.id===n)
+ if(!x||!!x.deletedAt!==(kind==='purge'))return
+ const task=kind==='task',alarm=kind==='alarm',purge=kind==='purge'
+ const label=task?'删除待办':alarm?'取消提醒':purge?'永久删除':'移入回收站'
+ const impact=task?'仅删除所选待办，保留来源记录及其他待办。':alarm?'仅取消 '+date(x.alarm)+' 的提醒，保留来源记录。':
+ purge?'将永久删除这条记录及其关联的待办和提醒，无法恢复。':'记录将从全部列表和搜索中移除。关联的 '+x.tasks.length+' 条待办会一并移入回收站，提醒将暂停。可在回收站还原。'
+ const choices=task?x.tasks.map((t,i)=>index<0||i===index?`<label class="row"><input type="radio" name="target" value="${i}" ${index===i||x.tasks.length===1?'checked':''} required> ${esc(t)}</label>`:'').join(''):''
+ pop(label+'？',`<div class="confirmBody"><b>${esc(title(x))}</b>${choices}<p>${impact}</p><div id="removalError" role="alert"></div></div>`,()=>{
+   const ok=commitRemoval(()=>{
+    if(task)x.tasks.splice(Number(m.querySelector('input:checked').value),1)
+    else if(alarm){delete x.alarm;delete x.notified}
+    else if(purge)data=data.filter(v=>v.id!==n)
+    else x.deletedAt=Date.now()
+   })
+   if(!ok)return false
+   if(kind==='record')say('已移入回收站',`<button onclick="restoreItem(${n})">撤销</button>`)
+   else say(task?'已删除待办':alarm?'已取消提醒':'记录已永久删除')
+ },label)
+ $('submit').classList.add('destructive')
+ m.querySelector('footer button').focus()
+}
+function next(seen){if(seen)current().seen=Date.now();skip.push(id);save()}
+function archive(){let x=current(),i=rows.indexOf(x);if(!x.arch&&(x.alarm||x.tasks.length)&&!confirm('关联任务和提醒仍会保留。确认归档？'))return;x.arch=!x.arch;if(view=='收件箱')id=(rows[i+1]||rows[i-1])?.id;save();say(x.arch?'已归档':'已恢复','<button onclick="undo('+x.id+')">撤销</button>')}
+function undo(n){let x=data.find(x=>x.id==n);x.arch=!x.arch;id=n;save();say('已撤销')}
+async function copy(){try{await navigator.clipboard.writeText(current().body);say('已复制原文')}catch{prompt('请手动复制',current().body)}}
+function download(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([current().body],{type:'text/plain'}));a.download='idea.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function pop(name,html,fn,ok='保存'){
+m.classList.remove('capture','preferences');m.innerHTML='<form><div class="row between"><h2>'+name+'</h2><button type="button" onclick="m.requestClose()" aria-label="关闭">✕</button></div>'+html+(fn?'<footer><button type="button" onclick="m.requestClose()">取消</button><button class="primary" id="submit">'+ok+'</button></footer>':'')+'</form>'
+m.oncancel=null;m.querySelector('form').onsubmit=e=>{e.preventDefault();if(fn&&fn()!==false)m.close()};if(!m.open)m.showModal();m.querySelector('[autofocus]')?.focus()}
+const code=$('code'),scenario=$('scenario'),demo=()=>document.body.classList.contains('demo')
+let original='',keepSource=true,reading=false
+function position(){
+ const lines=code.value.slice(0,code.selectionStart).split('\n')
+ $('pos').textContent='行 '+lines.length+'，列 '+(lines.at(-1).length+1)
+}
+code.oninput=code.onkeyup=code.onclick=code.onselect=position
+code.oncopy=e=>{
+ const selection=code.value.slice(code.selectionStart,code.selectionEnd)
+ if(selection){$('sample').textContent=selection;e.preventDefault();say('已复制到模拟剪贴板')}
+}
+let cursor
+function remember(){
+ if(demo())cursor=[code.selectionStart,code.selectionEnd,code.selectionDirection,code.scrollTop]
+}
+function resume(){
+ if(!demo()||!document.hasFocus())return
+ code.focus({preventScroll:true})
+ if(cursor){
+   code.setSelectionRange(cursor[0],cursor[1],cursor[2])
+   code.scrollTop=cursor[3];cursor=null
+ }
+ position()
+}
+function simulatedFailure(){
+ if(demo()&&scenario.value=='fail'){scenario.value='normal';return true}
+ return false
+}
+function create(body,note,src){
+ const n=Math.max(Date.now(),data[0].id+1)
+ data.unshift(item(n,'',body,note,src,[],'',0));data[0].time=Date.now();save()
+ if(memory){data.shift();draw();return false}
+ for(const r of automation.rules)if(r.enabled&&r.event==='新增记录')executeRule(r,[data[0]])
+ say('✓　已保存到收件箱');clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',1500)
+ return true
+}
+function clearDraft(){draft=why=original=''}
+function quick(){
+ if(m.open&&m.classList.contains('capture')){$('body').focus();return}
+ const restored=!!(draft||why)
+ if(!restored){original=demo()?'VS Code':'浏览器';keepSource=source}
+ remember()
+ pop('快速记录',`
+ <textarea autofocus id="body" rows="4" aria-label="正文" placeholder="此刻想到了什么？">${esc(draft)}</textarea>
+ <input id="why" aria-label="为什么记录" placeholder="为什么记录？（可选）" value="${esc(why)}">
+ <div class="row between wrap" style="margin-top:12px"><label><input type="checkbox" id="src" ${keepSource&&source?'checked':''}> 来源 · ${original}</label>
+ <small>${restored?'已恢复草稿 · ':''}Esc 收起并暂存</small></div>
+ <div id="warning" role="alert"></div>`,()=>{
+   const text=$('body').value
+   if(!text.trim())return false
+   if(simulatedFailure()||!create(text,$('why').value,$('src').checked?original:'未记录')){
+     $('warning').textContent='未保存，存储空间不足或不可写。草稿已保留，请重试。'
+     $('submit').textContent='重试保存';return false
+   }
+   clearDraft();m.close();resume()
+ },'保存 <kbd>Ctrl Enter</kbd>')
+ m.classList.add('capture')
+ const cancel=m.querySelector('footer button')
+ cancel.textContent='丢弃草稿';cancel.style.marginRight='auto'
+ cancel.onclick=()=>{clearDraft();m.close();resume()}
+ m.oncancel=()=>{draft=$('body').value;why=$('why').value;keepSource=$('src').checked;m.close();resume()}
+ $('body').oninput=()=>$('submit').disabled=!$('body').value.trim();$('body').oninput()
+ $('body').setSelectionRange(draft.length,draft.length)
+}
+let pendingFlash
+function showPending(){
+ say('未保存 · 存储不可写',`<button onclick="saveFlash()">重试原内容</button><button onclick="pendingFlash=null;say('已放弃');resume()">放弃</button>`)
+ clearTimeout(timer)
+}
+function saveFlash(){
+ let {text,src}=pendingFlash
+ if(simulatedFailure()||!create(text,'',src)){
+   showPending()
+ }else pendingFlash=null
+ resume()
+}
+async function flash(){
+ if(reading)return
+ if(m.open)m.close()
+ resume()
+ if(pendingFlash){showPending();return}
+ let src=source?(demo()?'VS Code':'浏览器'):'未记录'
+ reading=true
+ try{
+   if(demo()&&scenario.value=='deny'){scenario.value='normal';throw Error()}
+   const text=demo()?(scenario.value=='empty'?'':$('sample').textContent):await navigator.clipboard.readText()
+   if(!text.trim())return say('剪贴板没有可保存的文本')
+   pendingFlash={text,src};saveFlash()
+ }catch{say('读取失败','<button onclick="flash()">重新读取剪贴板</button>')}
+ finally{reading=false}
+}
+function tray(){pop('托盘菜单','<p class="muted">原型只读取你主动保存的剪贴板文本。</p><button type="button" class="full" onclick="flash()">保存剪贴板　Ctrl + Alt + C</button><button type="button" class="full" onclick="quick()">快速输入　Ctrl + Alt + I</button><button type="button" class="full" onclick="m.close();go(\'收件箱\')">打开收件箱</button><button type="button" class="full" onclick="settings()">设置</button>')}
+function cleanTag(value){return value.trim().replace(/^[#＃]+\s*/,'').trim()}
+function tagKey(value){return cleanTag(value).toLowerCase()}
+function tagError(name){
+ if(!name)return '请输入标签名称'
+ if(/[,，]/.test(name))return '单个标签不能包含逗号'
+ if([...name].length>32)return '标签名称最多 32 个字符'
+ return ''
+}
+function canonical(names){
+ const unique=new Map(tags.map(t=>[tagKey(t),t]))
+ return [...new Set(names.map(cleanTag).filter(Boolean).map(t=>{
+  if(!unique.has(tagKey(t)))unique.set(tagKey(t),t)
+  return unique.get(tagKey(t))
+ }))]
+}
+function commitTags(change){
+ const previous=JSON.stringify({data,tags,view,id,back})
+ change()
+ tags=[...new Set([...tags,...data.flatMap(x=>x.tags)])]
+ save()
+ if(!memory)return true
+ const old=JSON.parse(previous)
+ data=old.data;tags=old.tags;view=old.view;id=old.id;back=old.back;draw()
+ $('tagError').textContent='未能保存，请检查浏览器的本地存储权限或可用空间。'
+ return false
+}
+function tagPicker(){
+ const target=id
+ let selected=[...current().tags]
+ pop('添加或移除标签',`
+ <small>仅修改当前记录 · ${esc(title(current()).slice(0,36))}</small>
+ <label for="tagQuery">搜索或新建标签</label>
+ <div class="row"><input autofocus id="tagQuery" placeholder="输入名称，按 Enter 添加"><button type="button" class="outline" id="appendTag">添加</button></div>
+ <div id="tagError" role="alert"></div>
+ <div id="options" class="row wrap"></div>
+ <small id="chosenCount"></small>`,()=>{
+   if($('tagQuery').value.trim()){$('tagError').textContent='请先点击添加，或清空搜索词后应用';return false}
+   if(!commitTags(()=>data.find(x=>x.id===target).tags=selected))return false
+   say('标签已更新')
+ },'应用')
+ const field=$('tagQuery')
+ function render(){
+  const query=tagKey(field.value)
+  $('options').replaceChildren()
+  for(const t of new Set([...tags,...selected])){
+   if(!tagKey(t).includes(query))continue
+   const button=document.createElement('button'),checked=selected.includes(t)
+   button.type='button';button.className=checked?'active':'outline'
+   button.textContent=(checked?'✓ ':'# ')+t
+   button.setAttribute('aria-pressed',checked)
+   button.onclick=()=>{selected=checked?selected.filter(v=>v!==t):[...selected,t];field.value='';render();field.focus()}
+   $('options').append(button)
+  }
+  if(!$('options').childElementCount)$('options').textContent=query?'没有匹配标签，可直接新建':'暂无标签，输入名称即可新建'
+  $('appendTag').disabled=!field.value.trim()
+  $('chosenCount').textContent='已选 '+selected.length+' 个 · 再次点击取消选中，应用后生效'
+  $('tagError').textContent=''
+ }
+ function add(){
+   const name=cleanTag(field.value),error=tagError(name)
+   if(error){$('tagError').textContent=error;return false}
+   selected=canonical([...selected,name]);field.value='';render();field.focus();return true
+ }
+ $('appendTag').onclick=add
+ field.oninput=render
+ field.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'){e.preventDefault();e.stopPropagation();add()}}
+ render()
+}
+function manageTags(){
+ pop('管理标签',`<p class="muted">改名会同步到所有关联记录，包括归档内容。</p>
+ <div class="row"><input aria-label="新标签名" id="tagName" autofocus placeholder="新标签名称"><button class="primary" id="tagSave">新建标签</button><button id="stopRename" type="button" hidden>取消</button></div>
+ <div id="tagError" role="alert"></div><div id="catalog"></div>`)
+ const field=$('tagName')
+ let editing=null
+ function reset(){
+   editing=null;field.value='';$('tagSave').textContent='新建标签';$('stopRename').hidden=true
+   $('tagError').textContent='';field.focus()
+ }
+ function refresh(){
+   $('catalog').innerHTML=tags.map((t,i)=>`<div class="row tagRow">
+    <b># ${esc(t)}</b><small class="right">${data.filter(x=>x.tags.includes(t)).length} 条</small>
+    <button type="button" data-rename="${i}">改名</button>
+    <button type="button" class="more" aria-haspopup="dialog" aria-label="标签更多操作 · ${esc(t)}" title="更多操作" data-more="${i}">•••</button></div>`).join('')||'暂无标签'
+ }
+ function replace(old,name){
+  return commitTags(()=>{
+   if(old===null){tags.push(name);return}
+   const update=values=>values.map(v=>v===old?name:v).filter(Boolean)
+   tags=update(tags);data.forEach(x=>x.tags=update(x.tags))
+   if(view==='#'+old)view=name?'#'+name:'全部内容'
+   if(back?.[0]==='#'+old)back[0]=name?'#'+name:'全部内容'
+  })
+ }
+ $('stopRename').onclick=reset
+ $('catalog').onclick=e=>{
+   const {rename,more}=e.target.dataset
+   if(rename!==undefined){
+    editing=tags[rename];field.value=editing;field.select();$('tagSave').textContent='保存改名'
+    $('stopRename').hidden=false;$('tagError').textContent=''
+   }
+   if(more!==undefined){
+    const t=tags[more],count=data.filter(x=>x.tags.includes(t)).length
+    showActions(e.target,'改名',()=>$('catalog').querySelector('[data-rename="'+more+'"]').click(),'删除标签',()=>{
+     const confirmTag=document.createElement('dialog')
+     confirmTag.innerHTML='<h2>删除标签？</h2><p style="overflow-wrap:anywhere"></p><footer><button autofocus>取消</button><button class="primary destructive">删除标签</button></footer>'
+     confirmTag.querySelector('p').textContent='将从 '+count+' 条记录中移除「'+t+'」，保留所有记录。'
+     const [cancel,accept]=confirmTag.querySelectorAll('button')
+     cancel.onclick=()=>confirmTag.close()
+     accept.onclick=()=>{confirmTag.close();if(replace(t,null)){reset();refresh()}}
+     confirmTag.onclose=()=>confirmTag.remove()
+     confirmTag.onkeydown=e=>e.stopPropagation()
+     document.body.append(confirmTag);confirmTag.showModal()
+    })
+   }
+ }
+ m.querySelector('form').onsubmit=e=>{
+   e.preventDefault()
+   const name=cleanTag(field.value)
+   const error=tagError(name)||(tags.some(t=>t!==editing&&tagKey(t)===tagKey(name))?'同名标签已存在':'')
+   if(error){$('tagError').textContent=error;return}
+   if(replace(editing,name)){reset();refresh()}
+ }
+ refresh()
+}
+function edit(){let x=current()
+pop('编辑记录',`<label>标题<input id="title" value="${esc(x.title)}"></label><label>原文<textarea required id="body" rows="5">${esc(x.body)}</textarea></label><label>我的思考<textarea id="why">${esc(x.note)}</textarea></label><label>标签（用逗号分隔）<input id="labels" value="${esc(x.tags.join('，'))}"></label><label>类型 <input id="type" value="${esc(x.type)}"></label>整理状态 <select id="status" ${x.arch?'disabled':''}>${['未整理','已整理','孵化'].map(v=>'<option '+(v==x.status?'selected':'')+'>'+v+'</option>').join('')}</select>`,()=>{if(!$('body').value.trim()){alert('正文不能为空');return false}const labels=canonical($('labels').value.split(/[,，]/));if(labels.some(tagError)){alert('标签名称最多 32 个字符');return false}Object.assign(x,{title:$('title').value.trim(),body:$('body').value,note:$('why').value,type:$('type').value,status:$('status').value,tags:labels});save();say('已更新')})
+m.oncancel=e=>{if(m.querySelector(':is(input,textarea,select)[data-dirty]')&&!confirm('放弃本次编辑？'))e.preventDefault()};m.querySelector('form').oninput=e=>e.target.dataset.dirty=1}
+function task(){let x=current();pop('创建待办','<label>行动描述<input autofocus required id="action" value="'+esc(title(x))+'"></label><small>任务会关联当前记录，完成后保留原文。</small>',()=>{let v=$('action').value.trim();if(!v)return false;x.tasks.push(v);save();say('已创建待办')},'创建')}
+function toggle(i){let a=current().tasks;a[i]=a[i].startsWith('✓ ')?a[i].slice(2):'✓ '+a[i];save()}
+function alarm(){let x=current(),d=new Date(x.alarm||Date.now()+3600000);pop('设置提醒','<label>本地时间<input type="datetime-local" id="when" required value="'+new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)+'"></label><p class="muted">仅演示页面内提醒，请保持原型打开。</p>'+(x.alarm?'<button type="button" onclick="current().alarm=Date.now()+600000;save();m.close()">十分钟后提醒</button>':''),()=>{let t=+new Date($('when').value);if(!(t>Date.now())){alert('请选择未来时间');return false}x.alarm=t;save();say('已设置提醒')})}
+setInterval(()=>{if(m.open||actions.open)return;let x=data.find(x=>!x.deletedAt&&x.alarm<=Date.now()&&x.notified!=x.alarm);if(x){x.notified=x.alarm;save();say('有一条提醒到期','<button onclick="go(\'提醒\','+x.id+')">查看</button>')}},5000)
+const defaults=()=>({name:'新记录自动归类',event:'新增记录',time:'18:00',src:'',keyword:'',action:'添加标签',tag:'待整理',enabled:false})
+let automation={model:{provider:'兼容 API',base:'',name:'',fields:false},rules:[{...defaults(),name:'收集架构问题',keyword:'架构',tag:'架构设计'}],log:[]}
+try{const saved=JSON.parse(localStorage.getItem('idea-rules-1'));if(saved)automation=saved}catch{}
+function storeAutomation(){
+ try{localStorage.setItem('idea-rules-1',JSON.stringify(automation));return true}
+ catch{return false}
+}
+const tabs=['常规','模型与 API','自动化规则','运行记录']
+function prefs(page,html,submit,ok){
+ pop('设置',`<div class="prefTabs">${tabs.map((s,i)=>`<button type="button" class="${page===i?'active':''}" onclick="prefPage(${i})">${s}</button>`).join('')}</div>${html}<div id="prefError" role="alert"></div>`,submit,ok)
+ m.classList.add('preferences');m.scrollTop=0
+}
+function prefPage(i){[settings,modelSettings,ruleList,runHistory][i]()}
+function settings(){
+ prefs(0,`<h3>本地存储</h3><p>示例数据和修改保存在当前浏览器。请勿录入敏感信息。</p>
+ <label><input type="checkbox" id="origin" ${source?'checked':''}> 新记录默认保留应用来源</label>
+ <h3>页内快捷键</h3><p>快速记录　Ctrl + Alt + I<br>剪贴板闪存　Ctrl + Alt + C<br>搜索　Ctrl + K</p>
+ <small>桌面目录、托盘常驻与 Agent 接口未连接。切换设置页签前请先保存修改。</small>`,()=>{source=$('origin').checked;save()})
+}
+function options(values,selected){return values.map(v=>`<option ${selected===v?'selected':''}>${esc(v)}</option>`).join('')}
+function modelSettings(){
+ const model=automation.model
+ prefs(1,`
+ <div class="notice">离线演示 · 不发送请求，不保存密钥。请只使用示例值。</div>
+ <label>服务类型 <select id="provider">${options(['兼容 API','本地模型'],model.provider)}</select></label>
+ <label>服务地址（Base URL）<input id="endpoint" type="url" required autocomplete="off" placeholder="https://api.example.com/v1" value="${esc(model.base)}"></label>
+ <label>模型 ID<input required id="modelName" placeholder="demo-model" value="${esc(model.name)}"></label>
+ <label id="credential">API Key（只接受 demo-key）<input type="password" id="apiKey" autocomplete="off" placeholder="demo-key"></label>
+ <label><input type="checkbox" id="withNotes" ${model.fields?'checked':''}> 预演时包含我的思考</label>
+ <small>默认仅使用标题和正文。附件、来源和会话引用均不包含在内。</small>
+ <div class="row wrap" style="margin-top:15px"><button class="outline" type="button" id="fillExample">填入示例</button>
+ <button type="button" class="outline" id="verify">检查配置</button><small id="verifyResult" role="status"></small></div>`,()=>{
+   const value=readConfig();if(!value)return false
+   const old=automation.model;automation.model=value
+   if(!storeAutomation()){automation.model=old;$('prefError').textContent='保存失败，请检查浏览器存储';return false}
+   $('apiKey').value='';say('已保存演示配置，未保存密钥')
+ },'保存配置')
+ function sync(){
+  const local=$('provider').value==='本地模型'
+  $('credential').hidden=local;$('credential').style.display=local?'none':'block'
+  $('verifyResult').textContent='';$('prefError').textContent=''
+ }
+ function readConfig(){
+  sync()
+  const provider=$('provider').value,name=$('modelName').value.trim(),base=$('endpoint').value.trim()
+  let error=''
+  try{
+   const url=new URL(base),loop=['localhost','127.0.0.1','[::1]'].includes(url.hostname)
+   if(url.username||url.password||url.search||url.hash||!['http:','https:'].includes(url.protocol))throw Error()
+   if(provider==='本地模型'?!loop:url.protocol!=='https:')throw Error()
+  }catch{error='请输入 HTTPS 地址，本地模型使用 localhost 或回环地址。请移除凭据、查询参数与片段。'}
+  if(!error&&!name)error='请输入模型 ID'
+  if(!error&&provider!=='本地模型'&&$('apiKey').value!=='demo-key')error='演示密钥请输入 demo-key'
+  if(error){$('prefError').textContent=error;return}
+  return {provider,name,base,fields:$('withNotes').checked}
+ }
+ m.querySelector('form').oninput=sync
+ $('fillExample').onclick=()=>{
+  $('endpoint').value=$('provider').value==='本地模型'?'http://localhost:8080/v1':'https://api.example.com/v1'
+  $('modelName').value='demo-model';$('apiKey').value='demo-key';sync()
+ }
+ $('verify').onclick=()=>{if(readConfig())$('verifyResult').textContent='格式通过 · 未测试网络连接'}
+ sync()
+}
+function ruleSummary(r){
+ return [r.event+(r.event==='每天定时'?' '+r.time:''),r.src||'全部来源',r.keyword?'包含「'+r.keyword+'」':'',r.action+(r.action==='添加标签'?' #'+r.tag:'')].filter(Boolean).join(' · ')
+}
+function ruleList(){
+ prefs(2,`<div class="row between"><h3>触发器</h3><button class="primary" type="button" onclick="ruleEditor()">＋ 新建规则</button></div>
+ <p class="muted">仅处理未归档且未删除的记录。定时规则需保持页面打开。AI 动作只生成本地示例，不调用模型。</p>
+ ${automation.rules.map((r,i)=>`<div class="ruleCard">
+ <div class="row between"><b>${esc(r.name)}</b><label><input type="checkbox" ${r.enabled?'checked':''} onchange="toggleRule(${i},this)"> ${r.enabled?'已开启':'已停用'}</label></div>
+ <p>${esc(ruleSummary(r))}</p>
+ <div class="row wrap"><button type="button" class="outline" onclick="ruleEditor(${i})">编辑与试跑</button>
+ ${r.event==='手动运行'?'<button type="button" '+(r.enabled?'':'disabled')+' onclick="manualRun('+i+')">立即运行</button>':''}
+ <button type="button" class="more right" title="更多操作" aria-label="规则更多操作" onclick="ruleMenu(this,${i})">•••</button></div></div>`).join('')||'<p>暂无规则，可从新建规则开始。</p>'}`)
+}
+function ruleChange(change){
+ const snapshot=JSON.stringify(automation.rules)
+ change()
+ if(!storeAutomation()){automation.rules=JSON.parse(snapshot);$('prefError').textContent='规则保存失败';return false}
+ ruleList();return true
+}
+function toggleRule(i,box){
+ const r=automation.rules[i]
+ if(box.checked&&r.action.startsWith('AI')&&!automation.model.name){box.checked=false;$('prefError').textContent='请先在「模型与 API」保存演示配置';return}
+ if(!ruleChange(()=>r.enabled=box.checked))box.checked=!box.checked
+}
+function ruleMenu(anchor,i){
+ showActions(anchor,'编辑规则',()=>ruleEditor(i),'删除规则',()=>{
+  pop('删除规则？','<p>删除「'+esc(automation.rules[i].name)+'」后不再触发，已处理的记录保持不变。</p><div id="prefError"></div>',()=>{ruleChange(()=>automation.rules.splice(i,1));return false},'删除规则')
+  $('submit').classList.add('destructive');m.querySelector('footer button').focus()
+ })
+}
+function ruleEditor(i=-1){
+ const r=automation.rules[i]||defaults()
+ prefs(2,`<h3>${i<0?'新建规则':'编辑规则'}</h3>
+ <label>名称<input id="ruleName" required value="${esc(r.name)}"></label>
+ <div class="row wrap"><label>何时触发　<select id="eventName">${options(['新增记录','每天定时','手动运行'],r.event)}</select></label>
+ <input aria-label="触发时间" type="time" id="runAt" style="width:auto" value="${esc(r.time)}"></div>
+ <div class="row"><label class="grow">来源（可选，精确匹配）<input id="ruleSrc" placeholder="如 VS Code" value="${esc(r.src)}"></label>
+ <label class="grow">标题或正文包含<input id="keyword" placeholder="不限关键词" value="${esc(r.keyword)}"></label></div>
+ <div class="row wrap"><label>执行动作　<select id="ruleAction">${options(['添加标签','重点关注','AI 摘要预演','AI 标签建议预演'],r.action)}</select></label>
+ <input aria-label="标签名称" class="grow" id="ruleTag" value="${esc(r.tag)}" placeholder="标签名称"></div>
+ <div class="notice" id="ruleHint"></div>
+ <button type="button" class="outline" id="previewRule">试跑 · 不写入</button>
+ <div id="previewResult" role="status"></div>`,()=>{
+   const next=readRule();if(!next)return false
+   ruleChange(()=>{if(i<0)automation.rules.push(next);else automation.rules[i]=next})
+   return false
+ },'保存并停用')
+ function sync(){
+  $('runAt').style.display=$('eventName').value==='每天定时'?'':'none'
+  $('ruleTag').style.display=$('ruleAction').value==='添加标签'?'':'none'
+  $('ruleHint').textContent=($('ruleAction').value.startsWith('AI')?'本地预演 · '+(automation.model.name||'尚未配置模型')+'。':'')+'试跑使用现有记录。保存后需在规则列表手动开启。'
+  $('previewResult').textContent='';$('prefError').textContent=''
+ }
+ function readRule(){
+  const next={name:$('ruleName').value.trim(),event:$('eventName').value,time:$('runAt').value,src:$('ruleSrc').value.trim(),keyword:$('keyword').value.trim(),action:$('ruleAction').value,tag:cleanTag($('ruleTag').value),enabled:false}
+  const error=!next.name?'请输入规则名称':next.event==='每天定时'&&!next.time?'请选择时间':next.action==='添加标签'?tagError(next.tag):next.action.startsWith('AI')&&!automation.model.name?'请先在「模型与 API」保存演示配置':''
+  if(error){$('prefError').textContent=error;return}
+  return next
+ }
+ m.querySelector('form').oninput=sync
+ $('previewRule').onclick=()=>{
+  const rule=readRule();if(!rule)return
+  const hits=matches(rule,data)
+  $('previewResult').innerHTML='<p>命中 '+hits.length+' 条 · 仅展示前 3 条</p>'+hits.slice(0,3).map(x=>'<div class="ruleCard"><b>'+esc(title(x).slice(0,50))+'</b><p>'+esc(effect(rule,x))+'</p></div>').join('')
+ }
+ sync()
+}
+function matches(r,items){
+ return items.filter(x=>!x.arch&&!x.deletedAt&&(!r.src||x.src.toLowerCase()===r.src.toLowerCase())&&[x.title,x.body].some(v=>v.toLowerCase().includes(r.keyword.toLowerCase())))
+}
+function effect(r,x){
+ if(r.action==='添加标签')return '添加标签 #'+r.tag
+ if(r.action==='重点关注')return '标为重点关注'
+ const input=[x.title,x.body,automation.model.fields?x.note:''].join(' ')
+ return r.action==='AI 摘要预演'?'示例摘录 · '+input.trim().slice(0,90):'示例建议 · #'+(/架构|服务/.test(input)?'架构设计':/Agent/i.test(input)?'Agent':'待整理')
+}
+function executeRule(r,items){
+ const hits=matches(r,items),ai=r.action.startsWith('AI')
+ let result=ai?'本地预演 · 未调用模型':'已执行'
+ if(!ai&&hits.length){
+  const originals=hits.map(x=>[x,x.tags,x.star]),oldTags=tags
+  for(const x of hits){
+   if(r.action==='重点关注')x.star=true
+   if(r.action==='添加标签')x.tags=canonical([...x.tags,r.tag])
+  }
+  tags=[...new Set([...tags,...hits.flatMap(x=>x.tags)])]
+  save()
+  if(memory){
+   for(const [x,labels,star] of originals){x.tags=labels;x.star=star}
+   tags=oldTags;draw();result='写入失败，变更已回滚'
+  }
+ }
+ automation.log.unshift({at:Date.now(),name:r.name,event:r.event,action:r.action,count:hits.length,result,ids:ai?hits.slice(0,3).map(x=>x.id):[]})
+ automation.log.length=Math.min(30,automation.log.length)
+ storeAutomation()
+}
+function manualRun(i){
+ const r=automation.rules[i]
+ if(!r.enabled||r.event!=='手动运行')return
+ if(confirm('「'+r.name+'」命中 '+matches(r,data).length+' 条，将执行「'+r.action+'」。继续？')){executeRule(r,data);runHistory()}
+}
+function runHistory(){
+ prefs(3,`<h3>最近 30 次运行</h3><p class="muted">不记录正文或密钥。AI 示例根据当前记录即时生成，仅展示前三条。</p>`+automation.log.map(l=>`<div class="ruleCard">
+ <div class="row between"><b>${esc(l.name)}</b><small>${date(l.at)}</small></div>
+ <p>${esc(l.event)} · ${esc(l.action)} · 命中 ${l.count} 条</p><small>${esc(l.result)}</small>
+ ${l.ids.map(n=>data.find(x=>x.id===n&&!x.deletedAt&&!x.arch)).filter(Boolean).map(x=>'<p>'+esc(effect(l,x))+'</p>').join('')}</div>`).join('')+(automation.log.length?'':'<p>还没有运行记录。开启规则并触发后，可在这里查看结果。</p>'))
+}
+function checkDaily(){
+ const d=new Date(),minute=d.toTimeString().slice(0,5),today=d.toDateString()
+ for(const r of automation.rules){
+  if(r.enabled&&r.event==='每天定时'&&r.time===minute&&r.last!==today){
+   r.last=today;executeRule(r,data)
+  }
+ }
+}
+setInterval(checkDaily,10000)
+document.onkeydown=e=>{
+if(e.isComposing||e.keyCode===229)return
+if(e.ctrlKey&&e.altKey&&['KeyC','KeyI'].includes(e.code)){
+ e.preventDefault();if(e.repeat)return
+ if(m.open){if(e.code=='KeyI'&&m.classList.contains('capture'))$('body').focus();return}
+ e.code=='KeyI'?quick():flash();return
+}
+if(m.open){if(e.ctrlKey&&e.key=='Enter'){e.preventDefault();if(!e.repeat&&!$('submit')?.classList.contains('destructive'))$('submit')?.click()}return}
+if(e.ctrlKey&&e.code=='KeyK'){e.preventDefault();if(demo())location.hash='P04';else q.focus()}
+else if(demo())return
+else if(e.key=='Escape'&&view=='搜索')leave()
+else if(e.key.startsWith('Arrow')&&['ArrowUp','ArrowDown'].includes(e.key)&&!e.target.matches('input,select')&&rows.length){e.preventDefault();pick(rows[Math.max(0,Math.min(rows.length-1,rows.indexOf(current())+(e.key=='ArrowDown'?1:-1)))].id);document.querySelector('.chosen').scrollIntoView({block:'nearest'})}}
+function route(){
+ actions.close()
+ if(m.open&&m.classList.contains('capture'))m.oncancel()
+ m.close();go('收件箱');let h=location.hash.slice(1)
+ document.body.classList.toggle('demo',h=='shortcuts')
+ if(demo()){code.focus();position();return}
+ ({model:modelSettings,rules:ruleList,history:runHistory,trash:()=>go('回收站'),tags:manageTags,P01:tray,P02:quick,P03:()=>{},P04:()=>q.focus(),P05:settings,P06:()=>go('提醒'),P07:()=>go('待办'),P08:()=>go('思维存档')})[h]?.()}
+window.onhashchange=route;route()
+</script></html>
