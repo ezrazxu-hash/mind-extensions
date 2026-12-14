@@ -19,9 +19,18 @@ pub struct Settings {
     pub library_id: String,
     pub flash: String,
     pub quick: String,
+    pub main: String,
     pub source: bool,
     pub read: bool,
     pub write: bool,
+    pub notifications: bool,
+    pub reminder_method: String,
+    pub bark_enabled: bool,
+    pub bark_url: String,
+    pub bark_group: String,
+    pub bark_include_body: bool,
+    pub review: String,
+    pub weekday: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -30,13 +39,29 @@ impl Default for Settings {
             library_id: String::new(),
             flash: "Ctrl+Alt+C".into(),
             quick: "Ctrl+Alt+I".into(),
+            main: "Ctrl+Alt+M".into(),
             source: true,
             read: false,
             write: false,
+            notifications: false,
+            reminder_method: String::new(),
+            bark_enabled: false,
+            bark_url: String::new(),
+            bark_group: "拾念".into(),
+            bark_include_body: false,
+            review: String::new(),
+            weekday: 1,
         }
     }
 }
 impl Settings {
+    pub fn default_reminder_method(&self) -> &str {
+        match self.reminder_method.as_str() {
+            "app" | "popup" | "system" => &self.reminder_method,
+            _ if self.notifications => "system",
+            _ => "app",
+        }
+    }
     pub fn load() -> Result<Self> {
         let data = fs::read(home().join("settings.json")).map_err(|_| UNAVAILABLE)?;
         serde_json::from_slice(&data).map_err(|_| UNAVAILABLE)
@@ -81,6 +106,12 @@ impl Settings {
                     let db = Connection::open(&file).map_err(|_| UNAVAILABLE)?;
                     db.execute_batch(include_str!("schema.sql"))
                         .map_err(|_| UNAVAILABLE)?;
+                    db.execute_batch(include_str!("organize.sql"))
+                        .map_err(|_| UNAVAILABLE)?;
+                    db.execute_batch(include_str!("reminders.sql"))
+                        .map_err(|_| UNAVAILABLE)?;
+                    db.execute_batch(include_str!("recurrence.sql"))
+                        .map_err(|_| UNAVAILABLE)?;
                     db.execute("INSERT INTO library VALUES(?)", [uuid()])
                         .map_err(|_| UNAVAILABLE)?;
                 }
@@ -121,9 +152,30 @@ fn open(path: &Path) -> Result<(Connection, String)> {
     if db.is_readonly("main").map_err(|_| UNAVAILABLE)? {
         return Err(UNAVAILABLE);
     }
+    let version: i32 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(|_| UNAVAILABLE)?;
+    if matches!(version, 1 | 2 | 3) {
+        db.backup(
+            "main",
+            path.join(format!("backup-v{version}-{}.db", uuid())),
+            None,
+        )
+        .map_err(|_| UNAVAILABLE)?;
+        if version == 1 {
+            db.execute_batch(include_str!("organize.sql"))
+                .map_err(|_| UNAVAILABLE)?;
+        }
+        if version <= 2 {
+            db.execute_batch(include_str!("reminders.sql"))
+                .map_err(|_| UNAVAILABLE)?;
+        }
+        db.execute_batch(include_str!("recurrence.sql"))
+            .map_err(|_| UNAVAILABLE)?;
+    }
     let id = db
         .query_row(
-            "SELECT id FROM library,pragma_user_version WHERE user_version=1",
+            "SELECT id FROM library,pragma_user_version WHERE user_version=4",
             [],
             |r| r.get(0),
         )

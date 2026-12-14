@@ -1,19 +1,41 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { call, error, type Info } from './api'
+import { call, defaultMethodOf, error, methods, type Info } from './api'
 const confirm = window.confirm.bind(window)
 const props = defineProps<{ retry: boolean }>()
 const emit = defineEmits<{ close: [] }>()
+type ShortcutKey = 'main' | 'flash' | 'quick'
+const shortcutItems: { key: ShortcutKey; label: string }[] = [
+  { key: 'main', label: '打开主页面' },
+  { key: 'flash', label: '选区闪存' },
+  { key: 'quick', label: '快速浮窗' },
+]
 const dialog = ref<HTMLDialogElement>(),
   info = ref<Info>(),
   message = ref(''),
-  busy = ref(false)
+  busy = ref(false),
+  conflicts = ref<Record<ShortcutKey, string>>({ main: '', flash: '', quick: '' })
+let checkSeq = 0
 onMounted(async () => {
   dialog.value!.showModal()
   await reload()
 })
+async function checkShortcuts() {
+  if (!info.value || props.retry) return
+  const seq = ++checkSeq
+  const { flash, quick, main } = info.value.config
+  try {
+    const res = await call<Record<ShortcutKey, string>>('check_shortcuts', { flash, quick, main })
+    if (seq === checkSeq) conflicts.value = res
+  } catch {
+    // ignore transient check failure
+  }
+}
 async function reload() {
-  info.value = await call<Info>('info')
+  const next = await call<Info>('info')
+  next.config.reminder_method = defaultMethodOf(next.config)
+  info.value = next
+  void checkShortcuts()
 }
 async function run(op: string, data: unknown = {}) {
   if (busy.value) return
@@ -33,7 +55,7 @@ async function run(op: string, data: unknown = {}) {
     busy.value = false
   }
 }
-function record(e: KeyboardEvent, k: 'quick' | 'flash') {
+function record(e: KeyboardEvent, k: ShortcutKey) {
   if (e.key === 'Tab') return
   e.preventDefault()
   if (!(e.ctrlKey || e.altKey || e.metaKey) || !e.code.match(/^(Key|Digit|F\d)/)) return
@@ -46,6 +68,11 @@ function record(e: KeyboardEvent, k: 'quick' | 'flash') {
   ]
     .filter(Boolean)
     .join('+')
+  void checkShortcuts()
+}
+function resetShortcuts() {
+  Object.assign(info.value!.config, { main: 'Ctrl+Alt+M', flash: 'Ctrl+Alt+C', quick: 'Ctrl+Alt+I' })
+  void checkShortcuts()
 }
 </script>
 <template>
@@ -86,17 +113,55 @@ function record(e: KeyboardEvent, k: 'quick' | 'flash') {
         </button>
         <small>记录以明文保存。新建或迁移请选择空目录，避免使用共享位置。</small>
         <hr />
-        <div class="row between">
-          <b>全局快捷键</b>
-          <button @click="Object.assign(info.config, { quick: 'Ctrl+Alt+I', flash: 'Ctrl+Alt+C' })">恢复默认</button>
+        <b>提醒与周期回顾</b>
+        <div class="row">
+          默认提醒方式
+          <select
+            v-model="info.config.reminder_method"
+            @change="info.config.notifications = info.config.reminder_method === 'system'"
+          >
+            <option v-for="(label, key) in methods" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </div>
+        <small>桌面浮窗与 Windows 通知在托盘运行时生效（隐藏正文）。设置每条提醒时可单独覆盖。完全退出后下次启动补报。</small>
+        <label>
+          <input type="checkbox" v-model="info.config.bark_enabled" />
+          同时通过 Bark 推送到 iPhone
+        </label>
+        <div v-if="info.config.bark_enabled" class="row">
+          <input v-model="info.config.bark_url" placeholder="https://api.day.app/你的Key" />
         </div>
         <div class="row">
-          闪存
-          <input readonly :value="info.config.flash" @keydown="record($event, 'flash')" />
-          浮窗
-          <input readonly :value="info.config.quick" @keydown="record($event, 'quick')" />
+          回顾提示
+          <select v-model="info.config.review">
+            <option value="">仅手动打开</option>
+            <option value="daily">每日</option>
+            <option value="weekly">每周</option>
+          </select>
+          <select v-if="info.config.review === 'weekly'" v-model="info.config.weekday">
+            <option v-for="(d, i) in '一二三四五六日'" :key="i" :value="i + 1">星期{{ d }}</option>
+          </select>
         </div>
-        <small>点选后按下组合键。{{ info.warning ? error(info.warning) + '，仍可使用托盘。' : '' }}</small>
+        <hr />
+        <div class="row between">
+          <b>全局快捷键</b>
+          <button @click="resetShortcuts">恢复默认</button>
+        </div>
+        <div class="shortcuts">
+          <div v-for="item in shortcutItems" :key="item.key" class="shortcut-item">
+            <div class="row">
+              <span class="shortcut-label">{{ item.label }}</span>
+              <input
+                readonly
+                :class="{ conflict: !!conflicts[item.key] }"
+                :value="info.config[item.key]"
+                @keydown="record($event, item.key)"
+              />
+            </div>
+            <small v-if="conflicts[item.key]" class="danger">{{ conflicts[item.key] }}</small>
+          </div>
+        </div>
+        <small>点选后按下组合键，自动检测冲突。{{ info.warning ? error(info.warning) + '，仍可使用托盘。' : '' }}</small>
         <small>闪存只保存本次复制的文字或图片。要保存已有剪贴板内容，请右键托盘图标，选择「保存剪贴板」。</small>
         <label>
           <input type="checkbox" v-model="info.config.source" />
@@ -138,10 +203,28 @@ hr {
 .row {
   white-space: nowrap;
 }
+.shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 6px;
+}
+.shortcut-label {
+  width: 5.5em;
+  flex: none;
+}
+.shortcut-item small.danger {
+  margin-left: calc(5.5em + 10px);
+  margin-top: 2px;
+}
 input[readonly] {
-  width: 36%;
+  flex: 1;
 }
 input[readonly]:focus {
   color: var(--g);
+}
+input[readonly].conflict {
+  border-color: #b33c39;
+  color: #b33c39;
 }
 </style>

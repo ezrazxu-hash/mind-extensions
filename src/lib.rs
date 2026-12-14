@@ -1,4 +1,6 @@
+pub mod archive;
 pub mod library;
+pub mod organize;
 mod search;
 use chrono::{SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -10,6 +12,21 @@ pub type Result<T> = std::result::Result<T, &'static str>;
 pub const INVALID: &str = "INVALID_INPUT";
 fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+fn timestamp(raw: &str) -> Result<String> {
+    chrono::DateTime::parse_from_rfc3339(raw)
+        .map(|t| t.to_utc().to_rfc3339_opts(SecondsFormat::Millis, true))
+        .map_err(|_| INVALID)
+}
+fn query_rows<T>(
+    db: &Connection,
+    sql: &str,
+    read: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
+    let mut stmt = db.prepare(sql).map_err(|_| "READ_FAILED")?;
+    let rows = stmt.query_map([], read).map_err(|_| "READ_FAILED")?;
+    rows.collect::<rusqlite::Result<_>>()
+        .map_err(|_| "READ_FAILED")
 }
 pub fn uuid() -> String {
     Uuid::new_v4().to_string()
@@ -60,6 +77,11 @@ pub fn image_bytes(db: &Connection, id: &str) -> Result<Vec<u8>> {
 }
 
 fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) -> Result<Value> {
+    let plan = if matches!(channel, "manual" | "quick") {
+        v.as_object_mut().ok_or(INVALID)?.remove("plan")
+    } else {
+        None
+    };
     let agent = channel == "agent";
     if agent && (v.get("note").is_some() || v.get("title").is_some()) {
         return Err(INVALID);
@@ -106,10 +128,14 @@ fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) ->
     if png.is_some() {
         v["format"] = json!("image");
     }
+    if plan.as_ref().is_some_and(|p| p["op"] == "star") {
+        v["starred"] = json!(true);
+    }
     v.sort_all_objects();
     let body = v.to_string();
     let hash = Sha256::new()
         .chain_update(body.as_bytes())
+        .chain_update(plan.as_ref().map(Value::to_string).unwrap_or_default())
         .chain_update(png.unwrap_or_default())
         .finalize()
         .to_vec();
@@ -142,16 +168,20 @@ fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) ->
             params![id,author,request,hash,body,time,time],
         ).map_err(db_error)?;
         if let Some(bytes) = png {
-            // Existing text libraries need no conversion. Keep scans independent of image size.
-            tx.execute_batch(
-                "CREATE TABLE IF NOT EXISTS image(
-                item_id TEXT PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
-                png BLOB NOT NULL
-            )",
-            )
-            .map_err(db_error)?;
             tx.execute("INSERT INTO image VALUES(?,?)", params![id, bytes])
                 .map_err(db_error)?;
+        }
+        if let Some(mut plan) = plan {
+            plan.as_object_mut()
+                .ok_or(INVALID)?
+                .insert("id".into(), json!(id));
+            match required(&plan, "op")? {
+                "star" => {}
+                op @ ("schedule" | "task_create") => {
+                    organize::run(&tx, op, &plan)?;
+                }
+                _ => return Err(INVALID),
+            }
         }
         tx.commit().map_err(db_error)?;
         (id, time)
@@ -162,15 +192,28 @@ fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) ->
 fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Value> {
     let body: String = row.get("body")?;
     let mut v: Value = serde_json::from_str(&body).map_err(|_| rusqlite::Error::InvalidQuery)?;
-    for k in ["id", "status", "created_at", "updated_at", "deleted_at"] {
+    for k in [
+        "id",
+        "status",
+        "created_at",
+        "updated_at",
+        "deleted_at",
+        "stage",
+        "reviewed",
+    ] {
         v[k] = json!(row.get::<_, Option<String>>(k)?)
+    }
+    for k in ["tags", "assets", "tasks", "reminder"] {
+        if let Some(raw) = row.get::<_, Option<String>>(k)? {
+            v[k] = serde_json::from_str(&raw).map_err(|_| rusqlite::Error::InvalidQuery)?;
+        }
     }
     v["revision"] = json!(row.get::<_, i64>("revision")?);
     Ok(v)
 }
 pub fn get(db: &Connection, id: &str, trash: bool) -> Result<Value> {
     db.query_row(
-        "SELECT * FROM item WHERE id=? AND (deleted_at IS NOT NULL)=?",
+        "SELECT * FROM records WHERE id=? AND (deleted_at IS NOT NULL)=?",
         params![id, trash],
         read_row,
     )
@@ -185,7 +228,17 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
     let action = required(v, "action")?;
     let (set, condition) = match action {
         "edit" => {
-            required(v, "content")?;
+            if v["content"].as_str().ok_or(INVALID)?.trim().is_empty()
+                && !db
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM asset WHERE item_id=?)",
+                        [id],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .map_err(db_error)?
+            {
+                return Err(INVALID);
+            }
             for k in ["title", "note"] {
                 if !v[k].is_null() && !v[k].is_string() {
                     return Err(INVALID);
@@ -195,6 +248,37 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
                 "body=json_set(body,'$.title',?4,'$.content',?5,'$.note',?6)",
                 "deleted_at IS NULL",
             )
+        }
+        "star" => (
+            "body=json_set(body,'$.starred',
+                json(CASE WHEN body->>'$.starred' THEN 'false' ELSE 'true' END))",
+            "deleted_at IS NULL",
+        ),
+        "tags" => ("", "deleted_at IS NULL"),
+        "review" | "reschedule" => {
+            // A missing key means automatic selection. Explicit null ends this item's reviews.
+            if let Some(value) = v.get("value").filter(|x| !x.is_null()) {
+                let raw = value.as_str().ok_or(INVALID)?;
+                let date = raw.parse::<chrono::NaiveDate>().map_err(|_| INVALID)?;
+                if date.to_string() != raw || date <= chrono::Local::now().date_naive() {
+                    return Err("REVIEW_DATE");
+                }
+            }
+            let set = if action == "review" {
+                "reviewed=?3,body=json_set(body,'$.next_review',?4)"
+            } else {
+                "body=json_set(body,'$.next_review',?4)"
+            };
+            (set, "deleted_at IS NULL AND status!='archived'")
+        }
+        "type" => ("body=json_set(body,'$.type',?4)", "deleted_at IS NULL"),
+        "stage"
+            if matches!(
+                v["value"].as_str(),
+                Some("organized" | "incubating" | "inbox")
+            ) =>
+        {
+            ("stage=?4", "deleted_at IS NULL AND status='inbox'")
         }
         "archive" => ("status='archived'", "deleted_at IS NULL AND status='inbox'"),
         "unarchive" => ("status='inbox'", "deleted_at IS NULL AND status='archived'"),
@@ -206,9 +290,11 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
     let sql = if action == "purge" {
         "DELETE FROM item".to_owned()
     } else {
-        format!("UPDATE item SET revision=revision+1, updated_at=?3,{set}")
+        let comma = if set.is_empty() { "" } else { "," };
+        format!("UPDATE item SET revision=revision+1, updated_at=?3{comma}{set}")
     };
-    let mut stmt = db
+    let tx = db.unchecked_transaction().map_err(db_error)?;
+    let mut stmt = tx
         .prepare(&format!(
             "{sql} WHERE id=?1 AND revision=?2 AND {condition}"
         ))
@@ -218,7 +304,11 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
         id,
         rev,
         time,
-        v["title"].as_str(),
+        if action == "edit" {
+            v["title"].as_str()
+        } else {
+            v["value"].as_str()
+        },
         v["content"].as_str(),
         v["note"].as_str()
     ];
@@ -229,7 +319,18 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
     {
         return Err("REVISION_CONFLICT");
     }
-    Ok(())
+    drop(stmt);
+    if action == "restore" {
+        tx.execute(
+            "UPDATE reminder SET state='inactive' WHERE item_id=? AND state!='done' AND due<=?",
+            [id, &time],
+        )
+        .map_err(db_error)?;
+    }
+    if matches!(action, "edit" | "tags") && v.get("tags").is_some() {
+        organize::set_tags(&tx, id, &v["tags"])?;
+    }
+    tx.commit().map_err(db_error)
 }
 pub use search::{inbox_sources, list, sources};
 

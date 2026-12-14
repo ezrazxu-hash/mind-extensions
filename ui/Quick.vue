@@ -6,6 +6,7 @@ const content = ref(''),
   note = ref(''),
   app = ref(''),
   keep = ref(true),
+  starred = ref(false),
   busy = ref(false),
   message = ref('')
 const input = ref<HTMLTextAreaElement>()
@@ -29,11 +30,13 @@ async function finish(action: 'save' | 'hide' | 'discard') {
         content: content.value,
         note: note.value,
         keep: keep.value,
+        plan: starred.value ? { op: 'star' } : undefined,
       })
     else await call('hide', { draft })
     if (!draft) {
       content.value = note.value = ''
       keep.value = true
+      starred.value = false
     }
   } catch (e) {
     message.value = error(e)
@@ -54,6 +57,7 @@ window.onkeydown = (e) => {
   <main style="padding: 20px">
     <div class="row between">
       <h2>快速输入</h2>
+      <label style="margin: 0"><input type="checkbox" v-model="starred" :disabled="busy" /> 重点关注</label>
       <small>Esc 暂存草稿</small>
     </div>
     <textarea

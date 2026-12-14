@@ -3,6 +3,12 @@ import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   Inbox,
+  Star,
+  Bell,
+  ListChecks,
+  History,
+  Tags as TagIcon,
+  Paperclip,
   Archive,
   Layers,
   Trash2,
@@ -15,13 +21,45 @@ import {
   Monitor,
 } from 'lucide-vue-next'
 import MarkdownIt from 'markdown-it'
-import { call, error, source, type Summary, type Detail, type Info } from './api'
+import {
+  call,
+  changeItem,
+  day,
+  defaultMethodOf,
+  hasReminder,
+  methodName,
+  repeatName,
+  type Page,
+  error,
+  localDay,
+  reason,
+  stages,
+  titleOf,
+  planNames,
+  type PlanKind,
+  type Tag,
+  source,
+  type Summary,
+  type Detail,
+  type Info,
+} from './api'
 import Settings from './Settings.vue'
+import ReminderDefaults from './ReminderDefaults.vue'
 import Brand from './Brand.vue'
 
+import ReviewPlan from './ReviewPlan.vue'
+import Tags from './Tags.vue'
+import Plan from './Plan.vue'
+import Agenda from './Agenda.vue'
+import Assets from './Assets.vue'
+import Exchange from './Exchange.vue'
 const nav = [
   ['inbox', '收件箱', Inbox],
   ['all', '全部内容', Layers],
+  ['starred', '重点关注', Star],
+  ['reminders', '提醒', Bell],
+  ['tasks', '待办', ListChecks],
+  ['round', '周期回顾', History],
   ['archived', '归档', Archive],
   ['trash', '回收站', Trash2],
 ] as const
@@ -51,6 +89,108 @@ const target = ref<Summary>(),
   saving = ref(false),
   preview = ref(false)
 const inbox = computed(() => !searching.value && view.value === 'inbox')
+const tags = ref<Tag[]>([]),
+  tagPanel = ref(false),
+  exchange = ref(false)
+const plan = ref<{ item?: Summary; kind: PlanKind }>()
+const reminderDefaults = ref(false)
+const defaultReminderMethod = computed(() => defaultMethodOf(info.value?.config))
+const agenda = computed(() => !searching.value && ['tasks', 'reminders'].includes(view.value))
+const managing = computed(() => !searching.value && view.value === 'tags')
+const currentTag = computed(() => tags.value.find((t) => t.id === view.value))
+const planPage = computed(() =>
+  !searching.value && Object.hasOwn(planNames, view.value) ? (view.value as PlanKind) : undefined,
+)
+const reviewDue = ref(0),
+  dueCount = ref(0),
+  invited = ref(false)
+const reviewing = computed(() => !searching.value && view.value === 'round')
+const later = ref(false),
+  round = ref<string[]>([]),
+  upcoming = ref<string[]>([]),
+  total = ref(0),
+  skipped = ref(0),
+  seen = ref(0),
+  planning = ref(false)
+const queue = computed(() => (later.value ? upcoming.value : round.value))
+watch(
+  () => item.value?.id,
+  () => (planning.value = false),
+)
+function openPlan(kind: PlanKind, r?: Summary) {
+  menu.value?.close()
+  plan.value = { kind, item: r }
+}
+function planned(id: string) {
+  notify(
+    plan.value?.kind === 'tasks' ? '已创建待办' : plan.value?.kind === 'reminders' ? '已设置提醒' : '已加入重点关注',
+  )
+  plan.value = undefined
+  load(false, id)
+}
+async function reminderDefaultsSaved() {
+  reminderDefaults.value = false
+  await init()
+  notify('已保存默认提醒方式')
+}
+async function refreshAfter(request: Promise<void>) {
+  try {
+    await request
+    await load()
+  } catch (e) {
+    notify(error(e))
+  }
+}
+const run = (op: string, data: unknown) => refreshAfter(call(op, data))
+function setField(action: string, event: Event) {
+  refreshAfter(changeItem(item.value!, action, { value: (event.target as HTMLSelectElement).value }))
+}
+async function attach(id?: string) {
+  exchange.value = false
+  if (!(await leave())) return
+  try {
+    const saved = await call<string>('attach', { id })
+    if (!id) await navigate('inbox')
+    await load(false, saved)
+    notify('已保存原件')
+  } catch (e) {
+    if (e !== 'CANCEL') notify(error(e))
+  }
+}
+async function exportItems(id?: string) {
+  exchange.value = false
+  if (!window.confirm('导出包包含原文、来源和附件等敏感信息，请选择安全目录。')) return
+  try {
+    notify('已导出至 ' + (await call<string>('export', { id })))
+  } catch (e) {
+    if (e !== 'CANCEL') notify(error(e))
+  }
+}
+async function reviewTab(planned: boolean) {
+  if (!(await leave())) return
+  later.value = planned
+  await load(false, '')
+}
+async function advance(date?: string | null) {
+  const r = item.value
+  if (!r || saving.value) return
+  const inRound = reviewing.value && !later.value
+  saving.value = true
+  try {
+    if (date !== undefined) {
+      await changeItem(r, inRound ? 'review' : 'reschedule', { value: date })
+      if (inRound) seen.value++
+      planning.value = false
+      notify(date ? '下次回顾 · ' + date : '已结束这条记录的回顾')
+    } else skipped.value++
+    if (inRound) round.value = round.value.filter((id) => id !== r.id)
+    await load(false, inRound ? '' : r.id)
+  } catch (e) {
+    notify(error(e))
+  } finally {
+    saving.value = false
+  }
+}
 const program = ref('')
 const programs = ref<[string, number][]>([])
 const programSelect = ref<HTMLSelectElement>()
@@ -67,19 +207,22 @@ function setProgram(name: string) {
   load(false, '', 1)
 }
 const trash = computed(() => !searching.value && view.value === 'trash')
-const heading = computed(() => (searching.value ? '全部内容（含归档）' : nav.find((n) => n[0] === view.value)?.[1]))
+const heading = computed(() =>
+  searching.value ? '全部内容（含归档）' : currentTag.value?.name || nav.find((n) => n[0] === view.value)?.[1],
+)
 const index = () => rows.value.findIndex((r) => r.id === item.value?.id)
-const day = (s: string) => new Date(s).toLocaleDateString()
 const time = (s: string) => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const md = new MarkdownIt({ html: false }).disable(['image', 'link', 'autolink'])
 let sequence = 0,
   timer = 0,
   toastTimer = 0
-const undo = ref<() => void>()
-function notify(text: string, reverse?: () => void) {
+const toastAction = ref<() => void>(),
+  toastLabel = ref('')
+function notify(text: string, action?: () => void, label = '撤销') {
   clearTimeout(toastTimer)
   message.value = text
-  undo.value = reverse
+  toastAction.value = action
+  toastLabel.value = label
   toastTimer = window.setTimeout(() => (message.value = ''), 4500)
 }
 function filters() {
@@ -96,7 +239,14 @@ function filters() {
   }
   return f
 }
-type Page = { items: Summary[]; next_cursor?: string; programs?: [string, number][] }
+function listRequest() {
+  const name = view.value
+  if (searching.value) return { view: 'all', query: query.value, filters: filters() }
+  if (currentTag.value) return { view: 'tag', filters: { tag: name } }
+  if (reviewing.value) return { view: name, filters: { round: JSON.stringify(queue.value) } }
+  if (inbox.value && program.value) return { view: name, filters: { source: program.value } }
+  return { view: name }
+}
 async function load(
   more = false,
   id = item.value?.id,
@@ -108,14 +258,28 @@ async function load(
   failure.value = ''
   const position = id ? Math.max(0, index()) : 0
   try {
-    const params = searching.value
-      ? { query: query.value, filters: filters() }
-      : inbox.value && program.value ? { filters: { source: program.value } } : {}
+    const overview = await call<{ tags: Tag[]; due: number; reviewDue: number }>('overview')
+    if (token !== sequence) return
+    tags.value = overview.tags
+    dueCount.value = overview.due
+    reviewDue.value = overview.reviewDue
+    if (managing.value) {
+      rows.value = []
+      item.value = undefined
+      cursor.value = undefined
+      return
+    }
+    if (reviewing.value) {
+      const ids = await call<string[]>('upcoming')
+      if (token !== sequence) return
+      upcoming.value = ids
+    }
+    const { view: pageView, ...params } = listRequest()
     let results = more ? rows.value : []
     let next = more ? cursor.value : undefined
-    for (let p = 0; p < count; p++) {
+    for (let p = 0; p < count || agenda.value || reviewing.value; p++) {
       const page: Page = await call('list', {
-        view: searching.value ? 'all' : view.value,
+        view: pageView,
         params: { ...params, cursor: next },
       })
       if (token !== sequence) return
@@ -123,6 +287,11 @@ async function load(
       results = results.concat(page.items)
       next = page.next_cursor
       if (!next) break
+    }
+    if (reviewing.value) {
+      const lookup = new Map(results.map((r) => [r.id, r]))
+      results = queue.value.flatMap((id) => lookup.get(id) ?? [])
+      if (!later.value) round.value = results.map((r) => r.id)
     }
     const selected = results.find((r) => r.id === id) ?? results[Math.min(position, results.length - 1)]
     const detail = selected ? await call<Detail>('get', { id: selected.id, trash: trash.value }) : undefined
@@ -151,19 +320,34 @@ async function choose(row: Summary) {
     notify(error(e))
   }
 }
+const dirty = computed(() => {
+  const draft = edit.value, original = item.value
+  return draft && original && (draft.title !== original.title || draft.content !== original.content ||
+    draft.note !== original.note || draft.tags.join(',') !== original.tags.join(','))
+})
+function discardEdit() {
+  edit.value = undefined
+  conflict.value = ''
+}
 async function save(asNew = false) {
   if (!edit.value || saving.value) return false
-  if (!asNew && JSON.stringify(edit.value) === JSON.stringify(item.value)) {
-    edit.value = undefined
+  if (!asNew && !dirty.value) {
+    discardEdit()
     return true
   }
   saving.value = true
-  const { id, title, note, content, revision, format } = edit.value
+  const { id, title, note, content, tags, format } = edit.value
   try {
-    if (asNew) await call('create', { title, note, content, format: format === 'image' ? 'text' : format, request_id: crypto.randomUUID() })
-    else await call('change', { id, revision, title, note, content, action: 'edit' })
-    edit.value = undefined
-    conflict.value = ''
+    if (asNew)
+      await call('create', {
+        title,
+        note,
+        content,
+        format: format === 'image' ? 'text' : format,
+        request_id: crypto.randomUUID(),
+      })
+    else await changeItem(edit.value, 'edit', { title, note, content, tags })
+    discardEdit()
     await load()
     notify('已保存')
     return true
@@ -181,7 +365,7 @@ async function save(asNew = false) {
 async function leave() {
   if (saving.value) return false
   if (!edit.value) return true
-  if (JSON.stringify(edit.value) !== JSON.stringify(item.value)) {
+  if (dirty.value) {
     const d = guard.value!
     if (d.open) return false
     d.returnValue = ''
@@ -190,13 +374,11 @@ async function leave() {
     if (answer === 'save') return save()
     if (answer !== 'drop') return false
   }
-  edit.value = undefined
-  conflict.value = ''
+  discardEdit()
   return true
 }
 function cancelEdit() {
-  edit.value = undefined
-  conflict.value = ''
+  discardEdit()
   load()
 }
 function confirmDelete() {
@@ -219,19 +401,35 @@ async function change(r: Summary, action: string) {
   menu.value?.close()
   if (!(await leave())) return
   try {
-    await call('change', { id: r.id, revision: r.revision, action })
+    if (action === 'archive') {
+      const count = r.tasks.filter((t) => t.state !== 'done').length
+      const active = hasReminder(r)
+      if (
+        (count || active) &&
+        !confirm('归档后 ' + count + ' 条未完成待办' + (active ? '和提醒' : '') + '仍然生效，继续归档？')
+      )
+        return
+    }
+    await changeItem(r, action)
     message.value = ''
+    if (action === 'star')
+      notify(
+        r.starred
+          ? '已取消重点关注'
+          : r.status === 'archived'
+            ? '已加星，恢复归档后将显示在重点关注'
+            : '已加入重点关注',
+      )
     const reverse = action === 'archive' ? 'unarchive' : action === 'trash' ? 'restore' : ''
     if (reverse)
       notify(action === 'archive' ? '已归档' : '已移入回收站', () => {
         message.value = ''
         change({ ...r, revision: r.revision + 1 }, reverse)
       })
-    await load()
   } catch (e) {
     notify(error(e))
-    await load()
   }
+  await load()
 }
 async function copy(text: string, image = false) {
   try {
@@ -310,6 +508,20 @@ async function navigate(name: string) {
   search.value?.blur()
   const back = name === 'back'
   if (!back) {
+    if (name === 'round') {
+      invited.value = false
+      try {
+        round.value = await call<string[]>('review')
+      } catch (e) {
+        notify(error(e))
+        return
+      }
+      later.value = false
+      total.value = round.value.length
+      skipped.value = seen.value = 0
+      rows.value = []
+      item.value = undefined
+    }
     view.value = name
     program.value = ''
   }
@@ -319,11 +531,16 @@ async function navigate(name: string) {
   list.value!.scrollTop = back ? previous.top : 0
 }
 async function init() {
+  const library = info.value?.config.library_id
   const first = !info.value
   panel.value = ''
   info.value = await call<Info>('info')
-  if (info.value.ready) await load()
-  else if (first) panel.value = 'settings'
+  if (info.value.ready) {
+    if (!first && library !== info.value.config.library_id) {
+      invited.value = false
+      await navigate('inbox')
+    } else await load()
+  } else if (first) panel.value = 'settings'
 }
 onMounted(async () => {
   const w = getCurrentWindow()
@@ -354,10 +571,27 @@ onMounted(async () => {
     }
   }
   await init()
+  await w.listen<[number, boolean]>('due', ({ payload: [count, prompt] }) => {
+    if (count) {
+      notify(count + ' 条提醒已到期', () => navigate('reminders'), '查看')
+      load()
+    }
+    if (prompt) {
+      invited.value = true
+      if (!count) notify('今天可以做一次周期回顾', () => navigate('round'), '开始回顾')
+    }
+  })
+  await call('watch')
+  let today = localDay()
   let latest: number | null | undefined
   setInterval(async () => {
     if (document.hidden || !info.value?.ready || panel.value || edit.value || loading.value) return
     try {
+      if (today !== localDay()) {
+        today = localDay()
+        if (reviewing.value) await navigate('round')
+        else await load()
+      }
       const n = await call<number | null>('latest')
       if (n !== latest) {
         latest = n
@@ -379,9 +613,19 @@ onMounted(async () => {
         @click="navigate(key)"
       >
         <component :is="icon" />
-        {{ name }}
+        {{ name }} <small v-if="key === 'reminders' && dueCount">{{ dueCount }} 到期</small
+        ><small v-if="key === 'round' && reviewDue">{{ reviewDue }} 到期</small
+        ><small v-else-if="key === 'round' && invited">今天回顾</small>
+      </button>
+      <button @click="navigate('tags')" :class="{ active: managing }" :disabled="!info?.ready">
+        <TagIcon />标签管理
+      </button>
+      <button v-for="t in tags" :key="t.id" :class="{ active: !searching && view === t.id }" @click="navigate(t.id)">
+        <span class="line"># {{ t.name }}</span
+        ><small class="right">{{ t.visible }}</small>
       </button>
     </Brand>
+    <button @click="exchange = true" :disabled="!!edit || !info?.ready"><Paperclip />思维存档</button>
     <button @click="navigate('settings')">
       <Gear />
       设置
@@ -410,7 +654,8 @@ onMounted(async () => {
       新建
     </button>
   </header>
-  <section ref="list">
+  <Tags v-if="managing" :tags="tags" @browse="navigate" @changed="load()" />
+  <section ref="list" v-show="!managing">
     <div v-if="inbox" class="row listHeading inboxHeading">
       <h2>{{ heading }}</h2>
       <small v-if="info?.ready && !failure" aria-live="polite">{{ inboxCount }} 条</small>
@@ -429,7 +674,33 @@ onMounted(async () => {
         </select>
       </div>
     </div>
-    <h2 v-else class="listHeading">{{ heading }}</h2>
+    <div v-else class="row between listHeading">
+      <h2>{{ heading }}</h2>
+      <button v-if="planPage" class="primary" :disabled="!!edit || !info?.ready" @click="openPlan(planPage)">
+        <Plus />{{ planNames[planPage] }}
+      </button>
+    </div>
+    <button v-if="!searching && view === 'reminders'" @click="reminderDefaults = true">
+      <Gear />默认提醒方式 · {{ methodName('default', defaultReminderMethod)
+      }}{{ info?.config.bark_enabled && info?.config.bark_url ? ' + Bark' : '' }}
+    </button>
+    <div v-if="reviewing" class="reviewHead">
+      <div class="switcher">
+        <button :class="{ active: !later }" @click="reviewTab(false)">本轮 · {{ round.length }}</button>
+        <button :class="{ active: later }" @click="reviewTab(true)">已安排 · {{ upcoming.length }}</button>
+      </div>
+      <template v-if="!later">
+        <div class="row between">
+          <b>已看 {{ seen }} · 跳过 {{ skipped }}</b
+          ><small>剩余 {{ round.length }} / {{ total }}</small>
+        </div>
+        <progress :value="total - round.length" :max="total || 1" aria-label="本轮进度"></progress>
+        <small>计划到期优先，其次是到期提醒、星标和待整理内容。每轮最多 10 条。</small>
+      </template>
+      <small v-else>按下次回顾日期排列，到期当天自动进入候选。改期不会标为已看。</small>
+      <button @click="navigate('settings')"><Gear />回顾提示</button>
+      <button v-if="!later && rows.length" @click="navigate('round')">重新选取</button>
+    </div>
     <div v-if="searching" class="row wrap filters" :inert="!!edit">
       <select v-model="app">
         <option value="">全部来源</option>
@@ -442,8 +713,7 @@ onMounted(async () => {
       </select>
       <select v-model="status">
         <option value="">全部状态</option>
-        <option value="inbox">未整理</option>
-        <option value="archived">已归档</option>
+        <option v-for="(label, key) in stages" :key="key" :value="key">{{ label }}</option>
       </select>
       <button @click="clear">清除筛选</button>
     </div>
@@ -458,45 +728,101 @@ onMounted(async () => {
       <button class="outline" @click="setProgram('')">查看全部程序</button>
     </div>
     <div v-else-if="!rows.length" class="empty">
-      <p>{{ loading ? '读取中…' : searching ? '没有符合条件的记录' : trash ? '回收站为空' : '暂无记录' }}</p>
+      <p v-if="!reviewing">
+        {{ loading ? '读取中…' : searching ? '没有符合条件的记录' : trash ? '回收站为空' : '暂无记录' }}
+      </p>
       <button v-if="searching" @click="navigate('back')">返回原列表</button>
+      <p v-else-if="planPage && !loading">点击上方「{{ planNames[planPage] }}」直接新建，或从已有记录中选择。</p>
+      <template v-else-if="reviewing && !loading">
+        <p>{{ later ? '还没有未来计划' : total ? '本轮回顾完成' : '暂无待回顾内容' }}</p>
+        <button class="primary" @click="navigate('round')">开始新一轮</button>
+        <button v-if="!later" @click="reviewTab(true)">查看已安排</button>
+      </template>
       <template v-else-if="inbox && !loading">
         <button class="outline" @click="call('quick')">新建　{{ info.config.quick }}</button>
         <p>选区闪存　{{ info.config.flash }}</p>
         <button @click="navigate('archived')">查看归档</button>
       </template>
     </div>
+    <Agenda
+      v-else-if="agenda"
+      :inert="!!edit"
+      :rows="rows"
+      :current="item?.id"
+      :tasks="view === 'tasks'"
+      :defaultMethod="defaultReminderMethod"
+      @choose="choose"
+      @run="run"
+      @schedule="openPlan('reminders', $event)"
+    />
     <template v-else>
       <template v-for="(r, i) in rows" :key="r.id">
         <div
-          v-if="!i || day(r.deleted_at || r.created_at) !== day(rows[i - 1].deleted_at || rows[i - 1].created_at)"
+          v-if="
+            !reviewing &&
+            (!i || day(r.deleted_at || r.created_at) !== day(rows[i - 1].deleted_at || rows[i - 1].created_at))
+          "
           class="cap"
         >
           {{ day(r.deleted_at || r.created_at) }}
         </div>
         <div class="card">
           <button class="item" :class="{ chosen: r.id === item?.id }" @click="choose(r)">
-            <b>{{ r.title }}</b>
+            <small v-if="reviewing" class="reason">{{ reason(r) }}</small>
+            <b>{{ titleOf(r) }}</b>
             <span class="line" v-if="r.snippet || r.preview !== r.title">{{ r.snippet?.text || r.preview }}</span>
             <span class="row">
               <small>{{ source(r) }}</small>
               <small class="pill" v-if="r.format === 'image'">图片</small>
               <small class="pill" v-if="r.status === 'archived'">已归档</small>
+              <Bell v-if="hasReminder(r)" aria-label="有提醒" />
+              <ListChecks v-if="r.tasks.some((t) => t.state !== 'done')" aria-label="有待办" />
               <time class="right">{{ time(r.deleted_at || r.created_at) }}</time>
             </span>
           </button>
+          <button
+            v-if="!trash"
+            class="starToggle"
+            :aria-pressed="!!r.starred"
+            :title="r.starred ? '取消重点关注' : '加入重点关注'"
+            @click="change(r, 'star')"
+          >
+            <Star />
+          </button>
+          <div v-if="!trash" class="quickActions" :inert="!!edit">
+            <button :title="r.reminder ? '调整提醒' : '设置提醒'" @click="openPlan('reminders', r)"><Bell /></button>
+            <button title="创建待办" @click="openPlan('tasks', r)"><ListChecks /></button>
+          </div>
           <button class="more" title="更多操作" @click="more(r)"><Ellipsis /></button>
         </div>
       </template>
       <button v-if="cursor" :disabled="loading" @click="load(true)">加载更多</button>
     </template>
   </section>
-  <article v-if="item && !failure" :key="item.id">
+  <article v-if="!managing && item && !failure" :key="item.id">
     <div class="row tools wrap">
       <button class="mobile" @click="navigate('backToList')"><ArrowLeft /></button>
-      <span class="pill">{{ item.status === 'archived' ? '已归档' : '未整理' }}</span>
+      <span class="pill">{{ stages[item.status] }}</span>
       <template v-if="!edit">
-        <button class="right" @click="item.png ? copy(item.id, true) : copy(item.content)">
+        <div class="row miniTools" v-if="!trash">
+          <button
+            class="starToggle"
+            :aria-pressed="!!item.starred"
+            :title="item.starred ? '取消重点关注' : '加入重点关注'"
+            @click="change(item, 'star')"
+          >
+            <Star />
+          </button>
+          <button :title="item.reminder ? '调整提醒' : '设置提醒'" @click="openPlan('reminders', item)">
+            <Bell />提醒
+          </button>
+          <button title="创建待办" @click="openPlan('tasks', item)"><ListChecks />待办</button>
+        </div>
+        <button
+          class="right"
+          :disabled="!item.content && !item.png"
+          @click="item.png ? copy(item.id, true) : copy(item.content)"
+        >
           <Copy />
           {{ item.png ? '复制图片' : '原文' }}
         </button>
@@ -510,6 +836,11 @@ onMounted(async () => {
     <template v-if="edit">
       <label>标题</label>
       <input v-model="edit.title" />
+      <label>标签（用逗号分隔）</label>
+      <input
+        :value="edit.tags.join(',')"
+        @change="edit.tags = ($event.target as HTMLInputElement).value.split(/[,，]/).filter((t) => t.trim())"
+      />
       <label>{{ edit.png ? '图片说明' : '正文' }}</label>
       <textarea rows="10" v-model="edit.content" />
       <label>备注</label>
@@ -522,25 +853,96 @@ onMounted(async () => {
       </div>
       <footer>
         <button @click="cancelEdit">取消</button>
-        <button class="primary" :disabled="saving || !edit.content.trim()" @click="save()">保存</button>
+        <button class="primary" :disabled="saving || (!edit.content.trim() && !edit.assets.length)" @click="save()">
+          保存
+        </button>
       </footer>
     </template>
     <template v-else>
-      <h1>{{ item.title || rows[index()]?.title }}</h1>
+      <h1>{{ titleOf(item) }}</h1>
       <p class="meta">
         {{ new Date(item.created_at).toLocaleString() }} · {{ source(item) }} ·
         {{ item.created_by === 'agent' ? 'Agent' : '本人' }}
       </p>
-      <button v-if="item.format === 'markdown'" class="outline" @click="preview = !preview">
-        {{ preview ? '查看源码' : '预览 Markdown' }}
-      </button>
-      <img v-if="item.png" :src="'data:image/png;base64,' + item.png" :alt="item.content" style="max-width: 100%" />
-      <div v-if="preview && item.format === 'markdown'" class="markdown" v-html="md.render(item.content)"></div>
-      <div v-else class="body">{{ item.content }}</div>
+      <template v-if="!trash">
+        <div class="row wrap actions">
+          <select aria-label="类型" :value="item.type || ''" @change="setField('type', $event)">
+            <option value="">未分类</option>
+            <option v-for="t in ['想法', '问题', '资料', '摘录', '讨论']" :key="t">{{ t }}</option>
+          </select>
+          <select
+            v-if="item.status !== 'archived'"
+            aria-label="整理状态"
+            :value="item.status"
+            @change="setField('stage', $event)"
+          >
+            <option value="inbox">未整理</option>
+            <option value="organized">已整理</option>
+            <option value="incubating">孵化中</option>
+          </select>
+          <button v-for="t in item.tags" :key="t" class="pill" @click="tagPanel = true"># {{ t }}</button>
+          <button @click="tagPanel = true">＋ 添加标签</button>
+        </div>
+        <div class="row wrap actions">
+          <button v-if="!reviewing && item.status !== 'archived'" class="scheduleLink" @click="planning = !planning">
+            <History />{{
+              item.next_review
+                ? '下次回顾 · ' + item.next_review
+                : item.next_review === null
+                  ? '重新安排回顾'
+                  : '安排回顾'
+            }}
+          </button>
+          <button @click="attach(item.id)"><Paperclip />添加原件</button>
+          <button @click="exportItems(item.id)">导出</button>
+        </div>
+        <details v-if="item.reminder || item.tasks.length" class="links" :open="agenda">
+          <summary>
+            {{
+              item.reminder
+                ? '提醒 · ' +
+                  new Date(item.reminder.due).toLocaleString() +
+                  (item.reminder.repeat && item.reminder.repeat !== 'none'
+                    ? ' · ' + repeatName(item.reminder.repeat)
+                    : '')
+                : ''
+            }}
+            {{ item.tasks.length ? '待办 · ' + item.tasks.length + ' 条' : '' }}
+          </summary>
+          <Agenda
+            v-for="tasks in [false, true]"
+            :key="String(tasks)"
+            inline
+            :tasks="tasks"
+            :rows="[item]"
+            :defaultMethod="defaultReminderMethod"
+            @run="run"
+            @schedule="openPlan('reminders', $event)"
+          />
+        </details>
+        <ReviewPlan
+          v-if="(reviewing && later) || (!reviewing && planning)"
+          :key="item.id + item.next_review + later"
+          :item="item"
+          :round="false"
+          :busy="saving"
+          @save="advance"
+        />
+      </template>
+      <Assets :key="item.id" :item="item" @notify="notify">
+        <button v-if="item.format === 'markdown'" class="outline" @click="preview = !preview">
+          {{ preview ? '查看源码' : '预览 Markdown' }}
+        </button>
+        <img v-if="item.png" :src="'data:image/png;base64,' + item.png" :alt="item.content" style="max-width: 100%" />
+        <div v-if="preview && item.format === 'markdown'" class="markdown" v-html="md.render(item.content)"></div>
+        <div v-else class="body">{{ item.content }}</div>
+        <p v-if="!item.content && item.assets.length" class="meta">可编辑补充正文，或查看原始快照和附件。</p>
+      </Assets>
       <div class="note" v-if="item.note">
         <b class="row">备注</b>
         <span>{{ item.note }}</span>
       </div>
+      <ReviewPlan v-if="reviewing && !later" :item="item" round :busy="saving" @save="advance" @skip="advance()" />
       <p v-if="item.source.url">链接　{{ item.source.url }}</p>
       <p
         v-for="(title, key) in { project: '项目', session_ref: '会话', location: '位置', evidence: '依据' }"
@@ -554,11 +956,30 @@ onMounted(async () => {
       </footer>
     </template>
   </article>
-  <article v-else><div class="empty">选择一条记录查看原文</div></article>
+  <article v-else-if="!managing">
+    <div class="empty">
+      {{
+        reviewing
+          ? later
+            ? '可在记录详情安排下次回顾'
+            : '本轮已看 ' + seen + ' 条，跳过 ' + skipped + ' 条'
+          : '选择一条记录查看原文'
+      }}
+    </div>
+  </article>
   <dialog ref="menu" @click.self="menu?.close()" @keydown="menuKey" @keydown.ctrl.enter.prevent>
     <div v-if="target">
       <h2 class="line">{{ target.title }}</h2>
       <template v-if="!danger">
+        <template v-if="!trash && !edit">
+          <button class="full" @click="change(target, 'star')">
+            <Star />{{ target.starred ? '取消重点关注' : '加入重点关注' }}
+          </button>
+          <button class="full" @click="openPlan('reminders', target)">
+            <Bell />{{ target.reminder ? '调整提醒' : '设置提醒' }}
+          </button>
+          <button class="full" @click="openPlan('tasks', target)"><ListChecks />创建待办</button>
+        </template>
         <button
           class="full"
           @click="change(target, trash ? 'restore' : target.status === 'archived' ? 'unarchive' : 'archive')"
@@ -571,6 +992,11 @@ onMounted(async () => {
       </template>
       <template v-else>
         <p>{{ trash ? '永久删除这条记录？此操作无法撤销。' : '将整条记录移入回收站？之后可以还原。' }}</p>
+        <p v-if="target.tasks.length || target.reminder">
+          关联 {{ target.tasks.length }} 条待办、{{ target.reminder ? 1 : 0 }} 条提醒，将一起{{
+            trash ? '永久删除' : '暂停'
+          }}。
+        </p>
         <footer>
           <button @click="menu?.close()">取消</button>
           <button class="danger" @click="change(target, trash ? 'purge' : 'trash')">确认删除</button>
@@ -588,9 +1014,20 @@ onMounted(async () => {
       </footer>
     </form>
   </dialog>
+  <Tags v-if="tagPanel && item" :tags="tags" :item="item" @close="tagPanel = false" @changed="load()" />
+  <Plan
+    v-if="plan"
+    :item="plan.item"
+    :kind="plan.kind"
+    :defaultMethod="defaultReminderMethod"
+    @close="plan = undefined"
+    @saved="planned"
+  />
+  <ReminderDefaults v-if="reminderDefaults" @close="reminderDefaults = false" @saved="reminderDefaultsSaved" />
+  <Exchange v-if="exchange" @close="exchange = false" @changed="load()" @attach="attach()" @export="exportItems()" />
   <Settings v-if="panel" :retry="panel === 'retry'" @close="init" />
   <div id="toast" v-if="message">
     {{ message }}
-    <button v-if="undo" @click="undo()">撤销</button>
+    <button v-if="toastAction" @click="toastAction()">{{ toastLabel }}</button>
   </div>
 </template>

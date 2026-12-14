@@ -1,0 +1,367 @@
+use super::*;
+use kuchikiki::traits::TendrilSink;
+use std::{fs, path::Path};
+
+pub fn asset(db: &Connection, id: &str) -> Result<Vec<u8>> {
+    db.query_row("SELECT data FROM asset WHERE id=?", [id], |r| r.get(0))
+        .map_err(|_| "READ_FAILED")
+}
+
+fn extract(kind: &str, data: &[u8]) -> (String, String) {
+    match kind {
+        "html" => {
+            let doc = kuchikiki::parse_html()
+                .one(String::from_utf8_lossy(data).into_owned())
+                .document_node;
+            let title = doc
+                .select_first("title")
+                .map(|n| n.text_contents())
+                .unwrap_or_default();
+            for node in doc
+                .select("head,script,style,iframe,object,embed,template,svg,noscript,[hidden]")
+                .unwrap()
+                .collect::<Vec<_>>()
+            {
+                node.as_node().detach()
+            }
+            let text = doc
+                .descendants()
+                .filter_map(|n| n.as_text().map(|t| t.borrow().trim().to_owned()))
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            (title, text)
+        }
+        "pdf" => (
+            String::new(),
+            pdf_extract::extract_text_from_mem(data).unwrap_or_default(),
+        ),
+        _ => Default::default(),
+    }
+}
+fn kind(name: &str, data: &[u8]) -> Result<&'static str> {
+    if data.starts_with(b"%PDF-") {
+        return Ok("pdf");
+    }
+    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Ok("png");
+    }
+    if data.starts_with(&[255, 216, 255]) {
+        return Ok("jpeg");
+    }
+    if matches!(
+        name.to_ascii_lowercase().rsplit('.').next(),
+        Some("html" | "htm")
+    ) {
+        let start = String::from_utf8_lossy(&data[..data.len().min(4096)]).to_ascii_lowercase();
+        if ["<!doctype html", "<html", "<head", "<body", "<title"]
+            .iter()
+            .any(|s| start.contains(s))
+        {
+            return Ok("html");
+        }
+    }
+    Err("UNSUPPORTED")
+}
+
+pub fn attach(db: &Connection, parent: Option<&str>, path: &Path) -> Result<Value> {
+    let name = path.file_name().ok_or(INVALID)?.to_string_lossy();
+    let data = read(path)?;
+    let kind = kind(&name, &data)?;
+    let (title, text) = std::panic::catch_unwind(|| extract(kind, &data)).unwrap_or_default();
+    let tx = db.unchecked_transaction().map_err(db_error)?;
+    let id = parent.map(str::to_owned).unwrap_or_else(uuid);
+    if parent.is_none() {
+        let title = if title.trim().is_empty() {
+            &*name
+        } else {
+            title.trim()
+        };
+        let body = json!({"title":title,"content":"","format":"text","source":{},"context":{},"channel":"import","created_by":"human"});
+        tx.execute(
+            "INSERT INTO item(id,author,request,digest,body,created_at,updated_at)
+             VALUES(?1,'human',?2,X'',?3,?4,?4)",
+            params![id, uuid(), body.to_string(), now()],
+        )
+        .map_err(db_error)?;
+    }
+    let n = tx
+        .execute(
+            "INSERT INTO asset SELECT ?,id,?,?,?,? FROM item WHERE id=? AND deleted_at IS NULL",
+            params![uuid(), name, kind, text, data, id],
+        )
+        .map_err(db_error)?;
+    if n == 0 {
+        return Err("NOT_FOUND");
+    }
+    tx.commit().map_err(db_error)?;
+    Ok(json!(id))
+}
+
+fn read(path: &Path) -> Result<Vec<u8>> {
+    let meta = path.symlink_metadata().map_err(|_| "READ_FAILED")?;
+    if !meta.is_file() || meta.len() > 64 * 1024 * 1024 {
+        return Err("FILE_LIMIT");
+    }
+    fs::read(path).map_err(|_| "READ_FAILED")
+}
+fn hash(data: &[u8]) -> Value {
+    json!({"size":data.len(),"sha256":format!("{:x}",Sha256::digest(data))})
+}
+fn check_id(s: &str) -> Result<&str> {
+    if Uuid::parse_str(s).is_ok_and(|u| u.to_string() == s) {
+        Ok(s)
+    } else {
+        Err(INVALID)
+    }
+}
+
+fn files(db: &Connection, id: &str) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut meta = get(db, id, false)?;
+    let mut parts = vec![(
+        "content.md".to_owned(),
+        meta.as_object_mut()
+            .unwrap()
+            .remove("content")
+            .unwrap()
+            .as_str()
+            .ok_or(INVALID)?
+            .as_bytes()
+            .to_vec(),
+    )];
+    if meta["format"] == "image" {
+        parts.push(("attachments/flash.png".into(), image_bytes(db, id)?))
+    }
+    let mut snapshot = false;
+    for a in meta["assets"].as_array_mut().unwrap() {
+        let aid = check_id(required(a, "id")?)?;
+        let path = if !snapshot && a["kind"] == "html" {
+            snapshot = true;
+            "snapshot.html".to_owned()
+        } else {
+            format!("attachments/{aid}")
+        };
+        parts.push((path.clone(), asset(db, aid)?));
+        a["file"] = json!(path);
+    }
+    parts.push(("metadata.json".into(), meta.to_string().into_bytes()));
+    Ok(parts)
+}
+pub fn export(db: &Connection, dir: &Path, only: Option<&str>) -> Result<Value> {
+    let root = dir.join(format!("拾念-{}", uuid()));
+    let mut manifest = json!({"schema_version":1,"items":{}});
+    let mut stmt = db
+        .prepare("SELECT id FROM item WHERE deleted_at IS NULL AND (?1 IS NULL OR id=?1)")
+        .map_err(db_error)?;
+    let ids = stmt
+        .query_map([only], |r| r.get::<_, String>(0))
+        .map_err(db_error)?;
+    for row in ids {
+        let id = row.map_err(db_error)?;
+        let folder = root.join(check_id(&id)?);
+        fs::create_dir_all(folder.join("attachments")).map_err(|_| "WRITE_FAILED")?;
+        for (name, data) in files(db, &id)? {
+            fs::write(folder.join(&name), &data).map_err(|_| "WRITE_FAILED")?;
+            manifest["items"][&id][&name] = hash(&data);
+        }
+    }
+    if manifest["items"] == json!({}) {
+        return Err("EMPTY");
+    }
+    fs::write(root.join("manifest.json"), manifest.to_string()).map_err(|_| "WRITE_FAILED")?;
+    Ok(json!(root))
+}
+
+fn directory(path: &Path) -> Result<()> {
+    if path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_dir() && !m.is_symlink())
+    {
+        Ok(())
+    } else {
+        Err(INVALID)
+    }
+}
+
+fn restore(db: &Connection, root: &Path, old: &str, checks: &Value, copy: bool) -> Result<()> {
+    let folder = root.join(check_id(old)?);
+    directory(&folder)?;
+    let load = |name: &str| -> Result<Vec<u8>> {
+        if name.starts_with("attachments/") {
+            directory(&folder.join("attachments"))?;
+        }
+        let data = read(&folder.join(name))?;
+        if hash(&data) != checks[name] {
+            return Err("DAMAGED");
+        }
+        Ok(data)
+    };
+    let v: Value = serde_json::from_slice(&load("metadata.json")?).map_err(|_| INVALID)?;
+    if v["id"] != old || !matches!(v["format"].as_str(), Some("text" | "markdown" | "image")) {
+        return Err(INVALID);
+    }
+    let content = String::from_utf8(load("content.md")?).map_err(|_| INVALID)?;
+    let id = if copy { uuid() } else { old.to_owned() };
+    let stage = required(&v, "stage")?;
+    let author = required(&v, "created_by")?;
+    if !matches!(stage, "inbox" | "organized" | "incubating")
+        || !matches!(author, "human" | "agent")
+    {
+        return Err(INVALID);
+    }
+    strings(&v["source"], &["app", "url"])?;
+    strings(
+        &v["context"],
+        &["project", "session_ref", "location", "evidence"],
+    )?;
+    let mut body = json!({"content":content});
+    for key in [
+        "format",
+        "title",
+        "channel",
+        "created_by",
+        "note",
+        "source",
+        "context",
+        "type",
+        "starred",
+        "next_review",
+    ] {
+        if let Some(val) = v.get(key) {
+            body[key] = val.clone()
+        }
+    }
+    let status = if v["status"] == "archived" {
+        "archived"
+    } else {
+        "inbox"
+    };
+    db.execute(
+        "INSERT INTO item(id,author,request,digest,body,created_at,updated_at,revision,status,stage,reviewed)
+         VALUES(?,?,?,X'',?,?,?,?,?,?,?)",
+        params![id,author,uuid(),body.to_string(),required(&v,"created_at")?,required(&v,"updated_at")?,
+            v["revision"].as_i64().ok_or(INVALID)?,status,stage,v["reviewed"].as_str()]
+    ).map_err(db_error)?;
+    organize::set_tags(db, &id, &v["tags"])?;
+    for t in v["tasks"].as_array().ok_or(INVALID)? {
+        let task = if copy {
+            uuid()
+        } else {
+            check_id(required(t, "id")?)?.into()
+        };
+        let state = required(t, "state")?;
+        if !matches!(state, "pending" | "doing" | "done") {
+            return Err(INVALID);
+        }
+        db.execute(
+            "INSERT INTO task VALUES(?,?,?,?,?,?)",
+            params![
+                task,
+                id,
+                required(t, "description")?,
+                state,
+                required(t, "created")?,
+                t["completed"].as_str()
+            ],
+        )
+        .map_err(db_error)?;
+    }
+    if let Some(r) = v.get("reminder") {
+        let due = required(r, "due")?;
+        chrono::DateTime::parse_from_rfc3339(due).map_err(|_| INVALID)?;
+        let repeat = match r["repeat"].as_str() {
+            Some(v @ ("none" | "daily" | "weekdays" | "weekly" | "monthly")) => v,
+            _ => "none",
+        };
+        db.execute(
+            "INSERT INTO reminder(item_id,due,state,method,repeat) VALUES(?,?,?,?,?)",
+            params![
+                id,
+                due,
+                if r["state"] == "done" {
+                    "done"
+                } else {
+                    "inactive"
+                },
+                r["method"].as_str().unwrap_or("default"),
+                repeat
+            ],
+        )
+        .map_err(db_error)?;
+    }
+    if v["format"] == "image" {
+        let png = load("attachments/flash.png")?;
+        if kind("flash.png", &png)? != "png" {
+            return Err(INVALID);
+        }
+        db.execute("INSERT INTO image VALUES(?,?)", params![id, png])
+            .map_err(db_error)?;
+    }
+    for a in v["assets"].as_array().ok_or(INVALID)? {
+        let aid = check_id(required(a, "id")?)?;
+        let file = required(a, "file")?;
+        if file != "snapshot.html" && file != format!("attachments/{aid}") {
+            return Err(INVALID);
+        }
+        let bytes = load(file)?;
+        let name = required(a, "name")?;
+        let k = kind(name, &bytes)?;
+        if a["kind"] != k {
+            return Err(INVALID);
+        }
+        db.execute(
+            "INSERT INTO asset VALUES(?,?,?,?,?,?)",
+            params![
+                if copy { uuid() } else { aid.into() },
+                id,
+                name,
+                k,
+                a["text"].as_str().unwrap_or(""),
+                bytes
+            ],
+        )
+        .map_err(db_error)?;
+    }
+    Ok(())
+}
+
+pub fn import(db: &Connection, root: &Path, choices: Option<&Value>) -> Result<Value> {
+    directory(root)?;
+    let manifest: Value =
+        serde_json::from_slice(&read(&root.join("manifest.json"))?).map_err(|_| INVALID)?;
+    if manifest["schema_version"] != 1 {
+        return Err(INVALID);
+    }
+    let mut report = vec![];
+    for (id, checks) in manifest["items"].as_object().ok_or(INVALID)? {
+        let exists = db
+            .query_row("SELECT count(*) FROM item WHERE id=?", [id], |r| {
+                r.get::<_, bool>(0)
+            })
+            .map_err(db_error)?;
+        let same = exists
+            && files(db, id).is_ok_and(|parts| {
+                parts.len() == checks.as_object().map_or(0, |o| o.len())
+                    && parts.iter().all(|(n, d)| checks[n] == hash(d))
+            });
+        let tx = db.unchecked_transaction().map_err(db_error)?;
+        let state = if restore(&tx, root, id, checks, exists).is_err() {
+            "damaged"
+        } else if same {
+            "same"
+        } else if let Some(picks) = choices {
+            if !exists || picks[id] == true {
+                tx.commit().map_err(db_error)?;
+                "imported"
+            } else {
+                "skipped"
+            }
+        } else if exists {
+            "conflict"
+        } else {
+            "new"
+        };
+        report.push(json!({"id":id,"state":state}))
+    }
+    Ok(json!(report))
+}

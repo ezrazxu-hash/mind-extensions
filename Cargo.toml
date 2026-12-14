@@ -8,6 +8,10 @@ default-run = "desktop"
 tauri-build = "2"
 
 [dependencies]
+kuchikiki = "=0.8.8-speedreader"
+pdf-extract = "0.12"
+winreg = "0.56"
+windows = { version = "0.61", features = ["Data_Xml_Dom", "UI_Notifications"] }
 tauri = { version = "2.10", features = ["tray-icon","custom-protocol"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"

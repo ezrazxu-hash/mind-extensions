@@ -1,41 +1,48 @@
 use super::*;
-use chrono::DateTime;
 
 const SOURCE:&str="coalesce(nullif(body->>'$.source.app',''),case author when 'agent' then 'Agent' else '未记录' end)";
 pub fn inbox_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
-    let mut stmt = db
-        .prepare(&format!(
-            "SELECT {SOURCE}, count(*) FROM item
+    query_rows(
+        db,
+        &format!(
+            "SELECT {SOURCE}, count(*) FROM records
              WHERE deleted_at IS NULL AND status='inbox' GROUP BY 1 ORDER BY 1"
-        ))
-        .map_err(|_| "READ_FAILED")?;
-    let rows = stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(|_| "READ_FAILED")?;
-    rows.collect::<rusqlite::Result<_>>()
-        .map_err(|_| "READ_FAILED")
+        ),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
 }
 pub fn sources(db: &Connection) -> Result<Vec<String>> {
-    let mut s = db
-        .prepare(&format!(
-            "SELECT DISTINCT {SOURCE} FROM item WHERE deleted_at IS NULL ORDER BY 1"
-        ))
-        .map_err(|_| "READ_FAILED")?;
-    let rows = s.query_map([], |r| r.get(0)).map_err(|_| "READ_FAILED")?;
-    rows.collect::<rusqlite::Result<_>>()
-        .map_err(|_| "READ_FAILED")
+    query_rows(
+        db,
+        &format!("SELECT DISTINCT {SOURCE} FROM records WHERE deleted_at IS NULL ORDER BY 1"),
+        |row| row.get(0),
+    )
 }
 fn date(v: &Value, k: &str) -> Result<Option<String>> {
     v.get(k)
-        .map(|s| {
-            DateTime::parse_from_rfc3339(s.as_str().ok_or(INVALID)?)
-                .map(|t| t.to_utc().to_rfc3339_opts(SecondsFormat::Millis, true))
-                .map_err(|_| INVALID)
-        })
+        .map(|s| timestamp(s.as_str().ok_or(INVALID)?))
         .transpose()
 }
 fn snippet(v: &Value, words: &[String]) -> Option<Value> {
+    let tags = json!(v["tags"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(" "));
+    let assets = json!(v["assets"]
+        .as_array()?
+        .iter()
+        .map(|a| format!(
+            "{} {}",
+            a["name"].as_str().unwrap_or(""),
+            a["text"].as_str().unwrap_or("")
+        ))
+        .collect::<Vec<_>>()
+        .join(" "));
     let fields = [
+        ("tags", &tags),
+        ("assets", &assets),
         ("title", &v["title"]),
         ("content", &v["content"]),
         ("note", &v["note"]),
@@ -63,13 +70,16 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
     fields(v, &["query", "filters", "limit", "cursor"])?;
     let empty = json!({});
     let f = v.get("filters").unwrap_or(&empty);
-    strings(f, &["status", "source", "from", "to"])?;
+    strings(f, &["status", "source", "from", "to", "tag", "round"])?;
     let (from, to) = (date(f, "from")?, date(f, "to")?);
     if from.is_some() && to.is_some() && from >= to {
         return Err(INVALID);
     }
     let status = f["status"].as_str();
-    if !matches!(status, None | Some("inbox" | "archived")) {
+    if !matches!(
+        status,
+        None | Some("inbox" | "archived" | "organized" | "incubating")
+    ) {
         return Err(INVALID);
     }
     let limit = match v.get("limit") {
@@ -87,6 +97,23 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
     let (condition, key) = match view {
         "inbox" => ("deleted_at IS NULL AND status='inbox'", "created_at"),
         "archived" => ("deleted_at IS NULL AND status='archived'", "created_at"),
+        "unstarred" => (
+            "deleted_at IS NULL AND status!='archived' AND NOT coalesce(body->>'$.starred',0)",
+            "created_at",
+        ),
+        "starred" => (
+            "deleted_at IS NULL AND status!='archived' AND body->>'$.starred'=1",
+            "created_at",
+        ),
+        "tag" | "round" => ("deleted_at IS NULL AND status!='archived'", "created_at"),
+        "tasks" => (
+            "deleted_at IS NULL AND id IN (SELECT item_id FROM task)",
+            "created_at",
+        ),
+        "reminders" => (
+            "deleted_at IS NULL AND id IN (SELECT item_id FROM reminder)",
+            "created_at",
+        ),
         "all" => ("deleted_at IS NULL", "created_at"),
         "trash" => ("deleted_at IS NOT NULL", "deleted_at"),
         _ => return Err(INVALID),
@@ -103,23 +130,37 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         time = Some(t);
         id = Some(i);
     }
+    // Only text searches need the potentially large extracted attachment contents.
+    let assets = if words.is_empty() { "NULL" } else { "assets" };
     let sql = format!(
-        "SELECT * FROM item WHERE {condition}
+        "SELECT id,body,status,created_at,updated_at,deleted_at,stage,reviewed,revision,
+                tags,tasks,reminder,{assets} AS assets FROM records WHERE {condition}
  AND (?1 IS NULL OR status=?1) AND (?2 IS NULL OR {SOURCE}=?2)
  AND (?3 IS NULL OR created_at>=?3) AND (?4 IS NULL OR created_at<?4)
+ AND (?7 IS NULL OR id IN (SELECT item_id FROM item_tag WHERE tag_id=?7))
+ AND (?8 IS NULL OR id IN (SELECT value FROM json_each(?8)))
  AND (?5 IS NULL OR ({key},id)<(?5,?6)) ORDER BY {key} DESC,id DESC"
     );
     let mut stmt = db.prepare(&sql).map_err(|_| "READ_FAILED")?;
     let rows = stmt
         .query_map(
-            params![status, f["source"].as_str(), from, to, time, id],
+            params![
+                status,
+                f["source"].as_str(),
+                from,
+                to,
+                time,
+                id,
+                f["tag"].as_str(),
+                f["round"].as_str()
+            ],
             read_row,
         )
         .map_err(|_| "READ_FAILED")?;
     let mut items: Vec<Value> = vec![];
     let mut cursor = None;
     for row in rows {
-        let item = row.map_err(|_| "READ_FAILED")?;
+        let mut item = row.map_err(|_| "READ_FAILED")?;
         let hit = if words.is_empty() {
             Value::Null
         } else if let Some(s) = snippet(&item, &words) {
@@ -142,6 +183,12 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         for k in [
             "id",
             "revision",
+            "starred",
+            "reviewed",
+            "next_review",
+            "tags",
+            "tasks",
+            "reminder",
             "format",
             "status",
             "source",
@@ -149,7 +196,7 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
             "created_at",
             "deleted_at",
         ] {
-            summary[k] = item[k].clone()
+            summary[k] = item[k].take()
         }
         items.push(summary);
     }

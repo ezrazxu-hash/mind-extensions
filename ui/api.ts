@@ -10,10 +10,19 @@ export type Summary = {
   deleted_at: string
   created_by: string
   source: { app?: string; url?: string }
+  reviewed?: string
+  next_review?: string | null
+  starred?: boolean
+  tags: string[]
+  tasks: { id: string; description: string; state: string; created: string }[]
+  reminder?: { due: string; state: string; method: string; repeat?: string }
   preview: string
   snippet?: { field: string; text: string }
 }
+export type Page = { items: Summary[]; next_cursor?: string; programs?: [string, number][] }
 export type Detail = Summary & {
+  type?: string
+  assets: { id: string; name: string; kind: string; text: string }[]
   png?: string
   content: string
   note: string
@@ -25,7 +34,16 @@ export type Info = {
     path: string
     flash: string
     quick: string
+    main: string
     source: boolean
+    notifications: boolean
+    reminder_method?: string
+    bark_enabled?: boolean
+    bark_url?: string
+    bark_group?: string
+    bark_include_body?: boolean
+    review: string
+    weekday: number
     read: boolean
     write: boolean
     library_id: string
@@ -37,7 +55,21 @@ export type Info = {
   failed: { time: string; code: string; data: { request_id: string; content: string } }[]
 }
 export const source = (i: Summary) => i.source.app || (i.created_by === 'agent' ? 'Agent' : '未记录')
+export const hasReminder = (r: Summary) => r.reminder?.state === 'scheduled' || r.reminder?.state === 'due'
+export const day = (s: string) => new Date(s).toLocaleDateString()
+export const changeItem = ({ id, revision }: Summary, action: string, data = {}) =>
+  call('change', { id, revision, action, ...data })
 const messages: Record<string, string> = {
+  NOTIFICATIONS_OFF: 'Windows 通知不可用，请检查系统通知权限或选择桌面浮窗',
+  BARK_INVALID_URL: 'Bark 地址格式不正确，请填写如 https://api.day.app/你的Key',
+  BARK_FAILED: 'Bark 推送失败，请检查推送地址和网络连接',
+  DUPLICATE_TAG: '标签名已存在',
+  INVALID_TAG: '标签需为 1–32 个字符，不能含逗号',
+  FILE_LIMIT: '请选择不超过 64 MB 的普通文件',
+  UNSUPPORTED: '请选择 PNG、JPEG、HTML 或 PDF 原件',
+  EMPTY: '没有可导出的记录',
+  REVIEW_DATE: '请选择明天或之后的日期',
+  PAST_DUE: '请选择未来时间',
   INVALID_INPUT: '请检查正文和输入条件',
   BUSY: '记录库忙，请稍后重试',
   NOT_EMPTY: '请选择空目录',
@@ -45,12 +77,61 @@ const messages: Record<string, string> = {
   READ_FAILED: '读取失败，请重试',
   LIBRARY_UNAVAILABLE: '记录库不可用，请检查路径与读写权限',
   UNSAVED: '请先处理浮窗草稿或待重试记录',
-  FLASH_KEY: '闪存快捷键不可用，请换一个组合',
-  QUICK_KEY: '快速输入快捷键不可用，请换一个组合',
-  SAME_KEY: '两个快捷键不能相同',
+  FLASH_KEY: '选区闪存快捷键不可用，请换一个组合',
+  QUICK_KEY: '快速浮窗快捷键不可用，请换一个组合',
+  MAIN_KEY: '打开主页面快捷键不可用，请换一个组合',
+  SAME_KEY: '全局快捷键不能重复',
   COPY_KEY: 'Ctrl+C 和 Ctrl+Insert 用于复制，请选择其他组合',
   CLIPBOARD: '剪贴板不可用',
   NOT_FOUND: '记录已不存在',
   REVISION_CONFLICT: '原记录已变更，请核对当前内容后另存或放弃修改',
 }
 export const error = (e: unknown) => messages[String(e)] || String(e)
+
+export type Tag = { id: string; name: string; total: number; visible: number }
+export const stages: Record<string, string> = {
+  inbox: '未整理',
+  organized: '已整理',
+  incubating: '孵化中',
+  archived: '已归档',
+}
+export const titleOf = (r: Summary | Detail) =>
+  r.title || ('content' in r ? r.content.trim().split('\n')[0].slice(0, 120) : r.preview) || '无标题'
+export const cleanTag = (s: string) =>
+  s
+    .trim()
+    .replace(/^[#＃]+/, '')
+    .trim()
+export const tagKey = (s: string) => cleanTag(s).replace(/[A-Z]/g, (c) => c.toLowerCase())
+
+export type PlanKind = 'tasks' | 'reminders' | 'starred'
+export const planNames = { tasks: '新建待办', reminders: '新建提醒', starred: '添加重点关注' }
+export const methods: Record<string, string> = {
+  app: '仅应用内',
+  popup: '应用内 + 桌面浮窗',
+  system: '应用内 + Windows 通知',
+}
+export const defaultMethodOf = (config?: Info['config']) => {
+  const m = config?.reminder_method
+  return m && Object.hasOwn(methods, m) ? m : config?.notifications ? 'system' : 'app'
+}
+export const methodName = (method: string, fallback: string) => methods[method] || methods[fallback] || methods.app
+export const repeats: Record<string, string> = {
+  none: '不重复',
+  daily: '每日',
+  weekdays: '工作日（周一至周五）',
+  weekly: '每周',
+  monthly: '每月',
+}
+export const repeatName = (repeat?: string) => repeats[repeat || 'none'] || repeats.none
+
+export function localDay(days = 0) {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+}
+export function reason(r: Summary) {
+  if (r.next_review) return (r.next_review <= localDay() ? '计划到期 · ' : '下次 · ') + r.next_review
+  if (r.reminder?.state === 'due') return '提醒已到期'
+  return r.starred ? '重点关注' : stages[r.status]
+}

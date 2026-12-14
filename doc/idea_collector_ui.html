@@ -56,13 +56,78 @@ button.destructive{background:#ad3934}button.destructive:hover{background:#87282
 .programFilter.filtered{background:var(--wash);color:var(--g);border-radius:8px}
 .programFilter.filtered select{background:transparent;border-color:transparent;font-weight:600}
 .inboxHeading h2,.inboxHeading small{white-space:nowrap}
+.card .item{padding:13px 14px;min-height:82px}
+.card .item b{padding-right:64px}
+.card .item>.row{margin-top:6px}
+.card .item .row svg{color:var(--g);width:14px;height:14px}
+.card .more,.card .starToggle,.miniTools button,.quickActions button{padding:6px;min-height:30px;min-width:30px;color:#576b67}
+.card .more,.card .starToggle{position:absolute;right:7px;top:8px}
+.card .starToggle{right:41px}
+.starToggle[aria-pressed=true],.tools .starToggle[aria-pressed=true]{color:#ad5900}
+.starToggle[aria-pressed=true] svg{fill:#ffb000;stroke:#a75400}
+.quickActions{position:absolute;bottom:6px;right:7px;display:flex;gap:8px;background:white;border-radius:8px;opacity:0;pointer-events:none}
+.card:has(.chosen) .quickActions{background:#e8f5f0}
+.card:is(:hover,:focus-within) .quickActions{opacity:1;pointer-events:auto}
+.card:has(.quickActions):is(:hover,:focus-within) time{visibility:hidden}
+.card .quickActions button:hover,.miniTools button:hover{background:#d9eee5}
+.card .reason{color:var(--g);display:block;margin-bottom:5px}
+.tools{padding-bottom:10px;gap:3px}
+.tools button{font-size:13px;padding:6px 8px;gap:5px}
+.tools svg,.quickActions svg,.scheduleLink svg{width:16px;height:16px}
+.miniTools{gap:5px;padding-left:8px;border-left:1px solid var(--line);margin-left:6px}
+.links,.scheduleLink{font-size:13px;color:var(--m);margin:6px 0}
+.links summary{cursor:pointer;padding:5px 0}
+.scheduleLink{padding:4px 7px;margin:0}
+.tagPage{grid-column:2/-1;overflow:auto;padding:16px clamp(20px,4vw,72px) 50px}
+.tagPage input[type=search]{width:min(230px,100%)}
+.tagPage form{margin:20px 0 12px;background:#f4f8f6;padding:14px;border-radius:12px}
+.tagPage button{flex:none}
+.tagLine{display:grid;align-items:center;grid-template-columns:minmax(80px,1fr) 15% 16% 110px;padding:10px 4px;border-bottom:1px solid var(--line);text-align:center}
+.tagLine>:first-child{text-align:left;justify-self:start;color:var(--g);overflow-wrap:anywhere}
+.tagLine.muted{margin-top:20px;background:#f7faf8}
+.tagLine.muted>:first-child{padding-left:10px}
+.tagLine button{padding:7px 10px}
+.reviewHead{padding:2px 9px 14px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.reviewHead button,.reviewPlan button{font-size:13px;padding:6px 10px}
+.reviewHead small{display:block;line-height:1.7;margin:6px 0}
+.switcher{display:flex;padding:4px;background:#f2f5f4;border-radius:10px;margin-bottom:14px}
+.switcher button{flex:1}
+.switcher button.active{background:white;box-shadow:0 1px 4px #174b3921}
+.reviewHead progress{width:100%;height:7px;accent-color:var(--g);display:block;margin:8px 0 12px}
+.reviewPlan{padding:14px 16px;border:1px solid #cce2d9;background:#f6faf8;border-radius:12px;margin:15px 0}
+.reviewPlan b{color:var(--g)}
+.reviewPlan label{margin:8px 0 4px;font-size:12px}
+.reviewPlan .intervals{gap:8px;margin-bottom:12px}
+.intervals button:not(.active),.intervals input{background:white;border:1px solid #dae5df}
+.intervals input{width:auto;font-size:13px;padding:5px 8px}
+@media(max-width:640px){.tagPage{grid-column:1;padding:12px}.tagLine{grid-template-columns:minmax(64px,1fr) 16% 18% 94px}.tagLine button{padding:7px}.tagPage form{padding:8px}.miniTools{gap:8px}}
+@media(pointer:coarse){.quickActions{display:none}.card:has(.quickActions):is(:hover,:focus-within) time{visibility:visible}.tools button,.card .starToggle,.card .more{min-height:40px;min-width:40px}.card .starToggle{right:55px}.card .item b{padding-right:91px}}
+
+body.managing #list,body.managing #detail,#manager[hidden]{display:none!important}
+#tagManager span{font-size:14px}
+.card .item b{width:100%}
+.card>.more{letter-spacing:0}
+.card .line{margin:4px 0}
+#tags button{overflow-wrap:anywhere}
+#manager button{white-space:nowrap}
+#manager .tagLine>button{white-space:normal}
+.reminderDefaultsBtn{margin:0 0 8px 4px;font-size:13px;padding:6px 10px}
+.choiceList{display:flex;flex-direction:column;gap:8px;margin:12px 0 14px}
+.choiceCard{display:flex;align-items:flex-start;gap:10px;margin:0;padding:11px 13px;border:1px solid var(--line);border-radius:10px;cursor:pointer;color:inherit}
+.choiceCard.active{border-color:var(--g);background:var(--wash)}
+.choiceCard input{width:auto;margin-top:4px;accent-color:var(--g)}
+.choiceCard b,.choiceCard small{display:block}
+.choiceCard b{font-size:14px}
+.alarmMeta{gap:6px;margin:4px 0}
+.alarmActions{padding:0 12px 10px;gap:6px}
+.alarmActions button{padding:5px 9px;font-size:13px}
 </style>
 <aside><div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#106f60"/><path d="M7 18Q18 18 18 29Q7 29 7 18" fill="#95e4bd"/><path d="M13 17Q14 6 29 7Q28 22 19 23L24 13L17 19Z" fill="white"/></svg>拾念 <small>个人空间</small></div>
-<div class="cap side">工作台</div><div id="nav"></div><button id="tagManager" onclick="manageTags()">标签管理 <span class="right">＋</span></button><div id="tags"></div>
+<div class="cap side">工作台</div><div id="nav"></div><button id="tagManager" onclick="manageTags()">标签管理</button><div id="tags"></div>
 <svg class="scape" viewBox="0 0 240 112" aria-hidden="true"><circle cx="159" cy="41" r="19" fill="#f3d6a1"/><path fill="#dcece4" d="M0 78Q28 70 65 44T159 59T240 33V112H0"/><path fill="#c6dfd5" d="M0 45Q50 60 81 79T185 66T240 47V112H0"/><path fill="#a2cbbf" d="M0 69Q35 57 106 89T240 75V112H0"/><path fill="#79afa1" d="M0 78Q40 76 87 99T240 86V112H0"/><path stroke="#628f84" fill="none" d="M65 24l6 3 6-5m10 10 4 2 5-4"/></svg>
 <button onclick="settings()" id="setup"></button></aside>
 <header><div class="search" id="find"><input aria-label="搜索" id="q" placeholder="搜索全部内容" autocomplete="off"><kbd>Ctrl K</kbd></div><button class="outline" onclick="location.hash='shortcuts'" aria-label="快捷键体验">快捷键</button><small id="local">本地原型</small><button class="outline" id="flash" onclick="tray()">闪存</button><button class="primary" id="add" onclick="quick()">快速记录</button></header>
-<section id="list"></section><article id="detail"></article><dialog id="modal"></dialog><div role="status" id="toast"></div>
+<main id="manager" class="tagPage" hidden></main><section id="list"></section><article id="detail"></article><dialog id="modal"></dialog><div role="status" id="toast"></div>
 <style>
 #stage{display:none}
 body.demo{display:block}
@@ -160,14 +225,40 @@ item(4,'关于渐进式披露的设计笔记','把不常用的选项留给用户
 item(5,'Rust Workspace 的依赖管理','[workspace.dependencies]\nserde = "1"','','VS Code',['开发'],'知识',1512),
 item(6,'想法收集器 · 产品讨论','原始讨论包含产品界面、架构图和交互组件。','保留原始表现形式，同时支持检索正文。','浏览器',['产品灵感'],'资料',3100),
 item(7,'整理旧项目的说明文档','保留常用命令与依赖清单。','','手动输入',['开发'],'想法',5200)]
-data[0].star=data[3].star=true;data[1].tasks=['梳理两个项目的登录流程'];data[2].alarm=now+day;data[5].file=true;data[6].arch=true
-let source=true,view='收件箱',id=1,rows=[],tags=[],filter={},draft='',why='',timer,skip=[],memory=false,back
-try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;tags=saved.tags||[]}}catch{memory=true}
-function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags}));memory=false}catch{memory=true}draw()}
+data[0].star=data[3].star=true;data[1].tasks=['梳理两个项目的登录流程'];data[2].alarm=now+day;data[2].alarmMethod='default';data[2].alarmRepeat='weekly';data[5].file=true;data[6].arch=true
+const reminderMethods={app:'仅应用内',popup:'应用内 + 桌面浮窗',system:'应用内 + Windows 通知'}
+const reminderDescs={app:'仅在拾念主窗口内显示到期提示。',popup:'托盘运行时弹出桌面浮窗提示（隐藏正文）。',system:'托盘运行时发送 Windows 系统通知（隐藏正文）。'}
+const reminderRepeats={none:'不重复',daily:'每日',weekdays:'工作日（周一至周五）',weekly:'每周',monthly:'每月'}
+let reminderMethod='app'
+let barkPrefs={enabled:false,url:'',group:'拾念',includeBody:false}
+let reviewPrefs={frequency:'仅手动打开',weekday:'星期一',last:''}
+let source=true,view='收件箱',id=1,rows=[],tags=[],filter={},draft='',why='',timer,memory=false,back
+try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;tags=saved.tags||[]}}catch{memory=true}
+function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,reviewPrefs,reminderMethod,barkPrefs}));memory=false}catch{memory=true}draw()}
+const resolveMethod=m=>reminderMethods[m]||reminderMethods[reminderMethod]||reminderMethods.app
+const repeatLabel=r=>r&&r!=='none'?reminderRepeats[r]||'':''
+function nextAlarmTime(ts,repeat){
+ const origin=new Date(ts),nowMs=Date.now()
+ let d=new Date(origin.getTime()),step=0
+ while(d.getTime()<=nowMs){
+  step++
+  if(repeat==='daily')d.setDate(d.getDate()+1)
+  else if(repeat==='weekdays'){do{d.setDate(d.getDate()+1)}while(d.getDay()===0||d.getDay()===6)}
+  else if(repeat==='weekly')d.setDate(d.getDate()+7)
+  else if(repeat==='monthly'){
+   const targetMonth=origin.getMonth()+step
+   const candidate=new Date(origin.getFullYear(),targetMonth,1,origin.getHours(),origin.getMinutes(),origin.getSeconds(),origin.getMilliseconds())
+   const lastDay=new Date(candidate.getFullYear(),candidate.getMonth()+1,0).getDate()
+   candidate.setDate(Math.min(origin.getDate(),lastDay))
+   d=candidate
+  }else break
+ }
+ return d.getTime()
+}
 function say(s,action=''){clearTimeout(timer);$('toast').innerHTML=esc(s)+action;timer=setTimeout(()=>$('toast').textContent='',3500)}
 const title=x=>x.title||x.body.trim().split('\n')[0],current=()=>data.find(x=>x.id===id),date=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),state=x=>x.arch?'归档':x.status
-function go(v,n){view=v;id=n;filter={};q.value='';skip=[];document.body.classList.toggle('read',!!n);draw();$('list').scrollTop=0;$('detail').scrollTop=0}
-function pick(n){id=n;document.body.classList.add('read');draw();$('detail').scrollTop=0}
+function go(v,n){view=v;id=n;filter={};q.value='';planning=false;if(v==='周期回顾')startRound();document.body.classList.toggle('read',!!n);draw();$('list').scrollTop=0;$('detail').scrollTop=0}
+function pick(n){planning=false;id=n;document.body.classList.add('read');draw();$('detail').scrollTop=0}
 function choose(k,opts){return '<select aria-label="'+k+'" onchange="filter[\''+k+'\']=this.value;draw()"><option value="">全部'+k+'</option>'+opts.map(o=>'<option '+(filter[k]===o?'selected':'')+'>'+esc(o)+'</option>').join('')+'</select>'}
 function setProgram(value){
  filter.程序=value
@@ -186,22 +277,119 @@ function inboxHeading(programs){
 function search(){if(view!='搜索'){back=[view,id,$('list').scrollTop];view='搜索';filter={}}document.body.classList.remove('read');draw()}
 function leave(){go(back[0],back[1]);$('list').scrollTop=back[2];q.blur()}
 q.onfocus=q.oninput=search
+
+let later=false, roundIds=[], total=0, seen=0, skipped=0, planning=false
+function localDay(days=0){
+ const d=new Date()
+ d.setDate(d.getDate()+days)
+ return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+}
+function startRound(){
+ later=planning=false;seen=skipped=0
+ const rank=x=>x.next_review?0:x.alarm<=Date.now()?1:x.star?2:3
+ roundIds=data.filter(x=>!x.arch&&!x.deletedAt&&(x.next_review?x.next_review<=localDay():
+   x.next_review!==null&&(x.alarm<=Date.now()||x.star||x.status!='已整理')))
+  .sort((a,b)=>rank(a)-rank(b)||(a.next_review||'').localeCompare(b.next_review||'')||
+     (a.seen||0)-(b.seen||0)||a.time-b.time||a.id-b.id).slice(0,10).map(x=>x.id)
+ total=roundIds.length
+}
+function future(){
+ return data.filter(x=>!x.arch&&!x.deletedAt&&x.next_review>localDay())
+   .sort((a,b)=>a.next_review.localeCompare(b.next_review)||a.id-b.id)
+}
+function reason(x){
+ if(x.next_review)return (x.next_review<=localDay()?'计划到期 · ':'下次 · ')+x.next_review
+ return x.alarm<=Date.now()?'提醒已到期':x.star?'重点关注':x.status
+}
+function reviewTab(planned){
+ later=planned;id=undefined;document.body.classList.remove('read');draw()
+}
+function reviewHead(){
+ return `<div class="reviewHead">
+ <div class="switcher"><button class="${later?'':'active'}" onclick="reviewTab(false)">本轮 · ${roundIds.length}</button>
+ <button class="${later?'active':''}" onclick="reviewTab(true)">已安排 · ${future().length}</button></div>
+ ${later?'<small>按下次回顾日期排列，到期当天自动进入候选。改期不会标为已看。</small>':`<div class="row between"><b>已看 ${seen} · 跳过 ${skipped}</b><small>剩余 ${roundIds.length} / ${total}</small></div>
+ <progress aria-label="本轮进度" value="${total-roundIds.length}" max="${total||1}"></progress>
+ <small>计划到期优先，其次是到期提醒、星标和待整理内容。每轮最多 10 条。</small>`}
+ <button onclick="settings()">${icon('设置')}回顾提示</button>
+ ${!later&&rows.length?`<button onclick="go('周期回顾')">重新选取</button>`:''}</div>`
+}
+function reviewEmpty(){
+ return `<div class="empty"><p>${later?'还没有未来计划':total?'本轮回顾完成':'暂无待回顾内容'}</p>
+ <button class="primary" onclick="go('周期回顾')">开始新一轮</button>
+ ${later?'':'<button onclick="reviewTab(true)">查看已安排</button>'}</div>`
+}
+function reviewPlan(x){
+ const active=view==='周期回顾'&&!later
+ const value=!active&&x.next_review>localDay()?x.next_review:localDay(7)
+ return `<form class="reviewPlan" onsubmit="event.preventDefault();advanceReview($('nextDate').value)">
+ <div class="row wrap between"><b>${active?esc(reason(x)):'安排回顾'}</b>
+ <small>${x.seen?'上次已看 · '+new Date(x.seen).toLocaleDateString():'首次回顾'}</small></div>
+ <label>下次回顾 ${active?'<small>· 还不熟悉选短间隔，已掌握可延长或结束</small>':''}</label><div class="row wrap intervals">
+ ${[1,3,7,30].map(d=>`<button type="button" data-date="${localDay(d)}" aria-pressed="${value===localDay(d)}" class="${value===localDay(d)?'active':''}" onclick="reviewDate(this.dataset.date)">${d===1?'明天':d+' 天后'}</button>`).join('')}
+ <input id="nextDate" aria-label="下次回顾日期" required type="date" min="${localDay(1)}" value="${value}" onchange="reviewDate(this.value)"></div>
+ <div class="row wrap">${active?'<button type="button" onclick="advanceReview()">本轮跳过</button>':''}
+ ${active||x.next_review?'<button type="button" onclick="advanceReview(null)">结束回顾</button>':''}
+ <button class="primary right">${active?'已看并安排':'保存计划'}</button></div></form>`
+}
+function reviewDate(d){
+ $('nextDate').value=d
+ document.querySelectorAll('.intervals button').forEach(b=>{
+  b.classList.toggle('active',b.dataset.date===d);b.setAttribute('aria-pressed',b.dataset.date===d)
+ })
+}
+function advanceReview(d){
+ const x=current(),active=view==='周期回顾'&&!later
+ if(d===null&&!confirm('结束这条记录的周期回顾？原文、星标和提醒都会保留，可在详情重新安排。'))return
+ if(d===undefined)skipped++
+ else {
+  if(d&&d<=localDay())return say('请选择明天或之后的日期')
+  x.next_review=d
+  if(active){x.seen=Date.now();seen++}
+  say(d?'下次回顾 · '+d:'已结束这条记录的回顾')
+ }
+ if(active){roundIds=roundIds.filter(n=>n!==id);id=undefined}
+ planning=false;save();$('detail').scrollTop=0
+}
+function starButton(x){
+ const text=x.star?'取消重点关注':'加入重点关注'
+ return `<button class="starToggle" title="${text}" aria-label="${text}" aria-pressed="${!!x.star}" onclick="toggleStar(${x.id})">${icon('重点关注')}</button>`
+}
+function toggleStar(n){
+ let x=data.find(x=>x.id===n);x.star=!x.star;save()
+ say(x.star?x.arch?'已加星，恢复归档后将显示在重点关注':'已加入重点关注':'已取消重点关注')
+}
+function miniButtons(x,labels){
+ return `<button title="${x.alarm?'调整提醒':'设置提醒'}" onclick="alarm(${x.id})">${icon('提醒')}${labels?'提醒':''}</button>
+ <button title="创建待办" onclick="task(${x.id})">${icon('待办')}${labels?'待办':''}</button>`
+}
 function draw(){
 $('local').textContent=memory?'仅本次会话':'本地原型'
 tags=[...new Set([...tags,...data.flatMap(x=>x.tags)])]
-$('nav').innerHTML=Object.keys(paths).slice(0,9).map(v=>'<button class="'+(v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+'</button>').join('')
-$('tags').innerHTML=tags.map((t,i)=>'<button class="'+(view=='#'+t?'active':'')+'" onclick="go(\'#\'+tags['+i+'])"><i class="dot" style="background:'+['#519889','#8785c7','#dca057','#628eb7'][i%4]+'"></i>'+esc(t)+'</button>').join('')
+const reviewDue=data.filter(x=>!x.arch&&!x.deletedAt&&x.next_review&&x.next_review<=localDay()).length
+$('nav').innerHTML=Object.keys(paths).slice(0,9).map(v=>'<button class="'+(v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+'</button>').join('')
+$('tags').innerHTML=tags.map((t,i)=>'<button class="'+(view=='#'+t?'active':'')+'" onclick="go(\'#\'+tags['+i+'])"><i class="dot" style="background:'+['#519889','#8785c7','#dca057','#628eb7'][i%4]+'"></i>'+esc(t)+'<small class="right">'+data.filter(x=>!x.arch&&!x.deletedAt&&x.tags.includes(t)).length+'</small></button>').join('')
+const managing=view==='标签管理'
+document.body.classList.toggle('managing',managing)
+$('tagManager').classList.toggle('active',managing)
+$('manager').hidden=!managing
+if(managing){rows=[];tagPage();return}
 let words=q.value.trim().toLowerCase().split(/\s+/),review=view=='周期回顾',s=view=='搜索',alarms=view=='提醒',tasks=view=='待办'
 rows=data.filter(x=>{
 if(view==='回收站')return !!x.deletedAt
 if(x.deletedAt)return false
 if(s)return (!filter.来源||filter.来源===x.src)&&(!filter.状态||filter.状态===state(x))&&(!filter.时间||x.time>=new Date().setHours(0,0,0,0)-(filter.时间=='今天'?0:6*day))&&words.every(w=>[x.title,x.body,x.note,x.src,...x.tags].some(v=>v.toLowerCase().includes(w)))
 if(view.startsWith('#'))return x.tags.includes(view.slice(1))&&!x.arch
-return {'收件箱':!x.arch&&x.status=='未整理','归档':x.arch,'全部内容':true,'重点关注':x.star&&!x.arch,'待办':x.tasks.length,'提醒':x.alarm,'周期回顾':!x.arch&&!skip.includes(x.id)&&(x.star||x.status!='已整理'||x.alarm<=Date.now()),'思维存档':x.file}[view]})
-if(review){let rank=x=>x.alarm<=Date.now()?0:x.star?1:2;rows=rows.sort((a,b)=>rank(a)-rank(b)||(a.seen||0)-(b.seen||0)||a.time-b.time).slice(0,10)}
+return {'收件箱':!x.arch&&x.status=='未整理','归档':x.arch,'全部内容':true,'重点关注':x.star&&!x.arch,'待办':x.tasks.length,'提醒':x.alarm,'周期回顾':!x.arch&&roundIds.includes(x.id),'思维存档':x.file}[view]})
+if(review){
+ rows.sort((a,b)=>roundIds.indexOf(a.id)-roundIds.indexOf(b.id))
+ roundIds=rows.map(x=>x.id)
+ if(later)rows=future()
+ if(!rows.length)document.body.classList.remove('read')
+}
 if(view==="回收站")rows.sort((a,b)=>b.deletedAt-a.deletedAt)
 if(alarms)rows.sort((a,b)=>a.alarm-b.alarm)
-let heading=''
+let heading=review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():alarms?`<div class="row between listHeading"><h2>提醒</h2><small>${rows.length} 条</small></div><button class="reminderDefaultsBtn" onclick="reminderDefaults()">${icon('设置')}默认提醒方式 · ${esc(resolveMethod('default'))}${barkPrefs.enabled&&barkPrefs.url?' + Bark':''}</button>`:''
 if(view==='收件箱'){
  const programs=new Set(rows.map(x=>x.src))
  if(filter.程序){
@@ -215,19 +403,34 @@ let prev=''
 $('list').innerHTML=(heading||'<div class="row between listHeading"><h2>'+esc(view)+'</h2>'+(s?'<button onclick="leave()">退出搜索</button>':'<small>'+rows.length+' 条</small>')+'</div>')+
 (s?'<div class="row wrap filters">'+choose('来源',[...new Set(data.filter(x=>!x.deletedAt).map(x=>x.src))])+choose('时间',['今天','最近七天'])+choose('状态',['未整理','已整理','孵化','归档'])+'<button onclick="filter={};draw()">清除筛选</button></div>':'')+
 (!rows.length&&filter.程序?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:rows.map(x=>{
-let d=new Date(x.deletedAt||x.time),delta=Math.round((new Date().setHours(0,0,0,0)-new Date(x.deletedAt||x.time).setHours(0,0,0,0))/day),group=alarms?(x.alarm>Date.now()?'待触发':'已到期'):tasks?(x.tasks.some(t=>!t.startsWith('✓ '))?'未完成':'已完成'):review?'本轮记录':delta==0?'今天':delta==1?'昨天':'更早',head=group==prev?'':'<div class="cap">'+group+'</div>';prev=group
-return head+'<div class="entry"><button class="item '+(x.id==id?'chosen':'')+'" onclick="pick('+x.id+')"><div class="row"><b>'+esc(title(x))+'</b>'+(x.star?'<span class="gold right">'+icon('重点关注')+'</span>':'')+'</div><span class="line">'+esc(alarms?date(x.alarm):tasks?x.tasks.join(' · '):s&&words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body)+'</span><small class="row">'+icon(x.alarm?'提醒':'来源')+esc(x.src)+(x.arch?' · 已归档':'')+'<time class="right">'+(delta>1?date(+d).split(' ')[0]:d.toTimeString().slice(0,5))+'</time></small></button>'+moreButton(x,x.deletedAt?'purge':tasks?'task':alarms?'alarm':'record')+'</div>'}).join('')||'<div class="empty"><p>'+(s?'没有匹配的记录':review?'本轮回顾完成':'这里还没有记录')+'</p><button class="outline" onclick="go(\'全部内容\')">浏览全部内容</button></div>')
+let d=new Date(x.deletedAt||x.time),delta=Math.round((new Date().setHours(0,0,0,0)-new Date(x.deletedAt||x.time).setHours(0,0,0,0))/day),group=alarms?(x.alarm>Date.now()?'待触发':'已到期'):tasks?(x.tasks.some(t=>!t.startsWith('✓ '))?'未完成':'已完成'):review?'本轮记录':delta==0?'今天':delta==1?'昨天':'更早',head=review||group==prev?'':'<div class="cap">'+group+'</div>';prev=group
+return head+`<div class="entry card">
+ <button class="item ${x.id==id?'chosen':''}" onclick="pick(${x.id})">
+ ${review?'<small class="reason">'+esc(reason(x))+'</small>':''}
+ <b>${esc(title(x))}</b>
+ <span class="line">${esc(alarms?date(x.alarm)+(repeatLabel(x.alarmRepeat)?' · '+repeatLabel(x.alarmRepeat):'')+' · '+resolveMethod(x.alarmMethod):tasks?x.tasks.join(' · '):s&&words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body)}</span>
+ <small class="row">${esc(x.src)}${x.arch?' · 已归档':''}${x.alarm?icon('提醒'):''}${x.tasks.some(t=>!t.startsWith('✓ '))?icon('待办'):''}
+ <time class="right">${delta>1?date(+d).split(' ')[0]:d.toTimeString().slice(0,5)}</time></small></button>
+ ${alarms?`<div class="row wrap alarmActions"><button type="button" onclick="alarm(${x.id})">${x.alarm<=Date.now()?'稍后提醒':'调整时间'}</button>${x.alarm<=Date.now()?`<button type="button" onclick="doneAlarm(${x.id})">${repeatLabel(x.alarmRepeat)?'完成本次':'完成提醒'}</button>`:''}<button type="button" class="right danger" onclick="removeItem(${x.id},'alarm')">取消提醒</button></div>`:''}
+ ${x.deletedAt?'':starButton(x)+'<div class="quickActions">'+miniButtons(x,false)+'</div>'}
+ ${moreButton(x,x.deletedAt?'purge':tasks?'task':alarms?'alarm':'record')}</div>`
+}).join('')||(review?reviewEmpty():`<div class="empty"><p>${s?'没有匹配的记录':'这里还没有记录'}</p><button class="outline" onclick="go('全部内容')">浏览全部内容</button></div>`))
 let x=current()
-$('detail').innerHTML='<button class="mobile" onclick="document.body.classList.remove(\'read\')">‹ 返回列表</button>'+(!x?'<div class="empty">选择一条记录查看详情</div>':x.deletedAt?recycleDetail(x):`
-<div class="row tools"><span class="pill">${state(x)}</span><button class="right" aria-label="重点关注" aria-pressed="${!!x.star}" onclick="current().star=!current().star;save()"><span class="row ${x.star?'gold':''}">${icon('重点关注')}</span></button>
-<button onclick="edit()">${icon('编辑')}编辑</button><button onclick="copy()">${icon('复制')}复制</button><button onclick="archive()">${icon('归档')}${x.arch?'恢复':'归档'}</button>${moreButton(x,'record')}</div>
+$('detail').innerHTML='<button class="mobile" onclick="document.body.classList.remove(\'read\')">‹ 返回列表</button>'+(!x?'<div class="empty">'+(review?(later?'可在记录详情安排下次回顾':'本轮已看 '+seen+' 条，跳过 '+skipped+' 条'):'选择一条记录查看详情')+'</div>':x.deletedAt?recycleDetail(x):`
+<div class="row tools"><span class="pill">${state(x)}</span><div class="row miniTools">${starButton(x)}${miniButtons(x,true)}</div>
+<button class="right" onclick="copy()">${icon('复制')}原文</button><button onclick="edit()">编辑</button><button onclick="archive()">${x.arch?'恢复':'归档'}</button>${moreButton(x,'record')}</div>
 <h1>${esc(title(x))}</h1><div class="row wrap meta">${icon('来源')}${esc(x.src)} · ${date(x.time)} · ${x.src=='Codex'?'Agent':'个人'}</div>
 <div class="row wrap">${x.type?'<span class="pill">'+esc(x.type)+'</span>':''}${x.tags.map(t=>'<button class="pill tag" onclick="tagPicker()"># '+esc(t)+'</button>').join('')}<button class="pill outline" onclick="tagPicker()">＋ 添加标签</button></div>
+${review||x.arch?'':`<button class="scheduleLink" onclick="planning=!planning;draw()">${icon('周期回顾')}${x.next_review?'下次回顾 · '+esc(x.next_review):x.next_review===null?'重新安排回顾':'安排回顾'}</button>`}
+${x.tasks.length||x.alarm?`<details class="links" ${tasks||alarms?'open':''}><summary>${x.alarm?'提醒 · '+date(x.alarm)+(repeatLabel(x.alarmRepeat)?' · '+repeatLabel(x.alarmRepeat):''):''} ${x.tasks.length?'待办 · '+x.tasks.length+' 条':''}</summary>
+${x.alarm?`<div class="row wrap alarmMeta">${repeatLabel(x.alarmRepeat)?'<span class="pill">'+esc(repeatLabel(x.alarmRepeat))+'</span>':''}<small>${esc(resolveMethod(x.alarmMethod))}</small></div><div class="row wrap"><button onclick="alarm(${x.id})">${x.alarm<=Date.now()?'稍后提醒':'调整提醒'}</button>${x.alarm<=Date.now()?`<button onclick="doneAlarm(${x.id})">${repeatLabel(x.alarmRepeat)?'完成本次':'完成提醒'}</button>`:''}${moreButton(x,'alarm')}</div>`:''}
+${x.tasks.map((t,i)=>'<div class="row"><button class="task" onclick="toggle('+i+')">'+(t.startsWith('✓ ')?'已完成 · ':'□ ')+esc(t)+'</button>'+moreButton(x,'task',i)+'</div>').join('')}</details>`:''}
+${(review?later:planning&&!x.arch)?reviewPlan(x):''}
 <div class="body">${esc(x.body)}</div>
 ${x.note?'<div class="note"><b class="row">'+icon('思考')+'我的思考</b>'+esc(x.note)+'</div>':''}
+${review&&!later?reviewPlan(x):''}
 ${x.file?'<p><a href="./idea_collector_discussion.html" target="_blank" rel="noopener">打开原始讨论 HTML ↗</a>　<button class="outline" onclick="download()">导出正文</button></p>':''}
-${x.tasks.map((t,i)=>'<div class="row"><button class="task" onclick="toggle('+i+')">'+(t.startsWith('✓ ')?'已完成 · ':'□ ')+esc(t)+'</button>'+moreButton(x,'task',i)+'</div>').join('')}
-<footer><button class="outline" onclick="alarm()">${icon('提醒')}${x.alarm?date(x.alarm):'设置提醒'}</button>${x.alarm?moreButton(x,'alarm'):''}<button class="outline" onclick="task()">${icon('待办')}创建待办</button>${review?'<button onclick="next(false)">跳过</button><button class="primary" onclick="next(true)">标记已看</button>':''}</footer>`)
+`)
 }
 function recycleDetail(x){
  return `<div class="row wrap tools"><span class="pill">回收站</span>
@@ -250,12 +453,16 @@ actions.onkeydown=e=>{
   choices[(choices.indexOf(document.activeElement)+(e.key==='ArrowUp'?-1:1)+choices.length)%choices.length].focus()
  }
 }
-function showActions(anchor,normal,onNormal,danger,onDanger){
+function showActions(anchor,normal,onNormal,danger,onDanger,extra=[]){
  actions.innerHTML='<div><button type="button"></button><button type="button" class="danger"></button></div>'
  const [first,last]=actions.querySelectorAll('button')
  first.textContent=normal;last.textContent=danger
  first.onclick=()=>{actions.close();onNormal()}
  last.onclick=()=>{actions.close();onDanger()}
+ for(const [text,handler] of extra){
+  const button=document.createElement('button');button.textContent=text
+  button.onclick=()=>{actions.close();handler()};first.before(button)
+ }
  const rect=anchor.getBoundingClientRect()
  actions.showModal()
  const w=actions.offsetWidth,h=actions.offsetHeight
@@ -275,7 +482,9 @@ function itemActions(anchor,n,kind,index){
  else if(kind==='alarm'){normal='修改提醒';run=()=>{pick(n);alarm()}}
  else if(kind==='task'&&index>=0){normal='切换完成状态';run=()=>{pick(n);toggle(index)}}
  else if(kind==='record'&&!anchor.closest('.entry')){normal='添加或移除标签';run=tagPicker}
- showActions(anchor,normal,run,name,()=>removeItem(n,kind,index))
+ const x=data.find(x=>x.id===n)
+ const extra=kind==='record'?[[x.star?'取消重点关注':'加入重点关注',()=>toggleStar(n)],[x.alarm?'调整提醒':'设置提醒',()=>alarm(n)],['创建待办',()=>task(n)]]:[]
+ showActions(anchor,normal,run,name,()=>removeItem(n,kind,index),extra)
 }
 function commitRemoval(change){
  const snapshot=JSON.stringify(data),selected=id
@@ -312,7 +521,7 @@ function removeItem(n,kind='record',index=-1){
  pop(label+'？',`<div class="confirmBody"><b>${esc(title(x))}</b>${choices}<p>${impact}</p><div id="removalError" role="alert"></div></div>`,()=>{
    const ok=commitRemoval(()=>{
     if(task)x.tasks.splice(Number(m.querySelector('input:checked').value),1)
-    else if(alarm){delete x.alarm;delete x.notified}
+    else if(alarm){delete x.alarm;delete x.alarmMethod;delete x.alarmRepeat;delete x.notified}
     else if(purge)data=data.filter(v=>v.id!==n)
     else x.deletedAt=Date.now()
    })
@@ -323,7 +532,6 @@ function removeItem(n,kind='record',index=-1){
  $('submit').classList.add('destructive')
  m.querySelector('footer button').focus()
 }
-function next(seen){if(seen)current().seen=Date.now();skip.push(id);save()}
 function archive(){let x=current(),i=rows.indexOf(x);if(!x.arch&&(x.alarm||x.tasks.length)&&!confirm('关联任务和提醒仍会保留。确认归档？'))return;x.arch=!x.arch;if(view=='收件箱')id=(rows[i+1]||rows[i-1])?.id;save();say(x.arch?'已归档':'已恢复','<button onclick="undo('+x.id+')">撤销</button>')}
 function undo(n){let x=data.find(x=>x.id==n);x.arch=!x.arch;id=n;save();say('已撤销')}
 async function copy(){try{await navigator.clipboard.writeText(current().body);say('已复制原文')}catch{prompt('请手动复制',current().body)}}
@@ -491,68 +699,156 @@ function tagPicker(){
  field.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'){e.preventDefault();e.stopPropagation();add()}}
  render()
 }
-function manageTags(){
- pop('管理标签',`<p class="muted">改名会同步到所有关联记录，包括归档内容。</p>
- <div class="row"><input aria-label="新标签名" id="tagName" autofocus placeholder="新标签名称"><button class="primary" id="tagSave">新建标签</button><button id="stopRename" type="button" hidden>取消</button></div>
- <div id="tagError" role="alert"></div><div id="catalog"></div>`)
- const field=$('tagName')
+function manageTags(){go('标签管理')}
+function tagPage(){
+ $('manager').innerHTML=`<div class="row between wrap">
+ <h1>标签管理 <small>${tags.length} 个标签</small></h1>
+ <input type="search" aria-label="查找标签" id="findTag" placeholder="查找标签"></div>
+ <p class="meta">改名会同步所有关联记录。点击标签名查看未归档记录。</p>
+ <form class="row" id="tagForm"><input id="tagName" aria-label="标签名称" placeholder="新标签名称" required><button class="primary" id="tagSave">新建标签</button><button id="stopRename" type="button" hidden>取消</button></form>
+ <p id="tagError" role="alert"></p>
+ <div class="tagLine muted"><span>标签名称</span><span>未归档</span><span>全部关联</span><span>操作</span></div>
+ <div id="managedTags"></div>`
  let editing=null
- function reset(){
-   editing=null;field.value='';$('tagSave').textContent='新建标签';$('stopRename').hidden=true
-   $('tagError').textContent='';field.focus()
- }
+ const field=$('tagName')
  function refresh(){
-   $('catalog').innerHTML=tags.map((t,i)=>`<div class="row tagRow">
-    <b># ${esc(t)}</b><small class="right">${data.filter(x=>x.tags.includes(t)).length} 条</small>
-    <button type="button" data-rename="${i}">改名</button>
-    <button type="button" class="more" aria-haspopup="dialog" aria-label="标签更多操作 · ${esc(t)}" title="更多操作" data-more="${i}">•••</button></div>`).join('')||'暂无标签'
+  $('managedTags').innerHTML=tags.map((t,i)=>{
+   if(!tagKey(t).includes(tagKey($('findTag').value)))return ''
+   const records=data.filter(x=>x.tags.includes(t))
+   return `<div class="tagLine"><button onclick="go('#'+tags[${i}])"># ${esc(t)}</button>
+   <span>${records.filter(x=>!x.arch&&!x.deletedAt).length}</span><span>${records.length}</span>
+   <div><button data-rename="${i}">改名</button><button class="danger" data-delete="${i}">删除</button></div></div>`
+  }).join('')||`<p class="empty">${$('findTag').value?'没有匹配的标签':'输入名称，创建第一个标签'}</p>`
  }
  function replace(old,name){
-  return commitTags(()=>{
+  commitTags(()=>{
    if(old===null){tags.push(name);return}
    const update=values=>values.map(v=>v===old?name:v).filter(Boolean)
    tags=update(tags);data.forEach(x=>x.tags=update(x.tags))
-   if(view==='#'+old)view=name?'#'+name:'全部内容'
-   if(back?.[0]==='#'+old)back[0]=name?'#'+name:'全部内容'
   })
  }
- $('stopRename').onclick=reset
- $('catalog').onclick=e=>{
-   const {rename,more}=e.target.dataset
-   if(rename!==undefined){
-    editing=tags[rename];field.value=editing;field.select();$('tagSave').textContent='保存改名'
+ $('findTag').oninput=refresh
+ $('stopRename').onclick=tagPage
+ $('managedTags').onclick=e=>{
+  const v=e.target.dataset
+  if(v.rename!==undefined){
+    editing=tags[v.rename];field.value=editing;field.select();$('tagSave').textContent='保存改名'
     $('stopRename').hidden=false;$('tagError').textContent=''
-   }
-   if(more!==undefined){
-    const t=tags[more],count=data.filter(x=>x.tags.includes(t)).length
-    showActions(e.target,'改名',()=>$('catalog').querySelector('[data-rename="'+more+'"]').click(),'删除标签',()=>{
-     const confirmTag=document.createElement('dialog')
-     confirmTag.innerHTML='<h2>删除标签？</h2><p style="overflow-wrap:anywhere"></p><footer><button autofocus>取消</button><button class="primary destructive">删除标签</button></footer>'
-     confirmTag.querySelector('p').textContent='将从 '+count+' 条记录中移除「'+t+'」，保留所有记录。'
-     const [cancel,accept]=confirmTag.querySelectorAll('button')
-     cancel.onclick=()=>confirmTag.close()
-     accept.onclick=()=>{confirmTag.close();if(replace(t,null)){reset();refresh()}}
-     confirmTag.onclose=()=>confirmTag.remove()
-     confirmTag.onkeydown=e=>e.stopPropagation()
-     document.body.append(confirmTag);confirmTag.showModal()
-    })
-   }
+  }
+  if(v.delete!==undefined){
+    const t=tags[v.delete],n=data.filter(x=>x.tags.includes(t)).length
+    if(confirm('删除标签「'+t+'」？将移除 '+n+' 条关联，原文保留。'))replace(t,null)
+  }
  }
- m.querySelector('form').onsubmit=e=>{
+ $('tagForm').onsubmit=e=>{
    e.preventDefault()
    const name=cleanTag(field.value)
    const error=tagError(name)||(tags.some(t=>t!==editing&&tagKey(t)===tagKey(name))?'同名标签已存在':'')
    if(error){$('tagError').textContent=error;return}
-   if(replace(editing,name)){reset();refresh()}
+   replace(editing,name)
  }
  refresh()
 }
 function edit(){let x=current()
 pop('编辑记录',`<label>标题<input id="title" value="${esc(x.title)}"></label><label>原文<textarea required id="body" rows="5">${esc(x.body)}</textarea></label><label>我的思考<textarea id="why">${esc(x.note)}</textarea></label><label>标签（用逗号分隔）<input id="labels" value="${esc(x.tags.join('，'))}"></label><label>类型 <input id="type" value="${esc(x.type)}"></label>整理状态 <select id="status" ${x.arch?'disabled':''}>${['未整理','已整理','孵化'].map(v=>'<option '+(v==x.status?'selected':'')+'>'+v+'</option>').join('')}</select>`,()=>{if(!$('body').value.trim()){alert('正文不能为空');return false}const labels=canonical($('labels').value.split(/[,，]/));if(labels.some(tagError)){alert('标签名称最多 32 个字符');return false}Object.assign(x,{title:$('title').value.trim(),body:$('body').value,note:$('why').value,type:$('type').value,status:$('status').value,tags:labels});save();say('已更新')})
 m.oncancel=e=>{if(m.querySelector(':is(input,textarea,select)[data-dirty]')&&!confirm('放弃本次编辑？'))e.preventDefault()};m.querySelector('form').oninput=e=>e.target.dataset.dirty=1}
-function task(){let x=current();pop('创建待办','<label>行动描述<input autofocus required id="action" value="'+esc(title(x))+'"></label><small>任务会关联当前记录，完成后保留原文。</small>',()=>{let v=$('action').value.trim();if(!v)return false;x.tasks.push(v);save();say('已创建待办')},'创建')}
+function task(n=id){let x=data.find(x=>x.id===n);pop('创建待办','<label>行动描述<input autofocus required id="action" value="'+esc(title(x))+'"></label><small>任务会关联当前记录，完成后保留原文。</small>',()=>{let v=$('action').value.trim();if(!v)return false;x.tasks.push(v);save();say('已创建待办')},'创建')}
 function toggle(i){let a=current().tasks;a[i]=a[i].startsWith('✓ ')?a[i].slice(2):'✓ '+a[i];save()}
-function alarm(){let x=current(),d=new Date(x.alarm||Date.now()+3600000);pop('设置提醒','<label>本地时间<input type="datetime-local" id="when" required value="'+new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)+'"></label><p class="muted">仅演示页面内提醒，请保持原型打开。</p>'+(x.alarm?'<button type="button" onclick="current().alarm=Date.now()+600000;save();m.close()">十分钟后提醒</button>':''),()=>{let t=+new Date($('when').value);if(!(t>Date.now())){alert('请选择未来时间');return false}x.alarm=t;save();say('已设置提醒')})}
+function localInput(ts){const d=new Date(ts);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
+function doneAlarm(n=id){
+ const x=data.find(v=>v.id===n)
+ if(!x?.alarm)return
+ if(x.alarmRepeat&&x.alarmRepeat!=='none'){
+  x.alarm=nextAlarmTime(x.alarm,x.alarmRepeat)
+  delete x.notified
+  save()
+  say('已完成本次，下次提醒 · '+date(x.alarm))
+ }else{
+  delete x.alarm;delete x.alarmMethod;delete x.alarmRepeat;delete x.notified
+  save()
+  say('已完成提醒')
+ }
+}
+function reminderDefaults(){
+ let currentMethod=reminderMethod
+ pop('默认提醒方式',`<p class="muted">适用于选择「跟随默认」的提醒。每条提醒在设置时也可以单独指定桌面提醒方式。</p>
+ <div class="choiceList" role="radiogroup" aria-label="默认提醒方式">
+ ${Object.entries(reminderMethods).map(([k,label])=>`<label class="choiceCard ${currentMethod===k?'active':''}"><input type="radio" name="defMethod" value="${k}" ${currentMethod===k?'checked':''}><span><b>${esc(label)}</b><small>${esc(reminderDescs[k])}</small></span></label>`).join('')}
+ </div>
+ <div class="row between wrap"><small>完全退出后，下次启动会自动补报到期提醒。</small><button type="button" class="outline" id="testDefaultMethod" ${currentMethod==='app'?'hidden':''}>测试桌面提醒</button></div>
+ <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+ <label class="row" style="margin:0 0 4px;color:inherit;cursor:pointer"><input type="checkbox" id="barkEnabled" ${barkPrefs.enabled?'checked':''}><b>iPhone 推送（Bark）</b></label>
+ <small>提醒到期时同时推送到 iPhone 上的 Bark App（原型仅演示配置，不发送真实网络请求）。</small>
+ <div id="barkFields" ${barkPrefs.enabled?'':'hidden'}>
+  <label for="barkUrl">Bark 推送地址</label>
+  <input id="barkUrl" placeholder="https://api.day.app/你的Key" value="${esc(barkPrefs.url)}" autocomplete="off">
+  <div class="row wrap" style="align-items:flex-end;margin-top:6px">
+   <div style="flex:1;min-width:140px"><label for="barkGroup">推送分组</label><input id="barkGroup" value="${esc(barkPrefs.group||'拾念')}" placeholder="拾念"></div>
+   <button type="button" class="outline" id="testBarkBtn">测试 Bark 推送</button>
+  </div>
+  <label class="row" style="margin-top:10px;font-size:13px"><input type="checkbox" id="barkIncludeBody" ${barkPrefs.includeBody?'checked':''}> 推送内容包含提醒标题（关闭时仅提示到期数量）</label>
+ </div>
+ <p id="defStatus" role="status" class="muted"></p>`,()=>{
+  const enabled=$('barkEnabled').checked,url=$('barkUrl').value.trim()
+  if(enabled&&!url){$('defStatus').textContent='开启 Bark 推送时，请填写 Bark 推送地址';return false}
+  reminderMethod=currentMethod
+  barkPrefs={enabled,url,group:$('barkGroup').value.trim()||'拾念',includeBody:$('barkIncludeBody').checked}
+  save()
+  say('已保存默认提醒方式')
+ },'保存默认方式')
+ m.querySelectorAll('input[name="defMethod"]').forEach(r=>r.onchange=()=>{
+  currentMethod=r.value
+  m.querySelectorAll('.choiceCard').forEach(c=>c.classList.toggle('active',c.querySelector('input').checked))
+  $('testDefaultMethod').hidden=currentMethod==='app'
+  $('defStatus').textContent=''
+ })
+ $('barkEnabled').onchange=()=>{$('barkFields').hidden=!$('barkEnabled').checked;$('defStatus').textContent=''}
+ $('testDefaultMethod').onclick=()=>{$('defStatus').textContent=currentMethod==='system'?'原型演示 · 已触发测试 Windows 通知':'原型演示 · 已触发测试桌面浮窗'}
+ $('testBarkBtn').onclick=()=>{
+  const url=$('barkUrl').value.trim()
+  $('defStatus').textContent=/^https?:\/\/[^/\s]+\/\S+/.test(url)?'原型演示 · 已向 Bark 地址模拟发送测试推送':'Bark 地址格式不正确，请填写如 https://api.day.app/你的Key'
+ }
+}
+function alarm(n=id){
+ let x=data.find(x=>x.id===n),d=x.alarm&&x.alarm>Date.now()?x.alarm:Date.now()+3600000
+ const curMethod=x.alarmMethod||'default',curRepeat=x.alarmRepeat||'none'
+ pop(x.alarm?(x.alarm<=Date.now()?'稍后提醒':'调整提醒'):'设置提醒',`
+ <label for="when">本地提醒时间</label>
+ <input type="datetime-local" id="when" required value="${localInput(d)}">
+ <div class="row wrap" style="margin-top:8px">
+  <button type="button" class="outline" onclick="$('when').value=localInput(Date.now()+600000)">10 分钟后</button>
+  <button type="button" class="outline" onclick="$('when').value=localInput(Date.now()+3600000)">1 小时后</button>
+  <button type="button" class="outline" onclick="$('when').value=localInput(Date.now()+86400000)">24 小时后</button>
+ </div>
+ <label for="repeat">循环提醒</label>
+ <select id="repeat">${Object.entries(reminderRepeats).map(([k,v])=>`<option value="${k}" ${curRepeat===k?'selected':''}>${esc(v)}</option>`).join('')}</select>
+ <small id="repeatHint" ${curRepeat==='none'?'hidden':''}>到期处理后，将按所选周期自动安排下一次提醒。</small>
+ <label for="method">提醒方式</label>
+ <div class="row">
+  <select id="method" style="flex:1">
+   <option value="default" ${curMethod==='default'?'selected':''}>跟随默认 · ${esc(resolveMethod('default'))}</option>
+   ${Object.entries(reminderMethods).map(([k,v])=>`<option value="${k}" ${curMethod===k?'selected':''}>${esc(v)}</option>`).join('')}
+  </select>
+  <button type="button" class="outline" id="testAlarmMethod">测试提醒</button>
+ </div>
+ <p class="muted" id="alarmStatus">原型仅演示页面内提醒，请保持页面打开。</p>`,()=>{
+  let t=+new Date($('when').value)
+  if(!(t>Date.now())){alert('请选择未来时间');return false}
+  x.alarm=t;x.alarmMethod=$('method').value;x.alarmRepeat=$('repeat').value;delete x.notified
+  save();say('已设置提醒')
+ })
+ const syncAlarm=()=>{
+  const eff=$('method').value==='default'?reminderMethod:$('method').value
+  $('testAlarmMethod').hidden=eff==='app'
+  $('repeatHint').hidden=$('repeat').value==='none'
+ }
+ $('method').onchange=$('repeat').onchange=syncAlarm
+ $('testAlarmMethod').onclick=()=>{
+  const eff=$('method').value==='default'?reminderMethod:$('method').value
+  $('alarmStatus').textContent=eff==='system'?'原型演示 · 已触发测试 Windows 通知':'原型演示 · 已触发测试桌面浮窗'
+ }
+ syncAlarm()
+}
 setInterval(()=>{if(m.open||actions.open)return;let x=data.find(x=>!x.deletedAt&&x.alarm<=Date.now()&&x.notified!=x.alarm);if(x){x.notified=x.alarm;save();say('有一条提醒到期','<button onclick="go(\'提醒\','+x.id+')">查看</button>')}},5000)
 const defaults=()=>({name:'新记录自动归类',event:'新增记录',time:'18:00',src:'',keyword:'',action:'添加标签',tag:'待整理',enabled:false})
 let automation={model:{provider:'兼容 API',base:'',name:'',fields:false},rules:[{...defaults(),name:'收集架构问题',keyword:'架构',tag:'架构设计'}],log:[]}
@@ -570,8 +866,13 @@ function prefPage(i){[settings,modelSettings,ruleList,runHistory][i]()}
 function settings(){
  prefs(0,`<h3>本地存储</h3><p>示例数据和修改保存在当前浏览器。请勿录入敏感信息。</p>
  <label><input type="checkbox" id="origin" ${source?'checked':''}> 新记录默认保留应用来源</label>
+ <h3>默认提醒方式</h3><div class="row"><select aria-label="默认提醒方式" id="defaultReminderMethod">${Object.entries(reminderMethods).map(([k,v])=>`<option value="${k}" ${reminderMethod===k?'selected':''}>${esc(v)}</option>`).join('')}</select></div>
+ <small>适用于选择「跟随默认」的提醒，也可以在提醒页面直接调整。</small>
+ <h3>回顾提示</h3><div class="row"><select aria-label="回顾提示" id="frequency" onchange="$('weekday').hidden=this.value!=='每周'">${options(['仅手动打开','每日','每周'],reviewPrefs.frequency)}</select>
+ <select id="weekday" aria-label="星期" ${reviewPrefs.frequency==='每周'?'':'hidden'}>${options(Array.from('一二三四五六日',d=>'星期'+d),reviewPrefs.weekday)}</select></div>
+ <small>仅在原型打开时提示。每条记录的回顾日期可在详情单独调整。</small>
  <h3>页内快捷键</h3><p>快速记录　Ctrl + Alt + I<br>剪贴板闪存　Ctrl + Alt + C<br>搜索　Ctrl + K</p>
- <small>桌面目录、托盘常驻与 Agent 接口未连接。切换设置页签前请先保存修改。</small>`,()=>{source=$('origin').checked;save()})
+ <small>桌面目录、托盘常驻与 Agent 接口未连接。切换设置页签前请先保存修改。</small>`,()=>{source=$('origin').checked;reminderMethod=$('defaultReminderMethod').value;reviewPrefs.frequency=$('frequency').value;reviewPrefs.weekday=$('weekday').value;save()})
 }
 function options(values,selected){return values.map(v=>`<option ${selected===v?'selected':''}>${esc(v)}</option>`).join('')}
 function modelSettings(){
@@ -734,6 +1035,15 @@ function checkDaily(){
  }
 }
 setInterval(checkDaily,10000)
+let today=localDay()
+setInterval(()=>{
+ if(m.open||actions.open||document.hidden)return
+ if(today!==localDay()){today=localDay();if(view==='周期回顾')go(view);else draw()}
+ if(reviewPrefs.last!==today&&(reviewPrefs.frequency==='每日'||reviewPrefs.frequency==='每周'&&reviewPrefs.weekday==='星期'+'日一二三四五六'[new Date().getDay()])){
+   reviewPrefs.last=today;save()
+   say('今天可以做一次周期回顾',`<button onclick="go('周期回顾')">开始回顾</button>`)
+ }
+},10000)
 document.onkeydown=e=>{
 if(e.isComposing||e.keyCode===229)return
 if(e.ctrlKey&&e.altKey&&['KeyC','KeyI'].includes(e.code)){
@@ -752,6 +1062,6 @@ function route(){
  m.close();go('收件箱');let h=location.hash.slice(1)
  document.body.classList.toggle('demo',h=='shortcuts')
  if(demo()){code.focus();position();return}
- ({model:modelSettings,rules:ruleList,history:runHistory,trash:()=>go('回收站'),tags:manageTags,P01:tray,P02:quick,P03:()=>{},P04:()=>q.focus(),P05:settings,P06:()=>go('提醒'),P07:()=>go('待办'),P08:()=>go('思维存档')})[h]?.()}
+ ({model:modelSettings,rules:ruleList,history:runHistory,trash:()=>go('回收站'),tags:manageTags,P01:tray,P02:quick,P03:()=>{},P04:()=>q.focus(),P05:settings,review:()=>go('周期回顾'),P06:()=>go('提醒'),P07:()=>go('待办'),P08:()=>go('思维存档')})[h]?.()}
 window.onhashchange=route;route()
 </script></html>

@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod clipboard;
 mod native;
+mod reminders;
 use arboard::Clipboard;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use clipboard::Snapshot;
@@ -21,6 +22,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 #[derive(Default)]
 struct State {
     config: Settings,
+    package: Option<std::path::PathBuf>,
     target: Target,
     source: Option<String>,
     draft: bool,
@@ -36,6 +38,20 @@ fn show(w: &WebviewWindow) {
     let _ = w.unminimize();
     let _ = w.set_focus();
 }
+fn should_minimize_main(visible: bool, minimized: bool, focused: bool) -> bool {
+    visible && !minimized && focused
+}
+fn toggle_main(w: &WebviewWindow) {
+    if should_minimize_main(
+        w.is_visible().unwrap_or(false),
+        w.is_minimized().unwrap_or(false),
+        w.is_focused().unwrap_or(false),
+    ) {
+        let _ = w.minimize();
+    } else {
+        show(w);
+    }
+}
 fn toast(app: &AppHandle, msg: &str) {
     static VERSION: AtomicUsize = AtomicUsize::new(0);
     let n = VERSION.fetch_add(1, Ordering::Relaxed) + 1;
@@ -43,7 +59,9 @@ fn toast(app: &AppHandle, msg: &str) {
     let _ = native::position(&w, true);
     let _ = w.emit_to("toast", "toast", msg);
     let _ = w.show();
-    let duration = if msg.contains("未保存") {
+    let duration = if msg.contains("提醒") {
+        5500
+    } else if msg.contains("未保存") {
         3500
     } else {
         1600
@@ -115,15 +133,77 @@ fn trigger(app: &AppHandle, action: &str) {
         }
     });
 }
+fn is_copy_key(key: Shortcut) -> bool {
+    key.mods == Modifiers::CONTROL && matches!(key.key, Code::KeyC | Code::Insert)
+}
+fn validate_shortcuts(
+    entries: [(&str, &str, &str); 3],
+    mut os_available: impl FnMut(Shortcut) -> bool,
+) -> Value {
+    let parsed: Vec<(&str, &str, std::result::Result<Shortcut, ()>)> = entries
+        .into_iter()
+        .map(|(k, label, raw)| (k, label, raw.parse::<Shortcut>().map_err(|_| ())))
+        .collect();
+    let mut out = serde_json::Map::new();
+    for (i, (key, _, sc)) in parsed.iter().enumerate() {
+        let msg = match *sc {
+            Err(_) => "快捷键格式无效".to_owned(),
+            Ok(s) if is_copy_key(s) => "Ctrl+C 和 Ctrl+Insert 用于复制，请选择其他组合".to_owned(),
+            Ok(s) => {
+                let dup: Vec<&str> = parsed
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(j, (_, other_label, other_sc))| {
+                        (j != i && *other_sc == Ok(s)).then_some(*other_label)
+                    })
+                    .collect();
+                if !dup.is_empty() {
+                    format!("与「{}」快捷键冲突", dup.join("」「"))
+                } else if !os_available(s) {
+                    "已被系统或其他应用占用".to_owned()
+                } else {
+                    String::new()
+                }
+            }
+        };
+        out.insert((*key).to_owned(), Value::String(msg));
+    }
+    Value::Object(out)
+}
+fn check_shortcuts(app: &AppHandle, data: &Value) -> Result<Value> {
+    let flash = data["flash"].as_str().ok_or(INVALID)?;
+    let quick = data["quick"].as_str().ok_or(INVALID)?;
+    let main = data["main"].as_str().ok_or(INVALID)?;
+    let keys = app.global_shortcut();
+    Ok(validate_shortcuts(
+        [
+            ("flash", "选区闪存", flash),
+            ("quick", "快速浮窗", quick),
+            ("main", "打开主页面", main),
+        ],
+        |sc| {
+            if keys.is_registered(sc) {
+                return true;
+            }
+            if keys.register(sc).is_ok() {
+                let _ = keys.unregister(sc);
+                true
+            } else {
+                false
+            }
+        },
+    ))
+}
 fn shortcuts(app: &AppHandle, c: &Settings) -> Result<()> {
     let flash = c.flash.parse::<Shortcut>().map_err(|_| "FLASH_KEY")?;
     let quick = c.quick.parse::<Shortcut>().map_err(|_| "QUICK_KEY")?;
-    if flash == quick {
+    let main = c.main.parse::<Shortcut>().map_err(|_| "MAIN_KEY")?;
+    if flash == quick || flash == main || quick == main {
         return Err("SAME_KEY");
     }
     // Our simulated copy must never trigger a second global shortcut.
-    for key in [flash, quick] {
-        if key.mods == Modifiers::CONTROL && matches!(key.key, Code::KeyC | Code::Insert) {
+    for key in [flash, quick, main] {
+        if is_copy_key(key) {
             return Err("COPY_KEY");
         }
     }
@@ -139,8 +219,14 @@ fn shortcuts(app: &AppHandle, c: &Settings) -> Result<()> {
             trigger(a, "quick")
         }
     });
+    let third = keys.on_shortcut(main, |a, _, e| {
+        if e.state == ShortcutState::Pressed {
+            toggle_main(&window(a, "main"));
+        }
+    });
     first.map_err(|_| "FLASH_KEY")?;
-    second.map_err(|_| "QUICK_KEY")
+    second.map_err(|_| "QUICK_KEY")?;
+    third.map_err(|_| "MAIN_KEY")
 }
 fn copy(text: &str) -> Result<()> {
     Clipboard::new()
@@ -183,6 +269,26 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
     }
     let c = &s.config;
     match op.as_str() {
+        "test_notification" => match data["method"].as_str() {
+            Some("system") => reminders::system(app.clone(), "测试提醒 · 已开启 Windows 通知")
+                .map_err(|_| "NOTIFICATIONS_OFF")?,
+            Some("popup") => toast(app, "测试提醒 · 拾念桌面浮窗"),
+            Some("bark") => {
+                let url = data["url"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(&c.bark_url)
+                    .to_owned();
+                let group = data["group"]
+                    .as_str()
+                    .unwrap_or(&c.bark_group)
+                    .to_owned();
+                drop(s);
+                reminders::bark(&url, &group, "拾念 · 测试推送", "Bark 已连通，提醒到期时将推送到你的 iPhone")?;
+            }
+            _ => return Err(INVALID),
+        },
+        "watch" => reminders::start(app.clone()),
         "info" => {
             let cli = std::env::current_exe()
                 .unwrap()
@@ -204,6 +310,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             let next = c.select(path, if mode == "default" { "create" } else { mode })?;
             next.save()?;
             s.config = next;
+            s.package = None;
         }
         "folder" => {
             std::process::Command::new("explorer.exe")
@@ -211,11 +318,18 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 .spawn()
                 .map_err(|_| "LIBRARY_UNAVAILABLE")?;
         }
+        "check_shortcuts" => return check_shortcuts(app, &data),
         "settings" => {
             let mut next: Settings = serde_json::from_value(data).map_err(|_| INVALID)?;
             next.path = c.path.clone();
             next.library_id = c.library_id.clone();
-            let changed = (next.flash.as_str(), next.quick.as_str()) != (&c.flash, &c.quick);
+            if matches!(next.reminder_method.as_str(), "app" | "popup" | "system") {
+                next.notifications = next.reminder_method == "system";
+            } else {
+                next.reminder_method = if next.notifications { "system" } else { "app" }.into();
+            }
+            let changed = (next.flash.as_str(), next.quick.as_str(), next.main.as_str())
+                != (&c.flash, &c.quick, &c.main);
             if let Err(e) = (if changed {
                 shortcuts(app, &next)
             } else {
@@ -229,6 +343,8 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 return Err(e);
             }
             if changed {
+                s.warning.clear()
+            } else if !s.warning.is_empty() && shortcuts(app, &next).is_ok() {
                 s.warning.clear()
             }
             if !next.source {
@@ -262,6 +378,34 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         _ => {
             let mut db = c.open()?;
             match op.as_str() {
+                "attach" => {
+                    drop(s);
+                    let path = rfd::FileDialog::new()
+                        .add_filter("原件", &["png", "jpg", "jpeg", "html", "htm", "pdf"])
+                        .pick_file()
+                        .ok_or("CANCEL")?;
+                    return archive::attach(&db, data["id"].as_str(), &path);
+                }
+                "asset" => {
+                    return Ok(json!(STANDARD.encode(archive::asset(
+                        &db,
+                        data["id"].as_str().ok_or(INVALID)?
+                    )?)))
+                }
+                "export" => {
+                    drop(s);
+                    let dir = rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?;
+                    return archive::export(&db, &dir, data["id"].as_str());
+                }
+                "preview_import" => {
+                    let path = rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?;
+                    let report = archive::import(&db, &path, None)?;
+                    s.package = Some(path);
+                    return Ok(report);
+                }
+                "import" => {
+                    return archive::import(&db, &s.package.take().ok_or(INVALID)?, Some(&data))
+                }
                 "latest" => {
                     return db
                         .query_row("SELECT max(rowid) FROM item", [], |r| {
@@ -293,7 +437,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 }
                 "create" => return capture(&mut db, "manual", data),
                 "change" => change(&db, &data)?,
-                _ => return Err(INVALID),
+                _ => return organize::run(&db, &op, &data),
             }
         }
     }
@@ -323,6 +467,8 @@ fn main() {
                 .text("flash", "保存剪贴板")
                 .separator()
                 .text("inbox", "打开收件箱")
+                .text("reminders", "查看提醒")
+                .text("tasks", "查看待办")
                 .text("retry", "待重试")
                 .text("settings", "设置")
                 .separator()
@@ -355,4 +501,82 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("启动失败");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_defaults_include_main_shortcut_and_keep_backwards_compat() {
+        let def = Settings::default();
+        assert_eq!(def.main, "Ctrl+Alt+M");
+        assert_eq!(def.flash, "Ctrl+Alt+C");
+        assert_eq!(def.quick, "Ctrl+Alt+I");
+
+        let legacy: Settings = serde_json::from_str(r#"{"flash":"Ctrl+Alt+1","quick":"Ctrl+Alt+2"}"#).unwrap();
+        assert_eq!(legacy.flash, "Ctrl+Alt+1");
+        assert_eq!(legacy.quick, "Ctrl+Alt+2");
+        assert_eq!(legacy.main, "Ctrl+Alt+M");
+    }
+
+    #[test]
+    fn validate_shortcuts_detects_all_conflict_types() {
+        let ok = validate_shortcuts(
+            [
+                ("flash", "选区闪存", "Ctrl+Alt+C"),
+                ("quick", "快速浮窗", "Ctrl+Alt+I"),
+                ("main", "打开主页面", "Ctrl+Alt+M"),
+            ],
+            |_| true,
+        );
+        assert_eq!(ok["flash"], "");
+        assert_eq!(ok["quick"], "");
+        assert_eq!(ok["main"], "");
+
+        let dup = validate_shortcuts(
+            [
+                ("flash", "选区闪存", "Ctrl+Alt+M"),
+                ("quick", "快速浮窗", "Ctrl+Alt+I"),
+                ("main", "打开主页面", "Ctrl+Alt+M"),
+            ],
+            |_| true,
+        );
+        assert_eq!(dup["flash"], "与「打开主页面」快捷键冲突");
+        assert_eq!(dup["quick"], "");
+        assert_eq!(dup["main"], "与「选区闪存」快捷键冲突");
+
+        let copy = validate_shortcuts(
+            [
+                ("flash", "选区闪存", "Ctrl+C"),
+                ("quick", "快速浮窗", "Ctrl+Insert"),
+                ("main", "打开主页面", "Ctrl+Alt+M"),
+            ],
+            |_| true,
+        );
+        assert!(copy["flash"].as_str().unwrap().contains("复制"));
+        assert!(copy["quick"].as_str().unwrap().contains("复制"));
+        assert_eq!(copy["main"], "");
+
+        let occupied_key: Shortcut = "Ctrl+Alt+M".parse().unwrap();
+        let occupied = validate_shortcuts(
+            [
+                ("flash", "选区闪存", "Ctrl+Alt+C"),
+                ("quick", "快速浮窗", "Ctrl+Alt+I"),
+                ("main", "打开主页面", "Ctrl+Alt+M"),
+            ],
+            |sc| sc != occupied_key,
+        );
+        assert_eq!(occupied["flash"], "");
+        assert_eq!(occupied["quick"], "");
+        assert_eq!(occupied["main"], "已被系统或其他应用占用");
+    }
+
+    #[test]
+    fn toggle_main_minimizes_only_when_visible_unminimized_and_focused() {
+        assert!(should_minimize_main(true, false, true));
+        assert!(!should_minimize_main(false, false, false));
+        assert!(!should_minimize_main(true, true, false));
+        assert!(!should_minimize_main(true, false, false));
+    }
 }
