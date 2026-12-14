@@ -1,10 +1,27 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { call, defaultMethodOf, error, methods, type Info } from './api'
+import { ref, computed, onMounted } from 'vue'
+import {
+  call,
+  defaultMethodOf,
+  error,
+  llmProviders,
+  methods,
+  type Info,
+  type LlmStatus,
+  type LlmTestResult,
+} from './api'
 const confirm = window.confirm.bind(window)
 const props = defineProps<{ retry: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 type ShortcutKey = 'main' | 'flash' | 'quick' | 'retrieve'
+type SettingsTab = 'library' | 'reminder' | 'shortcuts' | 'llm' | 'agent'
+const tabs: { key: SettingsTab; label: string }[] = [
+  { key: 'library', label: '本地库' },
+  { key: 'reminder', label: '提醒与回顾' },
+  { key: 'shortcuts', label: '快捷键' },
+  { key: 'llm', label: 'LLM' },
+  { key: 'agent', label: 'Agent' },
+]
 const shortcutItems: { key: ShortcutKey; label: string }[] = [
   { key: 'main', label: '打开主页面' },
   { key: 'flash', label: '选区闪存' },
@@ -13,9 +30,19 @@ const shortcutItems: { key: ShortcutKey; label: string }[] = [
 ]
 const dialog = ref<HTMLDialogElement>(),
   info = ref<Info>(),
+  tab = ref<SettingsTab>('library'),
   message = ref(''),
   busy = ref(false),
-  conflicts = ref<Record<ShortcutKey, string>>({ main: '', flash: '', quick: '', retrieve: '' })
+  conflicts = ref<Record<ShortcutKey, string>>({ main: '', flash: '', quick: '', retrieve: '' }),
+  showKey = ref(false),
+  showLlmAdvanced = ref(false),
+  testingLlm = ref(false),
+  llmTest = ref<{ ok: boolean; text: string } | null>(null),
+  llmStatus = ref<LlmStatus | null>(null)
+const hasShortcutConflict = computed(() => Object.values(conflicts.value).some(Boolean))
+const currentProvider = computed(
+  () => llmProviders.find((p) => p.id === info.value?.config.llm_provider) ?? llmProviders[0],
+)
 let checkSeq = 0
 onMounted(async () => {
   dialog.value!.showModal()
@@ -32,11 +59,74 @@ async function checkShortcuts() {
     // ignore transient check failure
   }
 }
+async function loadLlmStatus() {
+  if (!info.value?.ready || props.retry) return
+  try {
+    llmStatus.value = await call<LlmStatus>('llm_status')
+  } catch {
+    llmStatus.value = null
+  }
+}
+function onProviderChange() {
+  if (!info.value) return
+  info.value.config.llm_base_url = ''
+  info.value.config.llm_model = ''
+  llmTest.value = null
+  if (info.value.config.llm_provider === 'custom') showLlmAdvanced.value = true
+}
+async function testLlm() {
+  if (!info.value || testingLlm.value) return
+  testingLlm.value = true
+  llmTest.value = null
+  try {
+    const c = info.value.config
+    const res = await call<LlmTestResult>('test_llm', {
+      provider: c.llm_provider || 'deepseek',
+      base_url: c.llm_base_url || '',
+      model: c.llm_model || '',
+      api_key: c.llm_api_key || '',
+    })
+    if (res.ok) {
+      llmTest.value = {
+        ok: true,
+        text: `连接成功 · ${res.model} (${res.ms}ms)`,
+      }
+    } else {
+      llmTest.value = {
+        ok: false,
+        text: res.error || '连接失败',
+      }
+    }
+  } catch (e) {
+    llmTest.value = { ok: false, text: error(e) }
+  } finally {
+    testingLlm.value = false
+  }
+}
+async function retryLlmJobs() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await call('llm_retry')
+    await loadLlmStatus()
+    message.value = '已将失败任务重新加入队列'
+  } catch (e) {
+    message.value = error(e)
+  } finally {
+    busy.value = false
+  }
+}
 async function reload() {
   const next = await call<Info>('info')
   next.config.reminder_method = defaultMethodOf(next.config)
+  if (!next.config.llm_provider) next.config.llm_provider = 'deepseek'
+  if (next.config.llm_auto_title === undefined) next.config.llm_auto_title = true
   info.value = next
+  if (next.config.llm_provider === 'custom' || next.config.llm_base_url || next.config.llm_model) {
+    showLlmAdvanced.value = true
+  }
   void checkShortcuts()
+  void loadLlmStatus()
 }
 async function run(op: string, data: unknown = {}) {
   if (busy.value) return
@@ -101,94 +191,204 @@ function resetShortcuts() {
         <button class="outline" @click="run('flash')">重新读取当前剪贴板</button>
       </template>
       <template v-else>
-        <b>本地库 · {{ info.ready ? '可读写' : '未就绪' }}</b>
-        <p>{{ info.config.path }}</p>
-        <button v-if="!info.config.library_id" class="primary" @click="run('select', { mode: 'default' })">
-          在默认位置创建
-        </button>
-        <button @click="run('select', { mode: 'create' })">新建库</button>
-        <button @click="run('select', { mode: 'open' })">打开已有库</button>
-        <button v-if="info.ready" @click="run('folder')">打开目录</button>
-        <button
-          v-if="info.ready"
-          @click="
-            confirm('请选择可写空目录。迁移期间请暂停 CLI 写入，原库将保留。') && run('select', { mode: 'migrate' })
-          "
-        >
-          迁移
-        </button>
-        <small>记录以明文保存。新建或迁移请选择空目录，避免使用共享位置。</small>
-        <hr />
-        <b>提醒与周期回顾</b>
-        <div class="row">
-          默认提醒方式
-          <select
-            v-model="info.config.reminder_method"
-            @change="info.config.notifications = info.config.reminder_method === 'system'"
+        <div class="switcher settings-tabs" role="tablist">
+          <button
+            v-for="t in tabs"
+            :key="t.key"
+            type="button"
+            role="tab"
+            :aria-selected="tab === t.key"
+            :class="{ active: tab === t.key }"
+            @click="tab = t.key"
           >
-            <option v-for="(label, key) in methods" :key="key" :value="key">{{ label }}</option>
-          </select>
+            {{ t.label }}
+            <span
+              v-if="(t.key === 'library' && !info.ready) || (t.key === 'shortcuts' && hasShortcutConflict)"
+              class="dot"
+              aria-hidden="true"
+            />
+          </button>
         </div>
-        <small>桌面浮窗与 Windows 通知在托盘运行时生效（隐藏正文）。设置每条提醒时可单独覆盖。完全退出后下次启动补报。</small>
-        <label>
-          <input type="checkbox" v-model="info.config.bark_enabled" />
-          同时通过 Bark 推送到 iPhone
-        </label>
-        <div v-if="info.config.bark_enabled" class="row">
-          <input v-model="info.config.bark_url" placeholder="https://api.day.app/你的Key" />
-        </div>
-        <div class="row">
-          回顾提示
-          <select v-model="info.config.review">
-            <option value="">仅手动打开</option>
-            <option value="daily">每日</option>
-            <option value="weekly">每周</option>
-          </select>
-          <select v-if="info.config.review === 'weekly'" v-model="info.config.weekday">
-            <option v-for="(d, i) in '一二三四五六日'" :key="i" :value="i + 1">星期{{ d }}</option>
-          </select>
-        </div>
-        <hr />
-        <div class="row between">
-          <b>全局快捷键</b>
-          <button @click="resetShortcuts">恢复默认</button>
-        </div>
-        <div class="shortcuts">
-          <div v-for="item in shortcutItems" :key="item.key" class="shortcut-item">
-            <div class="row">
-              <span class="shortcut-label">{{ item.label }}</span>
-              <input
-                readonly
-                :class="{ conflict: !!conflicts[item.key] }"
-                :value="info.config[item.key]"
-                @keydown="record($event, item.key)"
-              />
+
+        <div class="tab-panel" role="tabpanel">
+          <template v-if="tab === 'library'">
+            <b>本地库 · {{ info.ready ? '可读写' : '未就绪' }}</b>
+            <p class="path">{{ info.config.path }}</p>
+            <div class="row wrap actions-row">
+              <button v-if="!info.config.library_id" class="primary" @click="run('select', { mode: 'default' })">
+                在默认位置创建
+              </button>
+              <button @click="run('select', { mode: 'create' })">新建库</button>
+              <button @click="run('select', { mode: 'open' })">打开已有库</button>
+              <button v-if="info.ready" @click="run('folder')">打开目录</button>
+              <button
+                v-if="info.ready"
+                @click="
+                  confirm('请选择可写空目录。迁移期间请暂停 CLI 写入，原库将保留。') && run('select', { mode: 'migrate' })
+                "
+              >
+                迁移
+              </button>
             </div>
-            <small v-if="conflicts[item.key]" class="danger">{{ conflicts[item.key] }}</small>
-          </div>
+            <small>记录以明文保存。新建或迁移请选择空目录，避免使用共享位置。</small>
+          </template>
+
+          <template v-else-if="tab === 'reminder'">
+            <b>提醒与周期回顾</b>
+            <div class="row">
+              默认提醒方式
+              <select
+                v-model="info.config.reminder_method"
+                @change="info.config.notifications = info.config.reminder_method === 'system'"
+              >
+                <option v-for="(label, key) in methods" :key="key" :value="key">{{ label }}</option>
+              </select>
+            </div>
+            <small>桌面浮窗与 Windows 通知在托盘运行时生效（隐藏正文）。设置每条提醒时可单独覆盖。完全退出后下次启动补报。</small>
+            <label>
+              <input type="checkbox" v-model="info.config.bark_enabled" />
+              同时通过 Bark 推送到 iPhone
+            </label>
+            <div v-if="info.config.bark_enabled" class="row">
+              <input v-model="info.config.bark_url" placeholder="https://api.day.app/你的Key" />
+            </div>
+            <div class="row">
+              回顾提示
+              <select v-model="info.config.review">
+                <option value="">仅手动打开</option>
+                <option value="daily">每日</option>
+                <option value="weekly">每周</option>
+              </select>
+              <select v-if="info.config.review === 'weekly'" v-model="info.config.weekday">
+                <option v-for="(d, i) in '一二三四五六日'" :key="i" :value="i + 1">星期{{ d }}</option>
+              </select>
+            </div>
+          </template>
+
+          <template v-else-if="tab === 'shortcuts'">
+            <div class="row between">
+              <b>全局快捷键</b>
+              <button @click="resetShortcuts">恢复默认</button>
+            </div>
+            <div class="shortcuts">
+              <div v-for="item in shortcutItems" :key="item.key" class="shortcut-item">
+                <div class="row">
+                  <span class="shortcut-label">{{ item.label }}</span>
+                  <input
+                    readonly
+                    :class="{ conflict: !!conflicts[item.key] }"
+                    :value="info.config[item.key]"
+                    @keydown="record($event, item.key)"
+                  />
+                </div>
+                <small v-if="conflicts[item.key]" class="danger">{{ conflicts[item.key] }}</small>
+              </div>
+            </div>
+            <small>点选后按下组合键，自动检测冲突。{{ info.warning ? error(info.warning) + '，仍可使用托盘。' : '' }}</small>
+            <small>闪存只保存本次复制的文字或图片。要保存已有剪贴板内容，请右键托盘图标，选择「保存剪贴板」。</small>
+            <label>
+              <input type="checkbox" v-model="info.config.source" />
+              记录前台应用名，仅影响后续采集
+            </label>
+            <small>主动保存的内容可能含敏感信息。</small>
+          </template>
+
+          <template v-else-if="tab === 'llm'">
+            <b>LLM 服务配置</b>
+            <label>
+              <input type="checkbox" v-model="info.config.llm_enabled" />
+              启用 LLM 能力
+            </label>
+            <label>
+              <input type="checkbox" v-model="info.config.llm_auto_title" :disabled="!info.config.llm_enabled" />
+              选区闪存 / 保存剪贴板时，异步队列自动补充标题
+            </label>
+            <div class="llm-fields">
+              <div class="row">
+                <span class="field-label">提供商</span>
+                <select v-model="info.config.llm_provider" @change="onProviderChange">
+                  <option v-for="p in llmProviders" :key="p.id" :value="p.id">{{ p.label }}</option>
+                </select>
+              </div>
+              <div class="row">
+                <span class="field-label">API Key</span>
+                <input
+                  class="grow"
+                  :type="showKey ? 'text' : 'password'"
+                  v-model="info.config.llm_api_key"
+                  :placeholder="currentProvider.needsKey ? '粘贴 API Key / Token' : '本地或免鉴权服务可留空'"
+                  autocomplete="off"
+                />
+                <button type="button" @click="showKey = !showKey">{{ showKey ? '隐藏' : '显示' }}</button>
+              </div>
+              <div class="row between llm-meta">
+                <small v-if="currentProvider.id !== 'custom'">
+                  默认：{{ info.config.llm_model || currentProvider.model }} · {{ info.config.llm_base_url || currentProvider.baseUrl }}
+                </small>
+                <small v-else>请填写兼容 OpenAI Chat Completions 协议的地址与模型</small>
+                <button
+                  v-if="currentProvider.id !== 'custom'"
+                  type="button"
+                  class="link-btn"
+                  @click="showLlmAdvanced = !showLlmAdvanced"
+                >
+                  {{ showLlmAdvanced ? '收起高级' : '自定义地址/模型' }}
+                </button>
+              </div>
+              <template v-if="showLlmAdvanced || currentProvider.id === 'custom'">
+                <div class="row">
+                  <span class="field-label">API 地址</span>
+                  <input
+                    class="grow"
+                    v-model="info.config.llm_base_url"
+                    :placeholder="currentProvider.baseUrl || 'https://api.example.com/v1'"
+                  />
+                </div>
+                <div class="row">
+                  <span class="field-label">模型</span>
+                  <input
+                    class="grow"
+                    v-model="info.config.llm_model"
+                    :placeholder="currentProvider.model || '例如 gpt-4o-mini'"
+                  />
+                </div>
+              </template>
+            </div>
+            <div class="row wrap actions-row">
+              <button type="button" :disabled="testingLlm || busy" @click="testLlm">
+                {{ testingLlm ? '测试中…' : '测试连接' }}
+              </button>
+              <small v-if="llmTest" :class="llmTest.ok ? 'ok' : 'danger'">{{ llmTest.text }}</small>
+            </div>
+            <div v-if="llmStatus && (llmStatus.pending || llmStatus.running || llmStatus.failed)" class="llm-queue">
+              <div class="row between">
+                <small>
+                  后台队列：待处理 {{ llmStatus.pending }} · 进行中 {{ llmStatus.running }} · 失败 {{ llmStatus.failed }}
+                </small>
+                <button v-if="llmStatus.failed" type="button" :disabled="busy" @click="retryLlmJobs">重试失败</button>
+              </div>
+              <small v-if="llmStatus.last_error" class="danger">最近错误：{{ llmStatus.last_error }}</small>
+            </div>
+            <small>闪存文本会立刻落盘，后台异步补充标题；若你已手动修改标题则不会覆盖。图片闪存暂不调用。</small>
+          </template>
+
+          <template v-else>
+            <b>Agent 授权 · 当前库</b>
+            <small>{{ info.cli || '未在程序目录检测到 shinian.exe' }}</small>
+            <div class="row">
+              <label>
+                <input type="checkbox" v-model="info.config.write" />
+                允许新增
+              </label>
+              <label>
+                <input type="checkbox" v-model="info.config.read" />
+                允许读取历史记录
+              </label>
+            </div>
+            <small>撤销权限无法收回已分享的内容。示例用 shinian capture 从标准输入接收</small>
+            <pre>{"request_id":"req-042","content":"共享登录"}</pre>
+          </template>
         </div>
-        <small>点选后按下组合键，自动检测冲突。{{ info.warning ? error(info.warning) + '，仍可使用托盘。' : '' }}</small>
-        <small>闪存只保存本次复制的文字或图片。要保存已有剪贴板内容，请右键托盘图标，选择「保存剪贴板」。</small>
-        <label>
-          <input type="checkbox" v-model="info.config.source" />
-          记录前台应用名，仅影响后续采集
-        </label>
-        <small>主动保存的内容可能含敏感信息。</small>
-        <hr />
-        <b>Agent 授权 · 当前库</b>
-        <small>{{ info.cli || '未在程序目录检测到 shinian.exe' }}</small>
-        <div class="row">
-          <label>
-            <input type="checkbox" v-model="info.config.write" />
-            允许新增
-          </label>
-          <label>
-            <input type="checkbox" v-model="info.config.read" />
-            允许读取历史记录
-          </label>
-        </div>
-        <small>撤销权限无法收回已分享的内容。示例用 shinian capture 从标准输入接收</small>
-        <pre>{"request_id":"req-042","content":"共享登录"}</pre>
       </template>
       <p v-if="message" role="alert">{{ message }}</p>
       <footer>
@@ -201,10 +401,41 @@ function resetShortcuts() {
   </dialog>
 </template>
 <style scoped>
-hr {
-  border: 0;
-  border-top: 1px solid var(--line);
-  margin: 18px 0;
+.settings-tabs {
+  margin-bottom: 16px;
+}
+.settings-tabs button {
+  font-size: 13px;
+  padding: 6px 8px;
+  gap: 5px;
+  white-space: nowrap;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b33c39;
+  flex: none;
+}
+.tab-panel {
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tab-panel label {
+  margin: 4px 0 0;
+}
+.tab-panel .path {
+  margin: 0;
+  word-break: break-all;
+}
+.tab-panel pre {
+  margin: 2px 0 0;
+  border-radius: 8px;
+}
+.actions-row {
+  gap: 8px;
 }
 .row {
   white-space: nowrap;
@@ -213,7 +444,6 @@ hr {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 8px 0 6px;
 }
 .shortcut-label {
   width: 5.5em;
@@ -232,5 +462,42 @@ input[readonly]:focus {
 input[readonly].conflict {
   border-color: #b33c39;
   color: #b33c39;
+}
+.llm-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.field-label {
+  width: 4.5em;
+  flex: none;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.llm-meta {
+  gap: 8px;
+  white-space: normal;
+  align-items: baseline;
+}
+.llm-meta small {
+  word-break: break-all;
+}
+.link-btn {
+  flex: none;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.llm-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.04);
+}
+small.ok {
+  color: #2f7d4f;
 }
 </style>

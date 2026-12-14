@@ -30,6 +30,12 @@ pub struct Settings {
     pub bark_url: String,
     pub bark_group: String,
     pub bark_include_body: bool,
+    pub llm_enabled: bool,
+    pub llm_provider: String,
+    pub llm_base_url: String,
+    pub llm_model: String,
+    pub llm_api_key: String,
+    pub llm_auto_title: bool,
     pub review: String,
     pub weekday: u32,
 }
@@ -51,12 +57,29 @@ impl Default for Settings {
             bark_url: String::new(),
             bark_group: "拾念".into(),
             bark_include_body: false,
+            llm_enabled: false,
+            llm_provider: "deepseek".into(),
+            llm_base_url: String::new(),
+            llm_model: String::new(),
+            llm_api_key: String::new(),
+            llm_auto_title: true,
             review: String::new(),
             weekday: 1,
         }
     }
 }
 impl Settings {
+    pub fn llm_endpoint(&self) -> Result<crate::llm::ResolvedEndpoint> {
+        crate::llm::resolve_endpoint(
+            &self.llm_provider,
+            &self.llm_base_url,
+            &self.llm_model,
+            &self.llm_api_key,
+        )
+    }
+    pub fn llm_auto_title_active(&self) -> bool {
+        self.llm_enabled && self.llm_auto_title && self.llm_endpoint().is_ok()
+    }
     pub fn default_reminder_method(&self) -> &str {
         match self.reminder_method.as_str() {
             "app" | "popup" | "system" => &self.reminder_method,
@@ -114,6 +137,8 @@ impl Settings {
                         .map_err(|_| UNAVAILABLE)?;
                     db.execute_batch(include_str!("recurrence.sql"))
                         .map_err(|_| UNAVAILABLE)?;
+                    db.execute_batch(include_str!("llm.sql"))
+                        .map_err(|_| UNAVAILABLE)?;
                     db.execute("INSERT INTO library VALUES(?)", [uuid()])
                         .map_err(|_| UNAVAILABLE)?;
                 }
@@ -157,7 +182,7 @@ fn open(path: &Path) -> Result<(Connection, String)> {
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|_| UNAVAILABLE)?;
-    if matches!(version, 1 | 2 | 3) {
+    if matches!(version, 1 | 2 | 3 | 4) {
         db.backup(
             "main",
             path.join(format!("backup-v{version}-{}.db", uuid())),
@@ -172,12 +197,16 @@ fn open(path: &Path) -> Result<(Connection, String)> {
             db.execute_batch(include_str!("reminders.sql"))
                 .map_err(|_| UNAVAILABLE)?;
         }
-        db.execute_batch(include_str!("recurrence.sql"))
+        if version <= 3 {
+            db.execute_batch(include_str!("recurrence.sql"))
+                .map_err(|_| UNAVAILABLE)?;
+        }
+        db.execute_batch(include_str!("llm.sql"))
             .map_err(|_| UNAVAILABLE)?;
     }
     let id = db
         .query_row(
-            "SELECT id FROM library,pragma_user_version WHERE user_version=4",
+            "SELECT id FROM library,pragma_user_version WHERE user_version=5",
             [],
             |r| r.get(0),
         )

@@ -44,6 +44,12 @@ export type Info = {
     bark_url?: string
     bark_group?: string
     bark_include_body?: boolean
+    llm_enabled?: boolean
+    llm_provider?: string
+    llm_base_url?: string
+    llm_model?: string
+    llm_api_key?: string
+    llm_auto_title?: boolean
     review: string
     weekday: number
     read: boolean
@@ -65,6 +71,9 @@ const messages: Record<string, string> = {
   NOTIFICATIONS_OFF: 'Windows 通知不可用，请检查系统通知权限或选择桌面浮窗',
   BARK_INVALID_URL: 'Bark 地址格式不正确，请填写如 https://api.day.app/你的Key',
   BARK_FAILED: 'Bark 推送失败，请检查推送地址和网络连接',
+  LLM_NO_KEY: '请填写 API Key / Token',
+  LLM_INVALID_URL: 'API 地址格式不正确，请填写 http:// 或 https:// 开头的地址',
+  LLM_NO_MODEL: '请填写模型名称',
   DUPLICATE_TAG: '标签名已存在',
   INVALID_TAG: '标签需为 1–32 个字符，不能含逗号',
   FILE_LIMIT: '请选择不超过 64 MB 的普通文件',
@@ -159,3 +168,71 @@ export function assetType(r?: { type?: string }) {
 export function reusable(r?: Summary) {
   return !!r && !r.deleted_at && r.status !== 'archived' && (reusableTypes as readonly string[]).includes(assetType(r))
 }
+
+export type LlmStatus = {
+  pending: number
+  running: number
+  failed: number
+  last_error?: string | null
+}
+export type LlmTestResult = {
+  ok: boolean
+  reply?: string
+  model?: string
+  ms?: number
+  error?: string
+}
+export const llmProviders = [
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', needsKey: true },
+  {
+    id: 'siliconflow',
+    label: '硅基流动 (SiliconFlow)',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    model: 'Qwen/Qwen2.5-7B-Instruct',
+    needsKey: true,
+  },
+  {
+    id: 'qwen',
+    label: '通义千问 (阿里云百炼)',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-plus',
+    needsKey: true,
+  },
+  {
+    id: 'zhipu',
+    label: '智谱清言 (BigModel)',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4-flash',
+    needsKey: true,
+  },
+  {
+    id: 'moonshot',
+    label: '月之暗面 (Kimi)',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    model: 'moonshot-v1-8k',
+    needsKey: true,
+  },
+  { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', needsKey: true },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-2.0-flash',
+    needsKey: true,
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'openai/gpt-4o-mini',
+    needsKey: true,
+  },
+  {
+    id: 'ollama',
+    label: 'Ollama (本地)',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    model: 'qwen2.5:7b',
+    needsKey: false,
+  },
+  { id: 'custom', label: '自定义 (OpenAI 兼容)', baseUrl: '', model: '', needsKey: false },
+] as const

@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod clipboard;
+mod llm_worker;
 mod native;
 mod reminders;
 use arboard::Clipboard;
@@ -121,7 +122,12 @@ fn trigger(app: &AppHandle, action: &str) {
                 Err(msg) => return toast(&app, &format!("未保存：{msg}")),
             };
             match snapshot.save(&s.config) {
-                Ok(_) => {
+                Ok(saved) => {
+                    if snapshot.is_text() {
+                        if let Some(id) = saved["id"].as_str() {
+                            llm_worker::enqueue_if_active(&s.config, id);
+                        }
+                    }
                     let _ = app.emit_to("main", "refresh", ());
                     toast(
                         &app,
@@ -372,7 +378,54 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             }
             _ => return Err(INVALID),
         },
-        "watch" => reminders::start(app.clone()),
+        "test_llm" => {
+            let provider = data["provider"]
+                .as_str()
+                .unwrap_or(&c.llm_provider)
+                .to_owned();
+            let base_url = data["base_url"]
+                .as_str()
+                .unwrap_or(&c.llm_base_url)
+                .to_owned();
+            let model = data["model"].as_str().unwrap_or(&c.llm_model).to_owned();
+            let api_key = data["api_key"]
+                .as_str()
+                .unwrap_or(&c.llm_api_key)
+                .to_owned();
+            drop(s);
+            let endpoint = llm::resolve_endpoint(&provider, &base_url, &model, &api_key)?;
+            return match llm::chat_completion(
+                &endpoint,
+                "You are a helpful assistant.",
+                "请只回复两个字母：OK",
+                16,
+            ) {
+                Ok((reply, ms)) => Ok(json!({
+                    "ok": true,
+                    "reply": reply.trim(),
+                    "model": endpoint.model,
+                    "ms": ms
+                })),
+                Err(err) => Ok(json!({
+                    "ok": false,
+                    "error": err
+                })),
+            };
+        }
+        "llm_status" => {
+            let db = c.open()?;
+            return llm::queue_stats(&db);
+        }
+        "llm_retry" => {
+            let db = c.open()?;
+            let count = llm::retry_failed(&db)?;
+            llm_worker::wake();
+            return Ok(json!({ "count": count }));
+        }
+        "watch" => {
+            reminders::start(app.clone());
+            llm_worker::start(app.clone());
+        }
         "info" => {
             let cli = std::env::current_exe()
                 .unwrap()
@@ -439,7 +492,11 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 s.source = None;
                 let _ = app.emit_to("quick", "privacy", ());
             }
+            let wake_llm = next.llm_enabled;
             s.config = next;
+            if wake_llm {
+                llm_worker::wake();
+            }
         }
         "quick" | "flash" => trigger(app, &op),
         "copy" => copy(data["text"].as_str().ok_or(INVALID)?)?,
@@ -455,7 +512,12 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 return Ok(Value::Null);
             }
             if op == "retry" {
-                snapshot.save(c)?;
+                let saved = snapshot.save(c)?;
+                if snapshot.is_text() {
+                    if let Some(id) = saved["id"].as_str() {
+                        llm_worker::enqueue_if_active(c, id);
+                    }
+                }
             }
             s.failed.remove(i);
         }
@@ -555,6 +617,7 @@ fn main() {
                 .unwrap_or("")
                 .to_owned();
             app.state::<Shared>().lock().unwrap().warning = warning;
+            llm_worker::start(app.handle().clone());
             let menu = MenuBuilder::new(app)
                 .text("quick", "快速输入")
                 .text("flash", "保存剪贴板")

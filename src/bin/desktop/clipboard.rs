@@ -88,6 +88,10 @@ impl Snapshot {
         })
     }
 
+    pub fn is_text(&self) -> bool {
+        self.png.is_none()
+    }
+
     pub fn save(&self, c: &Settings) -> Result<Value> {
         flash(&mut c.open()?, self.data.clone(), self.png.as_deref())
     }

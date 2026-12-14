@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod library;
+pub mod llm;
 pub mod organize;
 mod search;
 use chrono::{SecondsFormat, Utc};
