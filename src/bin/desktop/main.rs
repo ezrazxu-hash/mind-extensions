@@ -270,6 +270,61 @@ fn copy(text: &str) -> Result<()> {
 async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Value> {
     let app = window.app_handle();
     let state = app.state::<Shared>();
+    if window.label() == "main"
+        && matches!(op.as_str(), "llm_regenerate_title" | "llm_generate_summary")
+    {
+        let id = data["id"].as_str().ok_or(INVALID)?.to_owned();
+        let (cfg, endpoint, content, source_app) = {
+            let s = state.lock().unwrap();
+            let c = &s.config;
+            let endpoint = c.llm_endpoint()?;
+            let db = c.open()?;
+            let item = get(&db, &id, false)?;
+            if item["format"] == "image" {
+                return Err("LLM_IMAGE_UNSUPPORTED");
+            }
+            let content = item["content"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            if content.is_empty() {
+                return Err("LLM_EMPTY_CONTENT");
+            }
+            let source_app = item["source"]["app"].as_str().map(str::to_owned);
+            (c.clone(), endpoint, content, source_app)
+        };
+        let is_title = op == "llm_regenerate_title";
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            if is_title {
+                llm::generate_title(&endpoint, &content, source_app.as_deref())
+            } else {
+                llm::generate_summary(&endpoint, &content, source_app.as_deref())
+            }
+        })
+        .await
+        .map_err(|_| "LLM_FAILED")?;
+        return match result {
+            Ok(text) => {
+                let db = cfg.open()?;
+                let updated = if is_title {
+                    llm::save_ai_title(&db, &id, &text)?
+                } else {
+                    llm::save_ai_summary(&db, &id, &text)?
+                };
+                if !updated {
+                    return Err("NOT_FOUND");
+                }
+                let _ = app.emit_to("main", "refresh", ());
+                if is_title {
+                    Ok(json!({ "ok": true, "title": text }))
+                } else {
+                    Ok(json!({ "ok": true, "summary": text }))
+                }
+            }
+            Err(err) => Ok(json!({ "ok": false, "error": err })),
+        };
+    }
     let mut s = state.lock().unwrap();
     if window.label() == "quick" {
         match op.as_str() {
@@ -421,6 +476,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             let count = llm::retry_failed(&db)?;
             llm_worker::wake();
             return Ok(json!({ "count": count }));
+        }
+        "llm_clear_summary" => {
+            let id = data["id"].as_str().ok_or(INVALID)?;
+            let db = c.open()?;
+            llm::clear_ai_summary(&db, id)?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(Value::Null);
         }
         "watch" => {
             reminders::start(app.clone());

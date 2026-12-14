@@ -20,6 +20,7 @@ import {
   Copy,
   ArrowLeft,
   Monitor,
+  Sparkles,
 } from 'lucide-vue-next'
 import MarkdownIt from 'markdown-it'
 import {
@@ -47,6 +48,7 @@ import {
   type Summary,
   type Detail,
   type Info,
+  type LlmActionResult,
 } from './api'
 import Settings from './Settings.vue'
 import ReminderDefaults from './ReminderDefaults.vue'
@@ -95,7 +97,10 @@ const target = ref<Summary>(),
   edit = ref<Detail>(),
   conflict = ref(''),
   saving = ref(false),
-  preview = ref(false)
+  preview = ref(false),
+  aiBusy = ref<{ id: string; kind: 'title' | 'summary' } | null>(null)
+const isAiBusy = (id: string, kind?: 'title' | 'summary') =>
+  aiBusy.value?.id === id && (!kind || aiBusy.value.kind === kind)
 const inbox = computed(() => !searching.value && view.value === 'inbox')
 const reusing = computed(() => !searching.value && view.value === 'reuse')
 const reuseType = ref(''),
@@ -174,6 +179,41 @@ async function promptSaved(id: string) {
   await navigate('reuse')
   await load(false, id)
   notify('已保存 Prompt')
+}
+async function runAi(r: Summary, kind: 'title' | 'summary') {
+  if (aiBusy.value) return
+  menu.value?.close()
+  if (edit.value && !(await leave())) return
+  aiBusy.value = { id: r.id, kind }
+  try {
+    const op = kind === 'title' ? 'llm_regenerate_title' : 'llm_generate_summary'
+    const res = await call<LlmActionResult>(op, { id: r.id })
+    if (res.ok) {
+      await load()
+      notify(kind === 'title' ? '已重新生成标题' : '已生成 AI 总结')
+    } else {
+      notify(res.error || 'AI 生成失败')
+    }
+  } catch (e) {
+    const code = String(e)
+    if (['LLM_NO_KEY', 'LLM_INVALID_URL', 'LLM_NO_MODEL'].includes(code)) {
+      notify('请先在设置中配置 LLM 服务', () => navigate('settings'), '去设置')
+    } else {
+      notify(error(e))
+    }
+  } finally {
+    aiBusy.value = null
+  }
+}
+async function clearSummary(id: string) {
+  if (aiBusy.value) return
+  try {
+    await call('llm_clear_summary', { id })
+    await load()
+    notify('已移除 AI 总结')
+  } catch (e) {
+    notify(error(e))
+  }
 }
 async function copyAsset(r: Summary) {
   try {
@@ -1043,6 +1083,20 @@ onMounted(async () => {
           </button>
           <button @click="attach(item.id)"><Paperclip />添加原件</button>
           <button @click="exportItems(item.id)">导出</button>
+          <button
+            v-if="item.format !== 'image' && item.content.trim()"
+            :disabled="!!aiBusy"
+            @click="runAi(item, 'title')"
+          >
+            <Sparkles />{{ isAiBusy(item.id, 'title') ? '生成标题中…' : 'AI 重拟标题' }}
+          </button>
+          <button
+            v-if="item.format !== 'image' && item.content.trim()"
+            :disabled="!!aiBusy"
+            @click="runAi(item, 'summary')"
+          >
+            <Sparkles />{{ isAiBusy(item.id, 'summary') ? '生成总结中…' : item.summary ? 'AI 重新总结' : 'AI 总结' }}
+          </button>
         </div>
         <details v-if="item.reminder || item.tasks.length" class="links" :open="agenda">
           <summary>
@@ -1083,6 +1137,18 @@ onMounted(async () => {
           <small>复制原文即可使用，不自动执行、不调用模型。</small>
         </div>
         <button class="outline" @click="openRetrieve(item.id)">快速调用</button>
+      </div>
+      <div v-if="item.summary" class="aiSummary">
+        <div class="row between aiSummaryHead">
+          <b class="row"><Sparkles />AI 总结</b>
+          <div v-if="!trash" class="row aiSummaryActions">
+            <button :disabled="!!aiBusy" @click="runAi(item, 'summary')">
+              {{ isAiBusy(item.id, 'summary') ? '生成中…' : '重新生成' }}
+            </button>
+            <button :disabled="!!aiBusy" @click="clearSummary(item.id)">移除</button>
+          </div>
+        </div>
+        <div class="aiSummaryBody">{{ item.summary }}</div>
       </div>
       <Assets :key="item.id" :item="item" @notify="notify">
         <button v-if="item.format === 'markdown'" class="outline" @click="preview = !preview">
@@ -1144,6 +1210,22 @@ onMounted(async () => {
             <Bell />{{ target.reminder ? '调整提醒' : '设置提醒' }}
           </button>
           <button class="full" @click="openPlan('tasks', target)"><ListChecks />创建待办</button>
+          <button
+            v-if="target.format !== 'image'"
+            class="full"
+            :disabled="!!aiBusy"
+            @click="runAi(target, 'title')"
+          >
+            <Sparkles />AI 重新生成标题
+          </button>
+          <button
+            v-if="target.format !== 'image'"
+            class="full"
+            :disabled="!!aiBusy"
+            @click="runAi(target, 'summary')"
+          >
+            <Sparkles />AI 生成总结
+          </button>
         </template>
         <button
           class="full"

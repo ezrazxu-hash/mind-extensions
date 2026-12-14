@@ -12,6 +12,7 @@ use std::{
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const MAX_ATTEMPTS: i64 = 3;
 const MAX_CONTENT_CHARS: usize = 900;
+const MAX_SUMMARY_CONTENT_CHARS: usize = 3600;
 const MAX_TITLE_CHARS: usize = 48;
 
 pub struct ProviderPreset {
@@ -289,6 +290,56 @@ pub fn generate_title(
     clean_title(&reply).ok_or_else(|| "模型未返回有效标题".to_owned())
 }
 
+pub fn clean_summary(raw: &str) -> Option<String> {
+    let mut text = raw.trim().to_owned();
+    while let (Some(start), Some(end)) = (text.find("<think>"), text.find("</think>")) {
+        if end > start {
+            text.replace_range(start..end + "</think>".len(), "");
+        } else {
+            break;
+        }
+    }
+    let cleaned = text
+        .trim()
+        .trim_start_matches("总结：")
+        .trim_start_matches("总结:")
+        .trim_start_matches("摘要：")
+        .trim_start_matches("摘要:")
+        .trim();
+    if cleaned.is_empty() {
+        return None;
+    }
+    Some(cleaned.to_owned())
+}
+
+pub fn generate_summary(
+    endpoint: &ResolvedEndpoint,
+    content: &str,
+    source_app: Option<&str>,
+) -> std::result::Result<String, String> {
+    let snippet: String = content
+        .trim()
+        .chars()
+        .take(MAX_SUMMARY_CONTENT_CHARS)
+        .collect();
+    if snippet.is_empty() {
+        return Err("正文为空".to_owned());
+    }
+    let mut user_prompt = String::new();
+    if let Some(app) = source_app.filter(|s| !s.trim().is_empty()) {
+        user_prompt.push_str("来源应用：");
+        user_prompt.push_str(app.trim());
+        user_prompt.push('\n');
+    }
+    user_prompt.push_str("正文内容：\n");
+    user_prompt.push_str(&snippet);
+
+    let system_prompt = "你是一个高效的阅读与笔记摘要助手。请提炼用户提供内容的核心观点与关键信息，输出一段简洁的导读总结。\n要求：\n1. 直接输出总结本身，不要寒暄、不要加「总结：」等前缀、不要使用 Markdown 标题符号。\n2. 篇幅短的内容用 1-2 句概括；较长的内容用 2-4 条简洁要点（每条以「· 」开头，换行分隔）。\n3. 与原文主要语言保持一致，保留关键结论、数字或专有名词。";
+
+    let (reply, _) = chat_completion(endpoint, system_prompt, &user_prompt, 320)?;
+    clean_summary(&reply).ok_or_else(|| "模型未返回有效总结".to_owned())
+}
+
 #[derive(Debug, Clone)]
 pub struct LlmJob {
     pub id: String,
@@ -426,6 +477,45 @@ pub fn apply_auto_title(
     Ok(updated > 0)
 }
 
+pub fn save_ai_title(db: &Connection, item_id: &str, title: &str) -> Result<bool> {
+    let ts = now();
+    let updated = db
+        .execute(
+            "UPDATE item
+             SET body=json_set(body,'$.title',?2), updated_at=?3, revision=revision+1
+             WHERE id=?1 AND deleted_at IS NULL",
+            params![item_id, title, ts],
+        )
+        .map_err(db_error)?;
+    Ok(updated > 0)
+}
+
+pub fn save_ai_summary(db: &Connection, item_id: &str, summary: &str) -> Result<bool> {
+    let ts = now();
+    let updated = db
+        .execute(
+            "UPDATE item
+             SET body=json_set(body,'$.summary',?2), updated_at=?3, revision=revision+1
+             WHERE id=?1 AND deleted_at IS NULL",
+            params![item_id, summary, ts],
+        )
+        .map_err(db_error)?;
+    Ok(updated > 0)
+}
+
+pub fn clear_ai_summary(db: &Connection, item_id: &str) -> Result<bool> {
+    let ts = now();
+    let updated = db
+        .execute(
+            "UPDATE item
+             SET body=json_remove(body,'$.summary'), updated_at=?2, revision=revision+1
+             WHERE id=?1 AND deleted_at IS NULL",
+            params![item_id, ts],
+        )
+        .map_err(db_error)?;
+    Ok(updated > 0)
+}
+
 pub fn queue_stats(db: &Connection) -> Result<Value> {
     let (pending, running, failed): (i64, i64, i64) = db
         .query_row(
@@ -537,5 +627,16 @@ mod tests {
         let item = crate::get(&db, &id, false).unwrap();
         assert_eq!(item["title"], "异步标题测试");
         assert_eq!(item["revision"], 2);
+
+        // Manual AI title & summary overwrite / clear
+        assert!(save_ai_title(&db, &id, "人工重拟标题").unwrap());
+        assert!(save_ai_summary(&db, &id, "· 核心要点一\n· 核心要点二").unwrap());
+        let item2 = crate::get(&db, &id, false).unwrap();
+        assert_eq!(item2["title"], "人工重拟标题");
+        assert_eq!(item2["summary"], "· 核心要点一\n· 核心要点二");
+
+        assert!(clear_ai_summary(&db, &id).unwrap());
+        let item3 = crate::get(&db, &id, false).unwrap();
+        assert!(item3.get("summary").is_none());
     }
 }

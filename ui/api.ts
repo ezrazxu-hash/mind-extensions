@@ -27,6 +27,7 @@ export type Detail = Summary & {
   png?: string
   content: string
   note: string
+  summary?: string
   channel: string
   context: Record<string, string>
 }
@@ -74,6 +75,9 @@ const messages: Record<string, string> = {
   LLM_NO_KEY: '请填写 API Key / Token',
   LLM_INVALID_URL: 'API 地址格式不正确，请填写 http:// 或 https:// 开头的地址',
   LLM_NO_MODEL: '请填写模型名称',
+  LLM_IMAGE_UNSUPPORTED: '图片记录暂不支持 AI 生成标题或总结',
+  LLM_EMPTY_CONTENT: '当前记录没有可分析的正文内容',
+  LLM_FAILED: 'AI 生成失败，请稍后重试',
   DUPLICATE_TAG: '标签名已存在',
   INVALID_TAG: '标签需为 1–32 个字符，不能含逗号',
   FILE_LIMIT: '请选择不超过 64 MB 的普通文件',
@@ -180,6 +184,12 @@ export type LlmTestResult = {
   reply?: string
   model?: string
   ms?: number
+  error?: string
+}
+export type LlmActionResult = {
+  ok: boolean
+  title?: string
+  summary?: string
   error?: string
 }
 export const llmProviders = [

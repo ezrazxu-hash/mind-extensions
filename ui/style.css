@@ -60,6 +60,12 @@ article{padding:19px clamp(22px,3.6vw,78px) 45px;overflow-wrap:anywhere}
 .body{white-space:pre-wrap;font-size:16px;line-height:1.95;margin:27px 0}
 .note{padding:18px 21px;background:#f3f8f5;border-radius:10px;margin-bottom:25px;white-space:pre-wrap;line-height:1.9}
 .note b{color:var(--g);margin-bottom:7px}
+.aiSummary{margin:16px 0 6px;padding:14px 18px;border-radius:10px;background:linear-gradient(135deg,#f0f8f4 0%,#f8fbfa 100%);border:1px solid #d4e8df;border-left:3px solid var(--g)}
+.aiSummaryHead b{font-size:12.5px;color:var(--g);letter-spacing:.4px;gap:6px}
+.aiSummaryHead svg{width:14px;height:14px}
+.aiSummaryActions{gap:4px}
+.aiSummaryActions button{font-size:12px;padding:2px 7px;color:var(--m)}
+.aiSummaryBody{margin-top:8px;font-size:14px;line-height:1.75;color:#26423e;white-space:pre-wrap;overflow-wrap:anywhere}
 footer{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}
 .empty{text-align:center;margin:16vh 0;color:var(--m)}
 .empty p{margin-bottom:20px}
