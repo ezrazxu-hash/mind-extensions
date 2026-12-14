@@ -4,17 +4,18 @@ import { call, defaultMethodOf, error, methods, type Info } from './api'
 const confirm = window.confirm.bind(window)
 const props = defineProps<{ retry: boolean }>()
 const emit = defineEmits<{ close: [] }>()
-type ShortcutKey = 'main' | 'flash' | 'quick'
+type ShortcutKey = 'main' | 'flash' | 'quick' | 'retrieve'
 const shortcutItems: { key: ShortcutKey; label: string }[] = [
   { key: 'main', label: '打开主页面' },
   { key: 'flash', label: '选区闪存' },
   { key: 'quick', label: '快速浮窗' },
+  { key: 'retrieve', label: '快速调用' },
 ]
 const dialog = ref<HTMLDialogElement>(),
   info = ref<Info>(),
   message = ref(''),
   busy = ref(false),
-  conflicts = ref<Record<ShortcutKey, string>>({ main: '', flash: '', quick: '' })
+  conflicts = ref<Record<ShortcutKey, string>>({ main: '', flash: '', quick: '', retrieve: '' })
 let checkSeq = 0
 onMounted(async () => {
   dialog.value!.showModal()
@@ -23,9 +24,9 @@ onMounted(async () => {
 async function checkShortcuts() {
   if (!info.value || props.retry) return
   const seq = ++checkSeq
-  const { flash, quick, main } = info.value.config
+  const { flash, quick, main, retrieve } = info.value.config
   try {
-    const res = await call<Record<ShortcutKey, string>>('check_shortcuts', { flash, quick, main })
+    const res = await call<Record<ShortcutKey, string>>('check_shortcuts', { flash, quick, main, retrieve })
     if (seq === checkSeq) conflicts.value = res
   } catch {
     // ignore transient check failure
@@ -71,7 +72,12 @@ function record(e: KeyboardEvent, k: ShortcutKey) {
   void checkShortcuts()
 }
 function resetShortcuts() {
-  Object.assign(info.value!.config, { main: 'Ctrl+Alt+M', flash: 'Ctrl+Alt+C', quick: 'Ctrl+Alt+I' })
+  Object.assign(info.value!.config, {
+    main: 'Ctrl+Alt+M',
+    flash: 'Ctrl+Alt+C',
+    quick: 'Ctrl+Alt+I',
+    retrieve: 'Ctrl+Alt+K',
+  })
   void checkShortcuts()
 }
 </script>

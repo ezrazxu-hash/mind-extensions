@@ -5,6 +5,7 @@ import {
   Inbox,
   Star,
   Bell,
+  List,
   ListChecks,
   History,
   Tags as TagIcon,
@@ -29,6 +30,10 @@ import {
   hasReminder,
   methodName,
   repeatName,
+  reusableTypes,
+  itemTypes,
+  assetType,
+  reusable,
   type Page,
   error,
   localDay,
@@ -53,9 +58,12 @@ import Plan from './Plan.vue'
 import Agenda from './Agenda.vue'
 import Assets from './Assets.vue'
 import Exchange from './Exchange.vue'
+import Retrieve from './Retrieve.vue'
+import PromptDialog from './PromptDialog.vue'
 const nav = [
   ['inbox', '收件箱', Inbox],
   ['all', '全部内容', Layers],
+  ['reuse', '快捷复用', List],
   ['starred', '重点关注', Star],
   ['reminders', '提醒', Bell],
   ['tasks', '待办', ListChecks],
@@ -89,6 +97,12 @@ const target = ref<Summary>(),
   saving = ref(false),
   preview = ref(false)
 const inbox = computed(() => !searching.value && view.value === 'inbox')
+const reusing = computed(() => !searching.value && view.value === 'reuse')
+const reuseType = ref(''),
+  reuseStarred = ref(false)
+const retrieveOpen = ref(false),
+  retrieveInitialId = ref<string>()
+const promptOpen = ref(false)
 const tags = ref<Tag[]>([]),
   tagPanel = ref(false),
   exchange = ref(false)
@@ -140,6 +154,59 @@ async function refreshAfter(request: Promise<void>) {
   } catch (e) {
     notify(error(e))
   }
+}
+function openRetrieve(id?: string) {
+  if (!info.value?.ready || edit.value) return
+  menu.value?.close()
+  retrieveInitialId.value = id
+  retrieveOpen.value = true
+}
+function openNewPrompt() {
+  if (!info.value?.ready) return
+  retrieveOpen.value = false
+  menu.value?.close()
+  promptOpen.value = true
+}
+async function promptSaved(id: string) {
+  promptOpen.value = false
+  reuseType.value = ''
+  reuseStarred.value = false
+  await navigate('reuse')
+  await load(false, id)
+  notify('已保存 Prompt')
+}
+async function copyAsset(r: Summary) {
+  try {
+    await call('copy_item', { id: r.id })
+    notify('已复制内容 · ' + titleOf(r))
+  } catch (e) {
+    notify(error(e))
+  }
+}
+async function markPrompt(r: Summary) {
+  menu.value?.close()
+  if (!(await leave())) return
+  try {
+    await changeItem(r, 'type', { value: 'Prompt' })
+    await load()
+    notify(
+      '已标为 Prompt · 原文保留',
+      async () => {
+        message.value = ''
+        await navigate('reuse')
+        await load(false, r.id)
+      },
+      '查看',
+    )
+  } catch (e) {
+    notify(error(e))
+  }
+}
+function setReuseFilter(type: string, starred: boolean) {
+  reuseType.value = type
+  reuseStarred.value = starred
+  list.value!.scrollTop = 0
+  load(false, '', 1)
 }
 const run = (op: string, data: unknown) => refreshAfter(call(op, data))
 function setField(action: string, event: Event) {
@@ -244,6 +311,12 @@ function listRequest() {
   if (searching.value) return { view: 'all', query: query.value, filters: filters() }
   if (currentTag.value) return { view: 'tag', filters: { tag: name } }
   if (reviewing.value) return { view: name, filters: { round: JSON.stringify(queue.value) } }
+  if (reusing.value) {
+    const f: Record<string, string> = {}
+    if (reuseType.value) f.type = reuseType.value
+    if (reuseStarred.value) f.starred = '1'
+    return { view: 'reuse', filters: f }
+  }
   if (inbox.value && program.value) return { view: name, filters: { source: program.value } }
   return { view: name }
 }
@@ -487,6 +560,10 @@ async function navigate(name: string) {
     panel.value = name
     return
   }
+  if (name === 'retrieve') {
+    openRetrieve()
+    return
+  }
   if (name === 'exit') {
     const state = await call<Info>('info')
     if (state.draft && !confirm('退出会丢弃浮窗草稿。确定丢弃？取消可返回浮窗保存。')) return call('quick')
@@ -524,6 +601,10 @@ async function navigate(name: string) {
     }
     view.value = name
     program.value = ''
+    if (name === 'reuse') {
+      reuseType.value = ''
+      reuseStarred.value = false
+    }
   }
   document.body.classList.toggle('read', back && previous.read)
   await load(false, back ? previous.id : '', back ? Math.max(1, Math.ceil(previous.count / 50)) : 1)
@@ -552,6 +633,11 @@ onMounted(async () => {
   })
   window.onkeydown = async (e) => {
     if (document.querySelector('dialog[open]') || e.isComposing) return
+    if (e.ctrlKey && e.altKey && e.code === 'KeyK') {
+      e.preventDefault()
+      if (!e.repeat) openRetrieve()
+      return
+    }
     if (e.ctrlKey && e.key.toLowerCase() === 'k') {
       e.preventDefault()
       search.value?.focus()
@@ -649,6 +735,16 @@ onMounted(async () => {
       <kbd>Ctrl K</kbd>
     </div>
     <small v-if="info?.warning">{{ error(info.warning) }}</small>
+    <button
+      id="retrieveBtn"
+      class="outline"
+      :disabled="!info?.ready || !!edit"
+      :title="'快速调用 ' + (info?.config.retrieve || 'Ctrl+Alt+K')"
+      aria-label="快速调用"
+      @click="openRetrieve()"
+    >
+      <List />快速调用 <kbd>{{ info?.config.retrieve || 'Ctrl+Alt+K' }}</kbd>
+    </button>
     <button class="primary" @click="call('quick')">
       <Plus />
       新建
@@ -672,6 +768,40 @@ onMounted(async () => {
           <option v-for="[name] in programs" :key="name" :value="name">{{ name }}</option>
           <option v-if="program && !programs.some(([name]) => name === program)" :value="program">{{ program }}</option>
         </select>
+      </div>
+    </div>
+    <div v-else-if="reusing" class="reuseHeading">
+      <div class="row between">
+        <h2>快捷复用</h2>
+        <small>{{ rows.length }} 条</small>
+      </div>
+      <p class="muted">常用 Prompt、代码、模板与知识。收藏优先，随时复制。</p>
+      <div class="row wrap">
+        <button class="primary" :disabled="!!edit || !info?.ready" @click="openNewPrompt()">
+          <Plus />新建 Prompt
+        </button>
+        <button class="outline" :disabled="!!edit || !info?.ready" @click="openRetrieve()">
+          <Search />快速调用
+        </button>
+      </div>
+      <div class="row filters">
+        <select
+          aria-label="类型"
+          :value="reuseType"
+          :disabled="!!edit || !info?.ready"
+          @change="setReuseFilter(($event.target as HTMLSelectElement).value, reuseStarred)"
+        >
+          <option value="">全部类型</option>
+          <option v-for="t in reusableTypes" :key="t" :value="t">{{ t }}</option>
+        </select>
+        <button
+          :class="reuseStarred ? 'active' : 'outline'"
+          :aria-pressed="reuseStarred"
+          :disabled="!!edit || !info?.ready"
+          @click="setReuseFilter(reuseType, !reuseStarred)"
+        >
+          <Star />仅收藏
+        </button>
       </div>
     </div>
     <div v-else class="row between listHeading">
@@ -727,6 +857,11 @@ onMounted(async () => {
       <p>该程序暂无待整理的记录</p>
       <button class="outline" @click="setProgram('')">查看全部程序</button>
     </div>
+    <div v-else-if="reusing && !rows.length && !loading" class="empty">
+      <p>没有匹配的可复用内容</p>
+      <button class="primary" @click="openNewPrompt()"><Plus />新建 Prompt</button>
+      <button v-if="reuseType || reuseStarred" @click="setReuseFilter('', false)">清除筛选</button>
+    </div>
     <div v-else-if="!rows.length" class="empty">
       <p v-if="!reviewing">
         {{ loading ? '读取中…' : searching ? '没有符合条件的记录' : trash ? '回收站为空' : '暂无记录' }}
@@ -760,19 +895,20 @@ onMounted(async () => {
         <div
           v-if="
             !reviewing &&
+            !reusing &&
             (!i || day(r.deleted_at || r.created_at) !== day(rows[i - 1].deleted_at || rows[i - 1].created_at))
           "
           class="cap"
         >
           {{ day(r.deleted_at || r.created_at) }}
         </div>
-        <div class="card">
+        <div class="card" :class="{ reuseEntry: reusing }">
           <button class="item" :class="{ chosen: r.id === item?.id }" @click="choose(r)">
             <small v-if="reviewing" class="reason">{{ reason(r) }}</small>
             <b>{{ titleOf(r) }}</b>
             <span class="line" v-if="r.snippet || r.preview !== r.title">{{ r.snippet?.text || r.preview }}</span>
             <span class="row">
-              <small>{{ source(r) }}</small>
+              <small>{{ reusing ? assetType(r) + ' · ' : '' }}{{ source(r) }}</small>
               <small class="pill" v-if="r.format === 'image'">图片</small>
               <small class="pill" v-if="r.status === 'archived'">已归档</small>
               <Bell v-if="hasReminder(r)" aria-label="有提醒" />
@@ -789,7 +925,15 @@ onMounted(async () => {
           >
             <Star />
           </button>
-          <div v-if="!trash" class="quickActions" :inert="!!edit">
+          <button
+            v-if="!trash && reusing"
+            class="copyFast"
+            title="复制内容"
+            @click="copyAsset(r)"
+          >
+            <Copy />复制
+          </button>
+          <div v-else-if="!trash" class="quickActions" :inert="!!edit">
             <button :title="r.reminder ? '调整提醒' : '设置提醒'" @click="openPlan('reminders', r)"><Bell /></button>
             <button title="创建待办" @click="openPlan('tasks', r)"><ListChecks /></button>
           </div>
@@ -820,11 +964,12 @@ onMounted(async () => {
         </div>
         <button
           class="right"
+          :class="{ primary: !item.png && reusable(item) }"
           :disabled="!item.content && !item.png"
-          @click="item.png ? copy(item.id, true) : copy(item.content)"
+          @click="item.png ? copy(item.id, true) : reusable(item) ? copyAsset(item) : copy(item.content)"
         >
           <Copy />
-          {{ item.png ? '复制图片' : '原文' }}
+          {{ item.png ? '复制图片' : reusable(item) ? '复制内容' : '原文' }}
         </button>
         <button v-if="!trash" :disabled="loading" @click="edit = { ...item }">编辑</button>
         <button @click="change(item, trash ? 'restore' : item.status === 'archived' ? 'unarchive' : 'archive')">
@@ -866,9 +1011,12 @@ onMounted(async () => {
       </p>
       <template v-if="!trash">
         <div class="row wrap actions">
-          <select aria-label="类型" :value="item.type || ''" @change="setField('type', $event)">
+          <select aria-label="类型" :value="assetType(item)" @change="setField('type', $event)">
             <option value="">未分类</option>
-            <option v-for="t in ['想法', '问题', '资料', '摘录', '讨论']" :key="t">{{ t }}</option>
+            <option v-for="t in itemTypes" :key="t" :value="t">{{ t }}</option>
+            <option v-if="assetType(item) && !(itemTypes as readonly string[]).includes(assetType(item))" :value="assetType(item)">
+              {{ assetType(item) }}
+            </option>
           </select>
           <select
             v-if="item.status !== 'archived'"
@@ -929,13 +1077,20 @@ onMounted(async () => {
           @save="advance"
         />
       </template>
+      <div v-if="!trash && reusable(item)" class="row between reuseBanner">
+        <div>
+          <b>{{ assetType(item) }} · 可复用内容</b><br />
+          <small>复制原文即可使用，不自动执行、不调用模型。</small>
+        </div>
+        <button class="outline" @click="openRetrieve(item.id)">快速调用</button>
+      </div>
       <Assets :key="item.id" :item="item" @notify="notify">
         <button v-if="item.format === 'markdown'" class="outline" @click="preview = !preview">
           {{ preview ? '查看源码' : '预览 Markdown' }}
         </button>
         <img v-if="item.png" :src="'data:image/png;base64,' + item.png" :alt="item.content" style="max-width: 100%" />
         <div v-if="preview && item.format === 'markdown'" class="markdown" v-html="md.render(item.content)"></div>
-        <div v-else class="body">{{ item.content }}</div>
+        <div v-else :class="reusable(item) ? 'reuseBody' : 'body'">{{ item.content }}</div>
         <p v-if="!item.content && item.assets.length" class="meta">可编辑补充正文，或查看原始快照和附件。</p>
       </Assets>
       <div class="note" v-if="item.note">
@@ -972,6 +1127,16 @@ onMounted(async () => {
       <h2 class="line">{{ target.title }}</h2>
       <template v-if="!danger">
         <template v-if="!trash && !edit">
+          <button v-if="reusable(target)" class="full" @click="menu?.close(); copyAsset(target)">
+            <Copy />复制内容
+          </button>
+          <button
+            v-if="target.status !== 'archived' && assetType(target) !== 'Prompt'"
+            class="full"
+            @click="markPrompt(target)"
+          >
+            <List />标为 Prompt
+          </button>
           <button class="full" @click="change(target, 'star')">
             <Star />{{ target.starred ? '取消重点关注' : '加入重点关注' }}
           </button>
@@ -1025,6 +1190,15 @@ onMounted(async () => {
   />
   <ReminderDefaults v-if="reminderDefaults" @close="reminderDefaults = false" @saved="reminderDefaultsSaved" />
   <Exchange v-if="exchange" @close="exchange = false" @changed="load()" @attach="attach()" @export="exportItems()" />
+  <Retrieve
+    v-if="retrieveOpen"
+    :initialId="retrieveInitialId"
+    @close="retrieveOpen = false"
+    @newPrompt="openNewPrompt()"
+    @copied="notify($event ? '已复制内容 · ' + $event : '已复制内容')"
+    @changed="load()"
+  />
+  <PromptDialog v-if="promptOpen" @close="promptOpen = false" @saved="promptSaved" />
   <Settings v-if="panel" :retry="panel === 'retry'" @close="init" />
   <div id="toast" v-if="message">
     {{ message }}

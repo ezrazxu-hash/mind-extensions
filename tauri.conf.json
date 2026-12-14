@@ -18,6 +18,18 @@
         "center": true
       },
       {
+        "label": "retrieve",
+        "title": "快速调用",
+        "visible": false,
+        "width": 840,
+        "height": 560,
+        "minWidth": 560,
+        "minHeight": 400,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "center": true
+      },
+      {
         "label": "toast",
         "visible": false,
         "width": 310,

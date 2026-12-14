@@ -162,3 +162,67 @@ input[type=radio]{width:auto}
 .intervals input{width:auto;font-size:13px;padding:5px 8px}
 @media(max-width:640px){.tagPage{grid-column:1;padding:12px}.tagLine{grid-template-columns:minmax(64px,1fr) 16% 18% 94px}.tagLine button{padding:7px}.tagPage form{padding:8px}.miniTools{gap:8px}}
 @media(pointer:coarse){.quickActions{display:none}.card:has(.quickActions):is(:hover,:focus-within) time{visibility:visible}.tools button,.card .starToggle,.card .more{min-height:40px;min-width:40px}.card .starToggle{right:55px}.card .item b{padding-right:91px}}
+
+/* Quick Retrieve & Reusable Assets */
+.tools button.primary{color:white}
+.reuseEntry .item{padding-bottom:13px;padding-right:76px}
+.reuseEntry .item b{padding-right:0}
+.reuseEntry .copyFast{position:absolute;right:8px;bottom:8px;background:#f0f6f3;color:var(--g);padding:5px 8px;font-size:12px}
+.reuseEntry .copyFast:hover{background:#d9eee5}
+.reuseEntry .copyFast svg{width:14px;height:14px}
+.reuseEntry .item time{margin-right:48px}
+.reuseEntry .item .line{margin-right:-45px}
+.reuseHeading{padding:0 9px 10px}
+.reuseHeading p{margin:6px 0 12px}
+.reuseHeading .filters{margin:10px 0 0;gap:6px}
+.reuseHeading .filters select{flex:1}
+.reuseHeading .filters button{font-size:13px;white-space:nowrap}
+.reuseBody{background:#f6f9f8;border:1px solid var(--line);border-radius:12px;padding:18px 20px;font:14px/1.85 "Segoe UI","Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:20px 0;tab-size:4}
+.reuseBanner{margin:15px 0 0;padding:12px 14px;border:1px solid #d2e6de;border-radius:10px;background:#f2f8f5}
+#retrieveDialog{width:min(840px,95vw);height:min(560px,88dvh);max-height:90dvh;padding:14px 16px 12px;display:flex;flex-direction:column;overflow:hidden}
+#retrieveDialog:not([open]){display:none}
+.rqTopBar{display:flex;align-items:center;gap:8px;flex:none}
+.rqSearchBox{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;background:#f4f7f6;border:1px solid var(--line);border-radius:8px;color:var(--m)}
+.rqSearchBox:focus-within{background:white;border-color:var(--g);box-shadow:0 0 0 2px #116c6022}
+.rqSearchBox svg{width:15px;height:15px;flex:none}
+.rqSearchBox input{background:none;border:0;outline:none;padding:0;height:100%;font-size:13px;color:#1c302e}
+.rqSearchBox kbd{font-size:11px;padding:0 5px;line-height:18px}
+.rqNewBtn{height:34px;padding:0 10px;font-size:12.5px;gap:4px;white-space:nowrap;flex:none}
+.rqNewBtn svg{width:14px;height:14px}
+.rqCloseBtn{height:34px;width:32px;padding:0;font-size:13px;color:var(--m);flex:none}
+.rqToolRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;flex:none;flex-wrap:wrap}
+.rqFilters{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.rqFilters button{font-size:12px;padding:3px 9px;height:26px;gap:4px;border-radius:6px}
+.rqFilters button svg{width:13px;height:13px}
+.rqFilters button.active{background:var(--wash);color:var(--g)}
+.rqMetaCount{white-space:nowrap}
+.rqLayout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(200px,245px) minmax(0,1fr);border:1px solid var(--line);border-radius:10px;overflow:hidden;background:white}
+#rqResults{height:100%;overflow:auto;padding:5px;border-right:1px solid var(--line);background:#fafcfb}
+.rqEntry{display:flex;align-items:center;gap:2px;border-radius:7px;margin:1px 0}
+.rqEntry.chosen{background:#e6f4ee;box-shadow:inset 0 0 0 1px #b6ded0}
+.rqEntry .rqItem{flex:1;min-width:0;text-align:left;display:block;padding:7px 9px}
+.rqItem b{font-size:13px;line-height:1.4}
+.rqItem b,.rqItem small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rqItem small{font-size:11.5px;margin-top:1px}
+.rqEntry .starToggle{flex:none;padding:5px}
+.rqEntry .starToggle svg{width:14px;height:14px}
+#rqPreview{padding:10px 14px 12px;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.rqPreviewHead{display:flex;align-items:center;gap:8px;min-width:0;padding-bottom:8px;border-bottom:1px solid var(--line);flex:none}
+.rqPreviewHead .pill{flex:none;padding:2px 7px;font-size:11.5px}
+.rqPreviewHead h3{flex:1;min-width:0;font-size:14px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rqActions{display:flex;align-items:center;gap:6px;flex:none}
+.rqActBtn{height:28px;padding:0 10px;font-size:12px;gap:4px;border-radius:6px;white-space:nowrap}
+.rqActBtn svg{width:13px;height:13px}
+#rqPreview pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:12px 14px;font:13.5px/1.75 "Segoe UI","Microsoft YaHei",sans-serif;border-radius:8px;background:#f5f8f7;border:1px solid #e7eeeb;flex:1;min-height:0;overflow:auto}
+.rqNote{flex:none;padding-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rqFooter{margin-top:8px;padding-top:8px;justify-content:space-between;flex:none}
+.rqFooter small{font-size:11.5px}
+.rqEmpty{padding:28px 10px;text-align:center;color:var(--m)}
+#rqError{color:#ad3934;font-size:12px;margin-top:6px;flex:none}
+#retrieveBtn{white-space:nowrap}
+#retrieveBtn kbd{margin-left:2px}
+#retrieveDialog kbd,.retrieveWin kbd{display:inline}
+body.retrieve{height:100dvh;overflow:hidden}
+.retrieveWin{display:flex;flex-direction:column;height:100dvh;padding:12px 14px 10px;background:#fdfefd}
+@media(max-width:1100px){#retrieveBtn kbd{display:none}header{gap:6px;padding:0 12px}}
+@media(max-width:640px){#retrieveDialog{padding:12px;height:90dvh}.rqLayout{grid-template-columns:1fr;grid-template-rows:160px 1fr}#rqResults{border-right:0;border-bottom:1px solid var(--line)}#retrieveBtn{font-size:0;gap:0}#retrieveBtn svg{width:18px}#retrieveBtn kbd{display:none}.reuseHeading .filters{flex-wrap:wrap}}

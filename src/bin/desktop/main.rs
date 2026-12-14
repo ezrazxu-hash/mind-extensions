@@ -76,13 +76,24 @@ fn toast(app: &AppHandle, msg: &str) {
 fn trigger(app: &AppHandle, action: &str) {
     let app = app.clone();
     let action = action.to_owned();
-    let target = Target::current();
+    let mut target = Target::current();
     std::thread::spawn(move || {
         let state = app.state::<Shared>();
         let mut s = state.lock().unwrap();
-        if matches!(action.as_str(), "quick" | "flash" | "selection") {
+        if matches!(action.as_str(), "quick" | "flash" | "selection" | "retrieve") {
             if s.config.library_id.is_empty() {
                 return toast(&app, "请先在设置中初始化本地库");
+            }
+            if action == "retrieve" {
+                let w = window(&app, "retrieve");
+                if !w.is_focused().unwrap_or(false) {
+                    target.detect_caret();
+                    s.target = target;
+                }
+                let _ = native::position(&w, false);
+                show(&w);
+                let _ = w.emit_to("retrieve", "opened", json!({"canPaste": s.target.can_paste()}));
+                return;
             }
             let source = if s.config.source { target.name() } else { None };
             if action == "quick" {
@@ -137,11 +148,12 @@ fn is_copy_key(key: Shortcut) -> bool {
     key.mods == Modifiers::CONTROL && matches!(key.key, Code::KeyC | Code::Insert)
 }
 fn validate_shortcuts(
-    entries: [(&str, &str, &str); 3],
+    entries: &[(&str, &str, &str)],
     mut os_available: impl FnMut(Shortcut) -> bool,
 ) -> Value {
     let parsed: Vec<(&str, &str, std::result::Result<Shortcut, ()>)> = entries
-        .into_iter()
+        .iter()
+        .copied()
         .map(|(k, label, raw)| (k, label, raw.parse::<Shortcut>().map_err(|_| ())))
         .collect();
     let mut out = serde_json::Map::new();
@@ -174,12 +186,14 @@ fn check_shortcuts(app: &AppHandle, data: &Value) -> Result<Value> {
     let flash = data["flash"].as_str().ok_or(INVALID)?;
     let quick = data["quick"].as_str().ok_or(INVALID)?;
     let main = data["main"].as_str().ok_or(INVALID)?;
+    let retrieve = data["retrieve"].as_str().unwrap_or("Ctrl+Alt+K");
     let keys = app.global_shortcut();
     Ok(validate_shortcuts(
-        [
+        &[
             ("flash", "选区闪存", flash),
             ("quick", "快速浮窗", quick),
             ("main", "打开主页面", main),
+            ("retrieve", "快速调用", retrieve),
         ],
         |sc| {
             if keys.is_registered(sc) {
@@ -198,11 +212,17 @@ fn shortcuts(app: &AppHandle, c: &Settings) -> Result<()> {
     let flash = c.flash.parse::<Shortcut>().map_err(|_| "FLASH_KEY")?;
     let quick = c.quick.parse::<Shortcut>().map_err(|_| "QUICK_KEY")?;
     let main = c.main.parse::<Shortcut>().map_err(|_| "MAIN_KEY")?;
-    if flash == quick || flash == main || quick == main {
-        return Err("SAME_KEY");
+    let retrieve = c.retrieve.parse::<Shortcut>().map_err(|_| "RETRIEVE_KEY")?;
+    let all = [flash, quick, main, retrieve];
+    for i in 0..all.len() {
+        for j in (i + 1)..all.len() {
+            if all[i] == all[j] {
+                return Err("SAME_KEY");
+            }
+        }
     }
     // Our simulated copy must never trigger a second global shortcut.
-    for key in [flash, quick, main] {
+    for key in all {
         if is_copy_key(key) {
             return Err("COPY_KEY");
         }
@@ -224,9 +244,15 @@ fn shortcuts(app: &AppHandle, c: &Settings) -> Result<()> {
             toggle_main(&window(a, "main"));
         }
     });
+    let fourth = keys.on_shortcut(retrieve, |a, _, e| {
+        if e.state == ShortcutState::Pressed {
+            trigger(a, "retrieve")
+        }
+    });
     first.map_err(|_| "FLASH_KEY")?;
     second.map_err(|_| "QUICK_KEY")?;
-    third.map_err(|_| "MAIN_KEY")
+    third.map_err(|_| "MAIN_KEY")?;
+    fourth.map_err(|_| "RETRIEVE_KEY")
 }
 fn copy(text: &str) -> Result<()> {
     Clipboard::new()
@@ -263,6 +289,64 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             s.target.restore()
         }
         return Ok(Value::Null);
+    }
+    if window.label() == "retrieve" {
+        match op.as_str() {
+            "hide" => {
+                let focused = window.is_focused().unwrap_or(false);
+                let _ = window.hide();
+                if focused {
+                    s.target.restore();
+                }
+                return Ok(Value::Null);
+            }
+            "paste" | "copy_only" => {
+                let db = s.config.open()?;
+                let id = data["id"].as_str().ok_or(INVALID)?;
+                let item = get(&db, id, false)?;
+                let text = item["content"].as_str().ok_or(INVALID)?;
+                copy(text)?;
+                let target = s.target;
+                let do_paste = op == "paste" && target.can_paste();
+                let app = app.clone();
+                let _ = window.hide();
+                drop(s);
+                std::thread::spawn(move || {
+                    target.restore();
+                    if do_paste && target.paste() {
+                        toast(&app, "已粘贴到光标处");
+                    } else {
+                        toast(&app, "已复制到剪贴板");
+                    }
+                });
+                return Ok(Value::Null);
+            }
+            "list" => {
+                let db = s.config.open()?;
+                return list(&db, "reuse", &data["params"]);
+            }
+            "get" => {
+                let db = s.config.open()?;
+                let id = data["id"].as_str().ok_or(INVALID)?;
+                return get(&db, id, false);
+            }
+            "change" => {
+                if data["action"].as_str() != Some("star") {
+                    return Err("FORBIDDEN");
+                }
+                let db = s.config.open()?;
+                change(&db, &data)?;
+                let _ = app.emit_to("main", "refresh", ());
+                return Ok(Value::Null);
+            }
+            "create" => {
+                let mut db = s.config.open()?;
+                let created = capture(&mut db, "manual", data)?;
+                let _ = app.emit_to("main", "refresh", ());
+                return Ok(created);
+            }
+            _ => return Err("FORBIDDEN"),
+        }
     }
     if window.label() != "main" {
         return Err("FORBIDDEN");
@@ -328,8 +412,12 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             } else {
                 next.reminder_method = if next.notifications { "system" } else { "app" }.into();
             }
-            let changed = (next.flash.as_str(), next.quick.as_str(), next.main.as_str())
-                != (&c.flash, &c.quick, &c.main);
+            let changed = (
+                next.flash.as_str(),
+                next.quick.as_str(),
+                next.main.as_str(),
+                next.retrieve.as_str(),
+            ) != (&c.flash, &c.quick, &c.main, &c.retrieve);
             if let Err(e) = (if changed {
                 shortcuts(app, &next)
             } else {
@@ -435,6 +523,11 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 "copy_image" => {
                     clipboard::copy_image(&image_bytes(&db, data["id"].as_str().ok_or(INVALID)?)?)?
                 }
+                "copy_item" => {
+                    let id = data["id"].as_str().ok_or(INVALID)?;
+                    let item = get(&db, id, false)?;
+                    copy(item["content"].as_str().ok_or(INVALID)?)?;
+                }
                 "create" => return capture(&mut db, "manual", data),
                 "change" => change(&db, &data)?,
                 _ => return organize::run(&db, &op, &data),
@@ -465,8 +558,10 @@ fn main() {
             let menu = MenuBuilder::new(app)
                 .text("quick", "快速输入")
                 .text("flash", "保存剪贴板")
+                .text("retrieve", "快速调用")
                 .separator()
                 .text("inbox", "打开收件箱")
+                .text("reuse", "快捷复用")
                 .text("reminders", "查看提醒")
                 .text("tasks", "查看待办")
                 .text("retry", "待重试")
@@ -513,63 +608,73 @@ mod tests {
         assert_eq!(def.main, "Ctrl+Alt+M");
         assert_eq!(def.flash, "Ctrl+Alt+C");
         assert_eq!(def.quick, "Ctrl+Alt+I");
+        assert_eq!(def.retrieve, "Ctrl+Alt+K");
 
         let legacy: Settings = serde_json::from_str(r#"{"flash":"Ctrl+Alt+1","quick":"Ctrl+Alt+2"}"#).unwrap();
         assert_eq!(legacy.flash, "Ctrl+Alt+1");
         assert_eq!(legacy.quick, "Ctrl+Alt+2");
         assert_eq!(legacy.main, "Ctrl+Alt+M");
+        assert_eq!(legacy.retrieve, "Ctrl+Alt+K");
     }
 
     #[test]
     fn validate_shortcuts_detects_all_conflict_types() {
         let ok = validate_shortcuts(
-            [
+            &[
                 ("flash", "选区闪存", "Ctrl+Alt+C"),
                 ("quick", "快速浮窗", "Ctrl+Alt+I"),
                 ("main", "打开主页面", "Ctrl+Alt+M"),
+                ("retrieve", "快速调用", "Ctrl+Alt+K"),
             ],
             |_| true,
         );
         assert_eq!(ok["flash"], "");
         assert_eq!(ok["quick"], "");
         assert_eq!(ok["main"], "");
+        assert_eq!(ok["retrieve"], "");
 
         let dup = validate_shortcuts(
-            [
+            &[
                 ("flash", "选区闪存", "Ctrl+Alt+M"),
                 ("quick", "快速浮窗", "Ctrl+Alt+I"),
                 ("main", "打开主页面", "Ctrl+Alt+M"),
+                ("retrieve", "快速调用", "Ctrl+Alt+K"),
             ],
             |_| true,
         );
         assert_eq!(dup["flash"], "与「打开主页面」快捷键冲突");
         assert_eq!(dup["quick"], "");
         assert_eq!(dup["main"], "与「选区闪存」快捷键冲突");
+        assert_eq!(dup["retrieve"], "");
 
         let copy = validate_shortcuts(
-            [
+            &[
                 ("flash", "选区闪存", "Ctrl+C"),
                 ("quick", "快速浮窗", "Ctrl+Insert"),
                 ("main", "打开主页面", "Ctrl+Alt+M"),
+                ("retrieve", "快速调用", "Ctrl+Alt+K"),
             ],
             |_| true,
         );
         assert!(copy["flash"].as_str().unwrap().contains("复制"));
         assert!(copy["quick"].as_str().unwrap().contains("复制"));
         assert_eq!(copy["main"], "");
+        assert_eq!(copy["retrieve"], "");
 
         let occupied_key: Shortcut = "Ctrl+Alt+M".parse().unwrap();
         let occupied = validate_shortcuts(
-            [
+            &[
                 ("flash", "选区闪存", "Ctrl+Alt+C"),
                 ("quick", "快速浮窗", "Ctrl+Alt+I"),
                 ("main", "打开主页面", "Ctrl+Alt+M"),
+                ("retrieve", "快速调用", "Ctrl+Alt+K"),
             ],
             |sc| sc != occupied_key,
         );
         assert_eq!(occupied["flash"], "");
         assert_eq!(occupied["quick"], "");
         assert_eq!(occupied["main"], "已被系统或其他应用占用");
+        assert_eq!(occupied["retrieve"], "");
     }
 
     #[test]

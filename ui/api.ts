@@ -4,6 +4,7 @@ export type Summary = {
   id: string
   revision: number
   title: string
+  type?: string
   format: string
   status: string
   created_at: string
@@ -35,6 +36,7 @@ export type Info = {
     flash: string
     quick: string
     main: string
+    retrieve: string
     source: boolean
     notifications: boolean
     reminder_method?: string
@@ -80,6 +82,7 @@ const messages: Record<string, string> = {
   FLASH_KEY: '选区闪存快捷键不可用，请换一个组合',
   QUICK_KEY: '快速浮窗快捷键不可用，请换一个组合',
   MAIN_KEY: '打开主页面快捷键不可用，请换一个组合',
+  RETRIEVE_KEY: '快速调用快捷键不可用，请换一个组合',
   SAME_KEY: '全局快捷键不能重复',
   COPY_KEY: 'Ctrl+C 和 Ctrl+Insert 用于复制，请选择其他组合',
   CLIPBOARD: '剪贴板不可用',
@@ -134,4 +137,25 @@ export function reason(r: Summary) {
   if (r.next_review) return (r.next_review <= localDay() ? '计划到期 · ' : '下次 · ') + r.next_review
   if (r.reminder?.state === 'due') return '提醒已到期'
   return r.starred ? '重点关注' : stages[r.status]
+}
+
+export const reusableTypes = ['Prompt', '代码', '模板', '知识'] as const
+export const itemTypes = [
+  '想法',
+  '问题',
+  '知识',
+  '参考',
+  '资料',
+  '摘录',
+  '讨论',
+  'Prompt',
+  '代码',
+  '模板',
+] as const
+export function assetType(r?: { type?: string }) {
+  const t = String(r?.type || '').trim()
+  return t.toLowerCase() === 'prompt' ? 'Prompt' : t
+}
+export function reusable(r?: Summary) {
+  return !!r && !r.deleted_at && r.status !== 'archived' && (reusableTypes as readonly string[]).includes(assetType(r))
 }

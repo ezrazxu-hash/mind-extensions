@@ -46,6 +46,7 @@ fn snippet(v: &Value, words: &[String]) -> Option<Value> {
         ("title", &v["title"]),
         ("content", &v["content"]),
         ("note", &v["note"]),
+        ("type", &v["type"]),
         ("app", &v["source"]["app"]),
         ("project", &v["context"]["project"]),
         ("url", &v["source"]["url"]),
@@ -70,7 +71,12 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
     fields(v, &["query", "filters", "limit", "cursor"])?;
     let empty = json!({});
     let f = v.get("filters").unwrap_or(&empty);
-    strings(f, &["status", "source", "from", "to", "tag", "round"])?;
+    strings(
+        f,
+        &[
+            "status", "source", "from", "to", "tag", "round", "type", "starred",
+        ],
+    )?;
     let (from, to) = (date(f, "from")?, date(f, "to")?);
     if from.is_some() && to.is_some() && from >= to {
         return Err(INVALID);
@@ -115,23 +121,60 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
             "created_at",
         ),
         "all" => ("deleted_at IS NULL", "created_at"),
+        "reuse" => (
+            "deleted_at IS NULL AND status!='archived' AND lower(trim(coalesce(body->>'$.type',''))) IN ('prompt','代码','模板','知识')",
+            "created_at",
+        ),
         "trash" => ("deleted_at IS NOT NULL", "deleted_at"),
         _ => return Err(INVALID),
     };
     let binding = format!("{:x}", Sha256::digest(json!([view, f, query]).to_string()));
     let mut time = None;
     let mut id = None;
+    let mut cursor_star: Option<i64> = None;
     if let Some(c) = v.get("cursor") {
-        let (hash, t, i): (String, String, String) =
-            serde_json::from_str(c.as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
-        if hash != binding {
-            return Err(INVALID);
+        if view == "reuse" {
+            let (hash, s, t, i): (String, i64, String, String) =
+                serde_json::from_str(c.as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
+            if hash != binding {
+                return Err(INVALID);
+            }
+            cursor_star = Some(s);
+            time = Some(t);
+            id = Some(i);
+        } else {
+            let (hash, t, i): (String, String, String) =
+                serde_json::from_str(c.as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
+            if hash != binding {
+                return Err(INVALID);
+            }
+            time = Some(t);
+            id = Some(i);
         }
-        time = Some(t);
-        id = Some(i);
     }
+    let item_type = f["type"]
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let only_starred = match f["starred"].as_str() {
+        None | Some("") | Some("0") | Some("false") => None,
+        Some("1") | Some("true") => Some(1i64),
+        _ => return Err(INVALID),
+    };
     // Only text searches need the potentially large extracted attachment contents.
     let assets = if words.is_empty() { "NULL" } else { "assets" };
+    let (cursor_cond, order_by) = if view == "reuse" {
+        (
+            "(?5 IS NULL OR (coalesce(body->>'$.starred',0),created_at,id)<(?11,?5,?6))",
+            "coalesce(body->>'$.starred',0) DESC,created_at DESC,id DESC".to_owned(),
+        )
+    } else {
+        (
+            "(?5 IS NULL OR ({key},id)<(?5,?6))",
+            format!("{key} DESC,id DESC"),
+        )
+    };
+    let cursor_cond = cursor_cond.replace("{key}", key);
     let sql = format!(
         "SELECT id,body,status,created_at,updated_at,deleted_at,stage,reviewed,revision,
                 tags,tasks,reminder,{assets} AS assets FROM records WHERE {condition}
@@ -139,23 +182,26 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
  AND (?3 IS NULL OR created_at>=?3) AND (?4 IS NULL OR created_at<?4)
  AND (?7 IS NULL OR id IN (SELECT item_id FROM item_tag WHERE tag_id=?7))
  AND (?8 IS NULL OR id IN (SELECT value FROM json_each(?8)))
- AND (?5 IS NULL OR ({key},id)<(?5,?6)) ORDER BY {key} DESC,id DESC"
+ AND (?9 IS NULL OR lower(trim(coalesce(body->>'$.type','')))=?9)
+ AND (?10 IS NULL OR coalesce(body->>'$.starred',0)=1)
+ AND {cursor_cond} ORDER BY {order_by}"
     );
     let mut stmt = db.prepare(&sql).map_err(|_| "READ_FAILED")?;
+    let args = params![
+        status,
+        f["source"].as_str(),
+        from,
+        to,
+        time,
+        id,
+        f["tag"].as_str(),
+        f["round"].as_str(),
+        item_type,
+        only_starred,
+        cursor_star
+    ];
     let rows = stmt
-        .query_map(
-            params![
-                status,
-                f["source"].as_str(),
-                from,
-                to,
-                time,
-                id,
-                f["tag"].as_str(),
-                f["round"].as_str()
-            ],
-            read_row,
-        )
+        .query_map(&args[..stmt.parameter_count()], read_row)
         .map_err(|_| "READ_FAILED")?;
     let mut items: Vec<Value> = vec![];
     let mut cursor = None;
@@ -170,7 +216,16 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         };
         if items.len() == limit {
             let last = &items[limit - 1];
-            cursor = Some(json!([binding, last[key], last["id"]]).to_string());
+            cursor = Some(if view == "reuse" {
+                let s = if last["starred"].as_bool().unwrap_or(false) {
+                    1i64
+                } else {
+                    0i64
+                };
+                json!([binding, s, last[key], last["id"]]).to_string()
+            } else {
+                json!([binding, last[key], last["id"]]).to_string()
+            });
             break;
         }
         let content = item["content"].as_str().unwrap_or("");
@@ -183,6 +238,7 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         for k in [
             "id",
             "revision",
+            "type",
             "starred",
             "reviewed",
             "next_review",

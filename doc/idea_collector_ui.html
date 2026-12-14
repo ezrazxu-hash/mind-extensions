@@ -121,12 +121,46 @@ body.managing #list,body.managing #detail,#manager[hidden]{display:none!importan
 .alarmMeta{gap:6px;margin:4px 0}
 .alarmActions{padding:0 12px 10px;gap:6px}
 .alarmActions button{padding:5px 9px;font-size:13px}
+/* Quick Retrieve — shared Item storage, no separate Prompt database */
+.tools button.primary{color:white}
+.reuseEntry .item{padding-bottom:13px}.reuseEntry .item b{padding-right:0}.reuseEntry .item{padding-right:76px}
+.reuseEntry .copyFast{position:absolute;right:8px;bottom:8px;background:#f0f6f3;color:var(--g);padding:5px 8px;font-size:12px}
+.reuseEntry .item time{margin-right:48px}.reuseEntry .item .line{margin-right:-45px}
+.reuseHeading{padding:0 9px 10px}.reuseHeading p{margin:6px 0 12px}.reuseHeading .filters{margin:10px 0 0;gap:6px}
+.reuseHeading .filters select{flex:1}.reuseHeading .filters button{font-size:13px;white-space:nowrap}
+.reuseBody{background:#f6f9f8;border:1px solid var(--line);border-radius:12px;padding:18px 20px;font:14px/1.85 'Segoe UI','Microsoft YaHei',sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:20px 0}
+.reuseBanner{margin:15px 0 0;padding:12px 14px;border:1px solid #d2e6de;border-radius:10px;background:#f2f8f5}
+.actions{gap:4px;margin:6px 0}.actions button,.actions select{font-size:13px;padding:6px 8px}.actions .pill{overflow-wrap:anywhere}
+#retrieveDialog{width:min(840px,95vw);height:min(560px,88dvh);max-height:90dvh;padding:14px 16px 12px;display:flex;flex-direction:column;overflow:hidden}
+#retrieveDialog:not([open]){display:none}
+.rqTopBar{display:flex;align-items:center;gap:8px;flex:none}
+.rqSearchBox{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;background:#f4f7f6;border:1px solid var(--line);border-radius:8px;color:var(--m)}
+.rqSearchBox:focus-within{background:white;border-color:var(--g);box-shadow:0 0 0 2px #116c6022}
+.rqSearchBox svg{width:15px;height:15px;flex:none}.rqSearchBox input{background:none;border:0;outline:none;padding:0;height:100%;font-size:13px;color:#1c302e}.rqSearchBox kbd{font-size:11px;padding:0 5px;line-height:18px}
+.rqNewBtn{height:34px;padding:0 10px;font-size:12.5px;gap:4px;white-space:nowrap;flex:none}.rqNewBtn svg{width:14px;height:14px}.rqCloseBtn{height:34px;width:32px;padding:0;font-size:13px;color:var(--m);flex:none}
+.rqToolRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;flex:none;flex-wrap:wrap}
+#retrieveDialog .rqFilters{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0}
+#retrieveDialog .rqFilters button{font-size:12px;padding:3px 9px;height:26px;gap:4px;border-radius:6px}#retrieveDialog .rqFilters button svg{width:13px;height:13px}#retrieveDialog .rqFilters button.active{background:var(--wash);color:var(--g)}
+.rqLayout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(200px,245px) minmax(0,1fr);border:1px solid var(--line);border-radius:10px;overflow:hidden;background:white}
+#rqResults{height:100%;overflow:auto;padding:5px;border-right:1px solid var(--line);background:#fafcfb}.rqEntry{display:flex;align-items:center;gap:2px;border-radius:7px;margin:1px 0}
+.rqEntry.chosen{background:#e6f4ee;box-shadow:inset 0 0 0 1px #b6ded0}.rqEntry .rqItem{flex:1;min-width:0;text-align:left;display:block;padding:7px 9px}
+.rqItem b{font-size:13px;line-height:1.4}.rqItem b,.rqItem small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.rqItem small{font-size:11.5px;margin-top:1px}.rqEntry .starToggle{flex:none;padding:5px}.rqEntry .starToggle svg{width:14px;height:14px}
+#rqPreview{padding:10px 14px 12px;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.rqPreviewHead{display:flex;align-items:center;gap:8px;min-width:0;padding-bottom:8px;border-bottom:1px solid var(--line);flex:none}
+.rqPreviewHead .pill{flex:none;padding:2px 7px;font-size:11.5px}.rqPreviewHead h3{flex:1;min-width:0;font-size:14px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rqActions{display:flex;align-items:center;gap:6px;flex:none}.rqActBtn{height:28px;padding:0 10px;font-size:12px;gap:4px;border-radius:6px;white-space:nowrap}.rqActBtn svg{width:13px;height:13px}
+#rqPreview pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:12px 14px;font:13.5px/1.75 'Segoe UI','Microsoft YaHei',sans-serif;border-radius:8px;background:#f5f8f7;border:1px solid #e7eeeb;flex:1;min-height:0;overflow:auto}
+#retrieveDialog footer{margin-top:8px;padding-top:8px;justify-content:space-between;flex:none}#retrieveDialog .rqEmpty{padding:28px 10px;text-align:center;color:var(--m)}
+#rqError{color:#ad3934;font-size:12px;margin-top:6px;flex:none}#rqError:empty{display:none}#rqManual{font-size:13px}
+#retrieveBtn{white-space:nowrap}#retrieveBtn kbd{margin-left:2px}#retrieveDialog kbd{display:inline}
+@media(max-width:1100px){#retrieveBtn kbd{display:none}header{gap:6px;padding:0 12px}}
+@media(max-width:640px){#retrieveDialog{padding:12px;height:90dvh}.rqLayout{grid-template-columns:1fr;grid-template-rows:160px 1fr}#rqResults{border-right:0;border-bottom:1px solid var(--line)}#retrieveBtn{font-size:0;gap:0}#retrieveBtn svg{width:18px}#retrieveBtn kbd{display:none}.reuseHeading .filters{flex-wrap:wrap}}
 </style>
 <aside><div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#106f60"/><path d="M7 18Q18 18 18 29Q7 29 7 18" fill="#95e4bd"/><path d="M13 17Q14 6 29 7Q28 22 19 23L24 13L17 19Z" fill="white"/></svg>拾念 <small>个人空间</small></div>
 <div class="cap side">工作台</div><div id="nav"></div><button id="tagManager" onclick="manageTags()">标签管理</button><div id="tags"></div>
 <svg class="scape" viewBox="0 0 240 112" aria-hidden="true"><circle cx="159" cy="41" r="19" fill="#f3d6a1"/><path fill="#dcece4" d="M0 78Q28 70 65 44T159 59T240 33V112H0"/><path fill="#c6dfd5" d="M0 45Q50 60 81 79T185 66T240 47V112H0"/><path fill="#a2cbbf" d="M0 69Q35 57 106 89T240 75V112H0"/><path fill="#79afa1" d="M0 78Q40 76 87 99T240 86V112H0"/><path stroke="#628f84" fill="none" d="M65 24l6 3 6-5m10 10 4 2 5-4"/></svg>
-<button onclick="settings()" id="setup"></button></aside>
-<header><div class="search" id="find"><input aria-label="搜索" id="q" placeholder="搜索全部内容" autocomplete="off"><kbd>Ctrl K</kbd></div><button class="outline" onclick="location.hash='shortcuts'" aria-label="快捷键体验">快捷键</button><small id="local">本地原型</small><button class="outline" id="flash" onclick="tray()">闪存</button><button class="primary" id="add" onclick="quick()">快速记录</button></header>
+<button onclick="exchangeModal()" id="archiveBox"></button><button onclick="settings()" id="setup"></button></aside>
+<header><div class="search" id="find"><input aria-label="搜索" id="q" placeholder="搜索全部内容" autocomplete="off"><kbd>Ctrl K</kbd></div><button class="outline" onclick="location.hash='shortcuts'" aria-label="快捷键体验">快捷键</button><small id="local">本地原型</small><button class="outline" id="retrieveBtn" onclick="quickRetrieve()" title="快速调用 Ctrl + Alt + K" aria-label="快速调用">快速调用 <kbd>Ctrl Alt K</kbd></button><button class="outline" id="flash" onclick="tray()">闪存</button><button class="primary" id="add" onclick="quick()">快速记录</button></header>
 <main id="manager" class="tagPage" hidden></main><section id="list"></section><article id="detail"></article><dialog id="modal"></dialog><div role="status" id="toast"></div>
 <style>
 #stage{display:none}
@@ -192,12 +226,13 @@ export async function getSession(userId: string) {
 <p>在模拟编辑器中放好光标，按下快捷键或点击下方按钮。保存后，接着在原处输入。</p>
 <button class="shortcut" onclick="quick()">快速记录 <kbd>Ctrl + Alt + I</kbd></button>
 <button class="shortcut" onclick="flash()">剪贴板闪存 <kbd>Ctrl + Alt + C</kbd></button>
+<button class="shortcut" onclick="quickRetrieve()">快速调用 <kbd>Ctrl + Alt + K</kbd></button>
 <hr>
 <label for="scenario">模拟场景</label>
 <select id="scenario"><option value="normal">正常保存</option><option value="empty">闪存 · 剪贴板为空</option><option value="deny">闪存 · 读取失败</option><option value="fail">首次写入失败，重试恢复</option></select>
 <label>模拟剪贴板 · 仅本页</label>
 <div id="sample">const session = await cache.get(userId)</div>
-<p>选中代码并按 Ctrl+C 可替换示例。闪存只读取这里的文本，不读取系统剪贴板。</p>
+<p>选中代码并按 Ctrl+C 可替换示例。闪存只读取这里的文本，不读取系统剪贴板。快速调用可将 Prompt 复制到模拟剪贴板，或插入当前光标位置。</p>
 <button class="outline" onclick="location.hash='P04'">搜索记录　<kbd>Ctrl K</kbd></button>
 </div></div>
 <script>
@@ -213,8 +248,9 @@ const paths={
 回收站:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',思维存档:'M3 6h7l2 2h9v12H3z',设置:'M3 6h7m4 0h7M3 18h12m4 0h2M3 12h2m4 0h12M14 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M9 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M19 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
 搜索:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',加:'M5 12h14M12 5v14',闪存:'M14 2L4 14h7l-1 8 10-13h-7z',
 编辑:'M4 15L16 3l5 5L9 20l-6 1zM13 6l5 5',复制:'M9 9h12v12H9zM5 15H3V3h12v2',思考:'M9 17h6c0-4 4-4 4-9a7 7 0 0 0-14 0c0 5 4 5 4 9M10 21h4',来源:'M3 4h18v13H3zM8 21h8M12 17v4'}
+paths['快捷复用']='M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1'
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="'+paths[k]+'"/></svg>'
-for(let [id,k] of [['find','搜索'],['add','加'],['flash','闪存'],['setup','设置']])$(id).insertAdjacentHTML('afterbegin',icon(k)+(id=='setup'?'设置':''))
+for(let [id,k] of [['find','搜索'],['add','加'],['flash','闪存'],['archiveBox','思维存档'],['setup','设置'],['retrieveBtn','快捷复用']])$(id).insertAdjacentHTML('afterbegin',icon(k)+(id=='setup'?'设置':id=='archiveBox'?'思维存档':''))
 const now=Date.now(),day=86400000,key='idea-demo-v1',q=$('q'),m=$('modal')
 function item(id,title,body,note,src,tags,type,age){return {id,title,body,note,src,tags,type,time:now-age*60000,status:'未整理',tasks:[]}}
 let data=[
@@ -226,15 +262,28 @@ item(5,'Rust Workspace 的依赖管理','[workspace.dependencies]\nserde = "1"',
 item(6,'想法收集器 · 产品讨论','原始讨论包含产品界面、架构图和交互组件。','保留原始表现形式，同时支持检索正文。','浏览器',['产品灵感'],'资料',3100),
 item(7,'整理旧项目的说明文档','保留常用命令与依赖清单。','','手动输入',['开发'],'想法',5200)]
 data[0].star=data[3].star=true;data[1].tasks=['梳理两个项目的登录流程'];data[2].alarm=now+day;data[2].alarmMethod='default';data[2].alarmRepeat='weekly';data[5].file=true;data[6].arch=true
+// Demo assets are ordinary Items, not a separate store.
+const demoAssets=[
+ [8,'代码审查','请以资深后端架构师的视角审查当前代码。重点检查正确性、并发安全、性能、可维护性和不必要的抽象。区分真实问题与潜在风险，不要为了提出建议而提出建议。','适用于提交前的代码审查。',['开发','架构设计'],'Prompt',true],
+ [9,'第一性原理分析','从最基本的事实和约束出发分析该问题，区分事实、假设和推论，避免依赖未经验证的类比，并推导出可执行的解决方案。','',['产品灵感'],'Prompt',true],
+ [10,'最小化代码重构','在保持现有业务行为和接口契约不变的前提下进行最小化重构。禁止引入未经确认的新实体、依赖和抽象。说明修改原因、影响范围及验证方式。','',['开发'],'Prompt',true],
+ [11,'产品需求价值评估','分析目标用户、真实痛点、现有替代方案、需求频率、解决成本及最小验证方式。不要默认认可产品创意，主动指出可能不成立的假设。','',['产品灵感'],'Prompt',false],
+ [12,'Docker 容器日志排查','docker logs --tail 200 -f <container_name>','',['开发'],'代码',false],
+ [13,'技术方案设计模板','1. 目标与非目标\n2. 当前问题\n3. 约束条件\n4. 最小可行方案\n5. 风险与替代方案\n6. 验证与回滚','',['架构设计'],'模板',false]
+]
+for(const [n,t,b,note,tags,type,star] of demoAssets){const x=item(n,t,b,note,'手动输入',tags,type,60*n);x.status='已整理';x.star=star;data.push(x)}
 const reminderMethods={app:'仅应用内',popup:'应用内 + 桌面浮窗',system:'应用内 + Windows 通知'}
 const reminderDescs={app:'仅在拾念主窗口内显示到期提示。',popup:'托盘运行时弹出桌面浮窗提示（隐藏正文）。',system:'托盘运行时发送 Windows 系统通知（隐藏正文）。'}
 const reminderRepeats={none:'不重复',daily:'每日',weekdays:'工作日（周一至周五）',weekly:'每周',monthly:'每月'}
 let reminderMethod='app'
 let barkPrefs={enabled:false,url:'',group:'拾念',includeBody:false}
 let reviewPrefs={frequency:'仅手动打开',weekday:'星期一',last:''}
+let agentPrefs={read:false,write:false}
+const itemTypes=['想法','问题','知识','参考','资料','摘录','讨论','Prompt','代码','模板']
+const planNames={重点关注:'添加重点关注',提醒:'新建提醒',待办:'新建待办'}
 let source=true,view='收件箱',id=1,rows=[],tags=[],filter={},draft='',why='',timer,memory=false,back
-try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;tags=saved.tags||[]}}catch{memory=true}
-function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,reviewPrefs,reminderMethod,barkPrefs}));memory=false}catch{memory=true}draw()}
+try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;agentPrefs=saved.agentPrefs||agentPrefs;tags=saved.tags||[]}}catch{memory=true}
+function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,reviewPrefs,reminderMethod,barkPrefs,agentPrefs}));memory=false}catch{memory=true}draw()}
 const resolveMethod=m=>reminderMethods[m]||reminderMethods[reminderMethod]||reminderMethods.app
 const repeatLabel=r=>r&&r!=='none'?reminderRepeats[r]||'':''
 function nextAlarmTime(ts,repeat){
@@ -356,7 +405,7 @@ function starButton(x){
  return `<button class="starToggle" title="${text}" aria-label="${text}" aria-pressed="${!!x.star}" onclick="toggleStar(${x.id})">${icon('重点关注')}</button>`
 }
 function toggleStar(n){
- let x=data.find(x=>x.id===n);x.star=!x.star;save()
+ let x=data.find(x=>x.id===n);if(!x)return;const old=x.star;x.star=!old;save();if(memory){x.star=old;draw();say('收藏未保存，请检查本地存储');return}
  say(x.star?x.arch?'已加星，恢复归档后将显示在重点关注':'已加入重点关注':'已取消重点关注')
 }
 function miniButtons(x,labels){
@@ -367,7 +416,8 @@ function draw(){
 $('local').textContent=memory?'仅本次会话':'本地原型'
 tags=[...new Set([...tags,...data.flatMap(x=>x.tags)])]
 const reviewDue=data.filter(x=>!x.arch&&!x.deletedAt&&x.next_review&&x.next_review<=localDay()).length
-$('nav').innerHTML=Object.keys(paths).slice(0,9).map(v=>'<button class="'+(v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+'</button>').join('')
+const alarmDue=data.filter(x=>!x.deletedAt&&x.alarm&&x.alarm<=Date.now()).length
+$('nav').innerHTML=['收件箱','全部内容','快捷复用','重点关注','提醒','待办','周期回顾','归档','回收站'].map(v=>'<button class="'+(v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='提醒'&&alarmDue?'<small>'+alarmDue+' 到期</small>':'')+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+'</button>').join('')
 $('tags').innerHTML=tags.map((t,i)=>'<button class="'+(view=='#'+t?'active':'')+'" onclick="go(\'#\'+tags['+i+'])"><i class="dot" style="background:'+['#519889','#8785c7','#dca057','#628eb7'][i%4]+'"></i>'+esc(t)+'<small class="right">'+data.filter(x=>!x.arch&&!x.deletedAt&&x.tags.includes(t)).length+'</small></button>').join('')
 const managing=view==='标签管理'
 document.body.classList.toggle('managing',managing)
@@ -378,7 +428,8 @@ let words=q.value.trim().toLowerCase().split(/\s+/),review=view=='周期回顾',
 rows=data.filter(x=>{
 if(view==='回收站')return !!x.deletedAt
 if(x.deletedAt)return false
-if(s)return (!filter.来源||filter.来源===x.src)&&(!filter.状态||filter.状态===state(x))&&(!filter.时间||x.time>=new Date().setHours(0,0,0,0)-(filter.时间=='今天'?0:6*day))&&words.every(w=>[x.title,x.body,x.note,x.src,...x.tags].some(v=>v.toLowerCase().includes(w)))
+if(view==='快捷复用')return reusable(x)&&(!filter.类型||assetType(x)===filter.类型)&&(!filter.收藏||x.star)
+if(s)return (!filter.来源||filter.来源===x.src)&&(!filter.状态||filter.状态===state(x))&&(!filter.时间||x.time>=new Date().setHours(0,0,0,0)-(filter.时间=='今天'?0:6*day))&&words.every(w=>[x.title,x.body,x.note,x.src,x.type,...x.tags].some(v=>String(v??'').toLowerCase().includes(w)))
 if(view.startsWith('#'))return x.tags.includes(view.slice(1))&&!x.arch
 return {'收件箱':!x.arch&&x.status=='未整理','归档':x.arch,'全部内容':true,'重点关注':x.star&&!x.arch,'待办':x.tasks.length,'提醒':x.alarm,'周期回顾':!x.arch&&roundIds.includes(x.id),'思维存档':x.file}[view]})
 if(review){
@@ -387,9 +438,11 @@ if(review){
  if(later)rows=future()
  if(!rows.length)document.body.classList.remove('read')
 }
+if(view==='快捷复用')rows.sort(assetSort)
 if(view==="回收站")rows.sort((a,b)=>b.deletedAt-a.deletedAt)
 if(alarms)rows.sort((a,b)=>a.alarm-b.alarm)
-let heading=review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():alarms?`<div class="row between listHeading"><h2>提醒</h2><small>${rows.length} 条</small></div><button class="reminderDefaultsBtn" onclick="reminderDefaults()">${icon('设置')}默认提醒方式 · ${esc(resolveMethod('default'))}${barkPrefs.enabled&&barkPrefs.url?' + Bark':''}</button>`:''
+let heading=review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():alarms?`<div class="row between listHeading"><h2>提醒</h2><button class="primary" onclick="planNew('提醒')">${icon('加')}新建提醒</button></div><button class="reminderDefaultsBtn" onclick="reminderDefaults()">${icon('设置')}默认提醒方式 · ${esc(resolveMethod('default'))}${barkPrefs.enabled&&barkPrefs.url?' + Bark':''}</button>`:planNames[view]?`<div class="row between listHeading"><h2>${esc(view)}</h2><button class="primary" onclick="planNew('${view}')">${icon('加')}${planNames[view]}</button></div>`:''
+if(view==='快捷复用')heading=reuseHeading()
 if(view==='收件箱'){
  const programs=new Set(rows.map(x=>x.src))
  if(filter.程序){
@@ -404,33 +457,72 @@ $('list').innerHTML=(heading||'<div class="row between listHeading"><h2>'+esc(vi
 (s?'<div class="row wrap filters">'+choose('来源',[...new Set(data.filter(x=>!x.deletedAt).map(x=>x.src))])+choose('时间',['今天','最近七天'])+choose('状态',['未整理','已整理','孵化','归档'])+'<button onclick="filter={};draw()">清除筛选</button></div>':'')+
 (!rows.length&&filter.程序?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:rows.map(x=>{
 let d=new Date(x.deletedAt||x.time),delta=Math.round((new Date().setHours(0,0,0,0)-new Date(x.deletedAt||x.time).setHours(0,0,0,0))/day),group=alarms?(x.alarm>Date.now()?'待触发':'已到期'):tasks?(x.tasks.some(t=>!t.startsWith('✓ '))?'未完成':'已完成'):review?'本轮记录':delta==0?'今天':delta==1?'昨天':'更早',head=review||group==prev?'':'<div class="cap">'+group+'</div>';prev=group
-return head+`<div class="entry card">
+return (view==='快捷复用'?'':head)+`<div class="entry card ${view==='快捷复用'?'reuseEntry':''}">
  <button class="item ${x.id==id?'chosen':''}" onclick="pick(${x.id})">
  ${review?'<small class="reason">'+esc(reason(x))+'</small>':''}
  <b>${esc(title(x))}</b>
  <span class="line">${esc(alarms?date(x.alarm)+(repeatLabel(x.alarmRepeat)?' · '+repeatLabel(x.alarmRepeat):'')+' · '+resolveMethod(x.alarmMethod):tasks?x.tasks.join(' · '):s&&words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body)}</span>
- <small class="row">${esc(x.src)}${x.arch?' · 已归档':''}${x.alarm?icon('提醒'):''}${x.tasks.some(t=>!t.startsWith('✓ '))?icon('待办'):''}
+ <small class="row">${view==='快捷复用'?esc(assetType(x))+' · ':''}${esc(x.src)}${x.arch?' · 已归档':''}${x.alarm?icon('提醒'):''}${x.tasks.some(t=>!t.startsWith('✓ '))?icon('待办'):''}
  <time class="right">${delta>1?date(+d).split(' ')[0]:d.toTimeString().slice(0,5)}</time></small></button>
  ${alarms?`<div class="row wrap alarmActions"><button type="button" onclick="alarm(${x.id})">${x.alarm<=Date.now()?'稍后提醒':'调整时间'}</button>${x.alarm<=Date.now()?`<button type="button" onclick="doneAlarm(${x.id})">${repeatLabel(x.alarmRepeat)?'完成本次':'完成提醒'}</button>`:''}<button type="button" class="right danger" onclick="removeItem(${x.id},'alarm')">取消提醒</button></div>`:''}
- ${x.deletedAt?'':starButton(x)+'<div class="quickActions">'+miniButtons(x,false)+'</div>'}
+ ${x.deletedAt?'':starButton(x)+(view==='快捷复用'?`<button class="copyFast" onclick="copyAsset(${x.id})" title="复制内容">${icon('复制')}复制</button>`:'<div class="quickActions">'+miniButtons(x,false)+'</div>')}
  ${moreButton(x,x.deletedAt?'purge':tasks?'task':alarms?'alarm':'record')}</div>`
-}).join('')||(review?reviewEmpty():`<div class="empty"><p>${s?'没有匹配的记录':'这里还没有记录'}</p><button class="outline" onclick="go('全部内容')">浏览全部内容</button></div>`))
+}).join('')||(review?reviewEmpty():view==='快捷复用'?`<div class="empty"><p>没有匹配的可复用内容</p><button class="primary" onclick="newPrompt()">＋ 新建 Prompt</button><button onclick="filter={};draw()">清除筛选</button></div>`:`<div class="empty"><p>${s?'没有匹配的记录':'这里还没有记录'}</p><button class="outline" onclick="go('全部内容')">浏览全部内容</button></div>`))
 let x=current()
 $('detail').innerHTML='<button class="mobile" onclick="document.body.classList.remove(\'read\')">‹ 返回列表</button>'+(!x?'<div class="empty">'+(review?(later?'可在记录详情安排下次回顾':'本轮已看 '+seen+' 条，跳过 '+skipped+' 条'):'选择一条记录查看详情')+'</div>':x.deletedAt?recycleDetail(x):`
 <div class="row tools"><span class="pill">${state(x)}</span><div class="row miniTools">${starButton(x)}${miniButtons(x,true)}</div>
-<button class="right" onclick="copy()">${icon('复制')}原文</button><button onclick="edit()">编辑</button><button onclick="archive()">${x.arch?'恢复':'归档'}</button>${moreButton(x,'record')}</div>
-<h1>${esc(title(x))}</h1><div class="row wrap meta">${icon('来源')}${esc(x.src)} · ${date(x.time)} · ${x.src=='Codex'?'Agent':'个人'}</div>
-<div class="row wrap">${x.type?'<span class="pill">'+esc(x.type)+'</span>':''}${x.tags.map(t=>'<button class="pill tag" onclick="tagPicker()"># '+esc(t)+'</button>').join('')}<button class="pill outline" onclick="tagPicker()">＋ 添加标签</button></div>
-${review||x.arch?'':`<button class="scheduleLink" onclick="planning=!planning;draw()">${icon('周期回顾')}${x.next_review?'下次回顾 · '+esc(x.next_review):x.next_review===null?'重新安排回顾':'安排回顾'}</button>`}
+<button class="right ${reusable(x)?'primary':''}" onclick="${reusable(x)?`copyAsset(${x.id})`:'copy()'}">${icon('复制')}${reusable(x)?'复制内容':'原文'}</button><button onclick="edit()">编辑</button><button onclick="archive()">${x.arch?'恢复':'归档'}</button>${moreButton(x,'record')}</div>
+<h1>${esc(title(x))}</h1><div class="row wrap meta">${icon('来源')}${esc(x.src)} · ${date(x.time)} · ${x.src=='Codex'?'Agent':'本人'}</div>
+<div class="row wrap actions"><select aria-label="类型" onchange="setItemField('type',this.value)"><option value="">未分类</option>${itemTypes.map(t=>`<option value="${esc(t)}" ${assetType(x)===t?'selected':''}>${esc(t)}</option>`).join('')}${assetType(x)&&!itemTypes.includes(assetType(x))?`<option value="${esc(assetType(x))}" selected>${esc(assetType(x))}</option>`:''}</select>${x.arch?'':`<select aria-label="整理状态" onchange="setItemField('status',this.value)">${['未整理','已整理','孵化中'].map(s=>`<option value="${s}" ${(x.status==='孵化'?'孵化中':x.status)===s?'selected':''}>${s}</option>`).join('')}</select>`}${x.tags.map(t=>'<button class="pill tag" onclick="tagPicker()"># '+esc(t)+'</button>').join('')}<button class="outline" onclick="tagPicker()">＋ 添加标签</button></div>
+<div class="row wrap actions">${review||x.arch?'':`<button class="scheduleLink" onclick="planning=!planning;draw()">${icon('周期回顾')}${x.next_review?'下次回顾 · '+esc(x.next_review):x.next_review===null?'重新安排回顾':'安排回顾'}</button>`}<button onclick="say('原型演示 · 桌面版支持附加 PNG / JPEG / HTML / PDF 原件')">${icon('思维存档')}添加原件</button><button onclick="download()">导出</button></div>
 ${x.tasks.length||x.alarm?`<details class="links" ${tasks||alarms?'open':''}><summary>${x.alarm?'提醒 · '+date(x.alarm)+(repeatLabel(x.alarmRepeat)?' · '+repeatLabel(x.alarmRepeat):''):''} ${x.tasks.length?'待办 · '+x.tasks.length+' 条':''}</summary>
 ${x.alarm?`<div class="row wrap alarmMeta">${repeatLabel(x.alarmRepeat)?'<span class="pill">'+esc(repeatLabel(x.alarmRepeat))+'</span>':''}<small>${esc(resolveMethod(x.alarmMethod))}</small></div><div class="row wrap"><button onclick="alarm(${x.id})">${x.alarm<=Date.now()?'稍后提醒':'调整提醒'}</button>${x.alarm<=Date.now()?`<button onclick="doneAlarm(${x.id})">${repeatLabel(x.alarmRepeat)?'完成本次':'完成提醒'}</button>`:''}${moreButton(x,'alarm')}</div>`:''}
 ${x.tasks.map((t,i)=>'<div class="row"><button class="task" onclick="toggle('+i+')">'+(t.startsWith('✓ ')?'已完成 · ':'□ ')+esc(t)+'</button>'+moreButton(x,'task',i)+'</div>').join('')}</details>`:''}
 ${(review?later:planning&&!x.arch)?reviewPlan(x):''}
-<div class="body">${esc(x.body)}</div>
-${x.note?'<div class="note"><b class="row">'+icon('思考')+'我的思考</b>'+esc(x.note)+'</div>':''}
+${reusable(x)?`<div class="row between reuseBanner"><div><b>${esc(assetType(x))} · 可复用内容</b><br><small>复制原文即可使用，不自动执行、不调用模型。</small></div><button class="outline" onclick="quickRetrieve(${x.id})">快速调用</button></div>`:''}
+ <div class="${reusable(x)?'reuseBody':'body'}">${esc(x.body)}</div>
+ ${x.note?'<div class="note"><b class="row">'+icon('思考')+'我的思考</b>'+esc(x.note)+'</div>':''}
 ${review&&!later?reviewPlan(x):''}
 ${x.file?'<p><a href="./idea_collector_discussion.html" target="_blank" rel="noopener">打开原始讨论 HTML ↗</a>　<button class="outline" onclick="download()">导出正文</button></p>':''}
+<footer><small>ID · ${x.id}</small><button onclick="copyText(String(${x.id}),'已复制 ID')">复制 ID</button></footer>
 `)
+}
+function setItemField(field,value){
+ const x=current();if(!x)return
+ x[field]=value;save();say('已更新')
+}
+async function copyText(text,msg='已复制'){
+ if(await writeClipboard(text))say(msg)
+ else prompt('请手动复制',text)
+}
+function exchangeModal(){
+ pop('思维存档',`<p>将原件保存为独立记录。支持 PNG、JPEG、HTML 和 PDF，单个文件最大 64 MB。</p>
+ <div class="row wrap" style="margin:14px 0">
+  <button type="button" class="primary" onclick="m.close();say('原型演示 · 桌面版可选择文件并导入为原件记录')">导入原件</button>
+  <button type="button" class="outline" onclick="m.close();download()">导出全部记录</button>
+  <button type="button" class="outline" onclick="m.close();say('原型演示 · 桌面版支持预览并导入存档包目录')">选择存档包目录</button>
+ </div>
+ <small>桌面版导出包包含原文、来源和附件，导入前会逐条预览冲突。</small>`)
+}
+function planNew(kind){
+ if(kind==='重点关注'){
+  pop('添加重点关注',`<label>正文<textarea autofocus required id="planBody" rows="4" placeholder="输入要重点关注的内容…"></textarea></label><label>备注（可选）<input id="planNote" placeholder="为什么重点关注？"></label>`,()=>{
+   const b=$('planBody').value;if(!b.trim())return false
+   const n=nextItemId(),x=item(n,'',b,$('planNote').value,'手动输入',[],'',0);x.time=Date.now();x.star=true;data.unshift(x);save();go('重点关注',n);say('已加入重点关注')
+  },'保存')
+ }else if(kind==='待办'){
+  pop('新建待办',`<label>行动描述<input autofocus required id="planAction" placeholder="要做什么？"></label><label>背景说明（可选）<textarea id="planBody" rows="3" placeholder="留空则使用行动描述作为原文"></textarea></label>`,()=>{
+   const act=$('planAction').value.trim();if(!act)return false
+   const n=nextItemId(),x=item(n,act,$('planBody').value.trim()||act,'','手动输入',[],'',0);x.time=Date.now();x.tasks=[act];data.unshift(x);save();go('待办',n);say('已创建待办')
+  },'创建')
+ }else if(kind==='提醒'){
+  const d=Date.now()+3600000
+  pop('新建提醒',`<label>提醒内容<input autofocus required id="planTitle" placeholder="要提醒什么？"></label><label>本地提醒时间<input type="datetime-local" id="planWhen" required value="${localInput(d)}"></label><label>循环提醒<select id="planRepeat">${Object.entries(reminderRepeats).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label>`,()=>{
+   const t=$('planTitle').value.trim(),ts=+new Date($('planWhen').value)
+   if(!t||!(ts>Date.now())){alert('请填写内容并选择未来时间');return false}
+   const n=nextItemId(),x=item(n,t,t,'','手动输入',[],'',0);x.time=Date.now();x.alarm=ts;x.alarmMethod='default';x.alarmRepeat=$('planRepeat').value;data.unshift(x);save();go('提醒',n);say('已设置提醒')
+  },'保存')
+ }
 }
 function recycleDetail(x){
  return `<div class="row wrap tools"><span class="pill">回收站</span>
@@ -484,6 +576,8 @@ function itemActions(anchor,n,kind,index){
  else if(kind==='record'&&!anchor.closest('.entry')){normal='添加或移除标签';run=tagPicker}
  const x=data.find(x=>x.id===n)
  const extra=kind==='record'?[[x.star?'取消重点关注':'加入重点关注',()=>toggleStar(n)],[x.alarm?'调整提醒':'设置提醒',()=>alarm(n)],['创建待办',()=>task(n)]]:[]
+ if(kind==='record'&&!x.arch&&assetType(x)!=='Prompt')extra.unshift(['标为 Prompt',()=>markPrompt(n)])
+ if(kind==='record'&&reusable(x))extra.unshift(['复制内容',()=>copyAsset(n)])
  showActions(anchor,normal,run,name,()=>removeItem(n,kind,index),extra)
 }
 function commitRemoval(change){
@@ -567,9 +661,9 @@ function simulatedFailure(){
  if(demo()&&scenario.value=='fail'){scenario.value='normal';return true}
  return false
 }
-function create(body,note,src){
- const n=Math.max(Date.now(),data[0].id+1)
- data.unshift(item(n,'',body,note,src,[],'',0));data[0].time=Date.now();save()
+function create(body,note,src,starred=false){
+ const n=nextItemId()
+ data.unshift(item(n,'',body,note,src,[],'',0));data[0].time=Date.now();if(starred)data[0].star=true;save()
  if(memory){data.shift();draw();return false}
  for(const r of automation.rules)if(r.enabled&&r.event==='新增记录')executeRule(r,[data[0]])
  say('✓　已保存到收件箱');clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',1500)
@@ -584,12 +678,12 @@ function quick(){
  pop('快速记录',`
  <textarea autofocus id="body" rows="4" aria-label="正文" placeholder="此刻想到了什么？">${esc(draft)}</textarea>
  <input id="why" aria-label="为什么记录" placeholder="为什么记录？（可选）" value="${esc(why)}">
- <div class="row between wrap" style="margin-top:12px"><label><input type="checkbox" id="src" ${keepSource&&source?'checked':''}> 来源 · ${original}</label>
+ <div class="row between wrap" style="margin-top:12px"><div class="row wrap"><label><input type="checkbox" id="src" ${keepSource&&source?'checked':''}> 来源 · ${original}</label><label><input type="checkbox" id="quickStar"> 重点关注</label></div>
  <small>${restored?'已恢复草稿 · ':''}Esc 收起并暂存</small></div>
  <div id="warning" role="alert"></div>`,()=>{
    const text=$('body').value
    if(!text.trim())return false
-   if(simulatedFailure()||!create(text,$('why').value,$('src').checked?original:'未记录')){
+   if(simulatedFailure()||!create(text,$('why').value,$('src').checked?original:'未记录',$('quickStar').checked)){
      $('warning').textContent='未保存，存储空间不足或不可写。草稿已保留，请重试。'
      $('submit').textContent='重试保存';return false
    }
@@ -630,7 +724,7 @@ async function flash(){
  }catch{say('读取失败','<button onclick="flash()">重新读取剪贴板</button>')}
  finally{reading=false}
 }
-function tray(){pop('托盘菜单','<p class="muted">原型只读取你主动保存的剪贴板文本。</p><button type="button" class="full" onclick="flash()">保存剪贴板　Ctrl + Alt + C</button><button type="button" class="full" onclick="quick()">快速输入　Ctrl + Alt + I</button><button type="button" class="full" onclick="m.close();go(\'收件箱\')">打开收件箱</button><button type="button" class="full" onclick="settings()">设置</button>')}
+function tray(){pop('托盘菜单','<p class="muted">原型只读取你主动保存的剪贴板文本。</p><button type="button" class="full" onclick="quick()">快速输入　Ctrl + Alt + I</button><button type="button" class="full" onclick="flash()">保存剪贴板　Ctrl + Alt + C</button><button type="button" class="full" onclick="m.close();quickRetrieve()">快速调用　Ctrl + Alt + K</button><button type="button" class="full" onclick="m.close();go(\'收件箱\')">打开收件箱</button><button type="button" class="full" onclick="m.close();go(\'快捷复用\')">快捷复用</button><button type="button" class="full" onclick="m.close();go(\'提醒\')">查看提醒</button><button type="button" class="full" onclick="m.close();go(\'待办\')">查看待办</button><button type="button" class="full" onclick="settings()">设置</button>')}
 function cleanTag(value){return value.trim().replace(/^[#＃]+\s*/,'').trim()}
 function tagKey(value){return cleanTag(value).toLowerCase()}
 function tagError(name){
@@ -750,7 +844,7 @@ function tagPage(){
  refresh()
 }
 function edit(){let x=current()
-pop('编辑记录',`<label>标题<input id="title" value="${esc(x.title)}"></label><label>原文<textarea required id="body" rows="5">${esc(x.body)}</textarea></label><label>我的思考<textarea id="why">${esc(x.note)}</textarea></label><label>标签（用逗号分隔）<input id="labels" value="${esc(x.tags.join('，'))}"></label><label>类型 <input id="type" value="${esc(x.type)}"></label>整理状态 <select id="status" ${x.arch?'disabled':''}>${['未整理','已整理','孵化'].map(v=>'<option '+(v==x.status?'selected':'')+'>'+v+'</option>').join('')}</select>`,()=>{if(!$('body').value.trim()){alert('正文不能为空');return false}const labels=canonical($('labels').value.split(/[,，]/));if(labels.some(tagError)){alert('标签名称最多 32 个字符');return false}Object.assign(x,{title:$('title').value.trim(),body:$('body').value,note:$('why').value,type:$('type').value,status:$('status').value,tags:labels});save();say('已更新')})
+pop('编辑记录',`<label>标题<input id="title" value="${esc(x.title)}"></label><label>原文<textarea required id="body" rows="5">${esc(x.body)}</textarea></label><label>我的思考<textarea id="why">${esc(x.note)}</textarea></label><label>标签（用逗号分隔）<input id="labels" value="${esc(x.tags.join('，'))}"></label><label>类型 <input id="type" list="itemTypes" value="${esc(x.type)}"><datalist id="itemTypes">${itemTypes.map(v=>`<option value="${v}">`).join('')}</datalist></label>整理状态 <select id="status" ${x.arch?'disabled':''}>${['未整理','已整理','孵化中'].map(v=>'<option '+(v==(x.status==='孵化'?'孵化中':x.status)?'selected':'')+'>'+v+'</option>').join('')}</select>`,()=>{if(!$('body').value.trim()){alert('正文不能为空');return false}const labels=canonical($('labels').value.split(/[,，]/));if(labels.some(tagError)){alert('标签名称最多 32 个字符');return false}Object.assign(x,{title:$('title').value.trim(),body:$('body').value,note:$('why').value,type:$('type').value,status:$('status').value,tags:labels});save();say('已更新')})
 m.oncancel=e=>{if(m.querySelector(':is(input,textarea,select)[data-dirty]')&&!confirm('放弃本次编辑？'))e.preventDefault()};m.querySelector('form').oninput=e=>e.target.dataset.dirty=1}
 function task(n=id){let x=data.find(x=>x.id===n);pop('创建待办','<label>行动描述<input autofocus required id="action" value="'+esc(title(x))+'"></label><small>任务会关联当前记录，完成后保留原文。</small>',()=>{let v=$('action').value.trim();if(!v)return false;x.tasks.push(v);save();say('已创建待办')},'创建')}
 function toggle(i){let a=current().tasks;a[i]=a[i].startsWith('✓ ')?a[i].slice(2):'✓ '+a[i];save()}
@@ -864,15 +958,19 @@ function prefs(page,html,submit,ok){
 }
 function prefPage(i){[settings,modelSettings,ruleList,runHistory][i]()}
 function settings(){
- prefs(0,`<h3>本地存储</h3><p>示例数据和修改保存在当前浏览器。请勿录入敏感信息。</p>
- <label><input type="checkbox" id="origin" ${source?'checked':''}> 新记录默认保留应用来源</label>
- <h3>默认提醒方式</h3><div class="row"><select aria-label="默认提醒方式" id="defaultReminderMethod">${Object.entries(reminderMethods).map(([k,v])=>`<option value="${k}" ${reminderMethod===k?'selected':''}>${esc(v)}</option>`).join('')}</select></div>
+ prefs(0,`<h3>本地存储 · 本地库</h3><p>示例数据和修改保存在当前浏览器（桌面版保存在本机 SQLite 本地库，支持新建、打开与迁移）。请勿录入敏感信息。</p>
+ <h3>提醒与周期回顾</h3><div class="row"><select aria-label="默认提醒方式" id="defaultReminderMethod">${Object.entries(reminderMethods).map(([k,v])=>`<option value="${k}" ${reminderMethod===k?'selected':''}>${esc(v)}</option>`).join('')}</select></div>
  <small>适用于选择「跟随默认」的提醒，也可以在提醒页面直接调整。</small>
- <h3>回顾提示</h3><div class="row"><select aria-label="回顾提示" id="frequency" onchange="$('weekday').hidden=this.value!=='每周'">${options(['仅手动打开','每日','每周'],reviewPrefs.frequency)}</select>
+ <label><input type="checkbox" id="settingsBark" ${barkPrefs.enabled?'checked':''} onchange="$('settingsBarkUrl').hidden=!this.checked"> 同时通过 Bark 推送到 iPhone</label>
+ <input id="settingsBarkUrl" ${barkPrefs.enabled?'':'hidden'} placeholder="https://api.day.app/你的Key" value="${esc(barkPrefs.url)}" autocomplete="off">
+ <div class="row" style="margin-top:10px"><select aria-label="回顾提示" id="frequency" onchange="$('weekday').hidden=this.value!=='每周'">${options(['仅手动打开','每日','每周'],reviewPrefs.frequency)}</select>
  <select id="weekday" aria-label="星期" ${reviewPrefs.frequency==='每周'?'':'hidden'}>${options(Array.from('一二三四五六日',d=>'星期'+d),reviewPrefs.weekday)}</select></div>
  <small>仅在原型打开时提示。每条记录的回顾日期可在详情单独调整。</small>
- <h3>页内快捷键</h3><p>快速记录　Ctrl + Alt + I<br>剪贴板闪存　Ctrl + Alt + C<br>搜索　Ctrl + K</p>
- <small>桌面目录、托盘常驻与 Agent 接口未连接。切换设置页签前请先保存修改。</small>`,()=>{source=$('origin').checked;reminderMethod=$('defaultReminderMethod').value;reviewPrefs.frequency=$('frequency').value;reviewPrefs.weekday=$('weekday').value;save()})
+ <h3>全局快捷键</h3><p>打开主页面　Ctrl + Alt + M<br>选区闪存　Ctrl + Alt + C<br>快速浮窗　Ctrl + Alt + I<br>快速调用　Ctrl + Alt + K<br>页内搜索　Ctrl + K</p>
+ <label><input type="checkbox" id="origin" ${source?'checked':''}> 新记录默认保留应用来源</label>
+ <h3>Agent 授权 · 当前库</h3>
+ <div class="row"><label style="margin:0"><input type="checkbox" id="agentWrite" ${agentPrefs.write?'checked':''}> 允许新增</label><label style="margin:0"><input type="checkbox" id="agentRead" ${agentPrefs.read?'checked':''}> 允许读取历史记录</label></div>
+ <small>桌面目录、托盘常驻与 Agent CLI（shinian.exe）在桌面版中生效。切换设置页签前请先保存修改。</small>`,()=>{source=$('origin').checked;reminderMethod=$('defaultReminderMethod').value;barkPrefs.enabled=$('settingsBark').checked;barkPrefs.url=$('settingsBarkUrl').value.trim();reviewPrefs.frequency=$('frequency').value;reviewPrefs.weekday=$('weekday').value;agentPrefs={write:$('agentWrite').checked,read:$('agentRead').checked};save();say('已保存设置')})
 }
 function options(values,selected){return values.map(v=>`<option ${selected===v?'selected':''}>${esc(v)}</option>`).join('')}
 function modelSettings(){
@@ -1037,15 +1135,84 @@ function checkDaily(){
 setInterval(checkDaily,10000)
 let today=localDay()
 setInterval(()=>{
- if(m.open||actions.open||document.hidden)return
+ if(m.open||actions.open||retrieveDialog.open||document.hidden)return
  if(today!==localDay()){today=localDay();if(view==='周期回顾')go(view);else draw()}
  if(reviewPrefs.last!==today&&(reviewPrefs.frequency==='每日'||reviewPrefs.frequency==='每周'&&reviewPrefs.weekday==='星期'+'日一二三四五六'[new Date().getDay()])){
    reviewPrefs.last=today;save()
    say('今天可以做一次周期回顾',`<button onclick="go('周期回顾')">开始回顾</button>`)
  }
 },10000)
+// P0 reusable assets: search, favorites, save Prompt, copy. No AI or template engine.
+const reusableTypes=['Prompt','代码','模板','知识']
+function assetType(x){return String(x.type||'').trim().toLowerCase()==='prompt'?'Prompt':String(x.type||'').trim()}
+function reusable(x){return !!x&&!x.arch&&!x.deletedAt&&reusableTypes.includes(assetType(x))}
+function assetSort(a,b){return Number(!!b.star)-Number(!!a.star)||(b.time||0)-(a.time||0)||b.id-a.id}
+function nextItemId(){return Math.max(Date.now(),...data.map(x=>x.id+1))}
+function reuseHeading(){return `<div class="reuseHeading"><div class="row between"><h2>快捷复用</h2><small>${rows.length} 条</small></div><p class="muted">常用 Prompt、代码、模板与知识。收藏优先，随时复制。</p><div class="row wrap"><button class="primary" onclick="newPrompt()">${icon('加')}新建 Prompt</button><button class="outline" onclick="quickRetrieve()">${icon('搜索')}快速调用</button></div><div class="row filters">${choose('类型',reusableTypes)}<button class="${filter.收藏?'active':'outline'}" aria-pressed="${!!filter.收藏}" onclick="filter.收藏=!filter.收藏;draw()">${icon('重点关注')}仅收藏</button></div></div>`}
+function markPrompt(n){
+ const x=data.find(v=>v.id===n);if(!x||x.arch||x.deletedAt)return
+ const old=x.type;x.type='Prompt';save();if(memory){x.type=old;draw();say('保存失败，原记录未修改');return}
+ say('已标为 Prompt · 原文保留',`<button onclick="go('快捷复用',${n})">查看</button>`)
+}
+function newPrompt(){
+ if(retrieveDialog.open)retrieveDialog.close()
+ pop('新建 Prompt',`<p class="muted">保存为可复用内容，直接进入快捷复用；无需添加到待办或收件箱。</p><label>名称<input autofocus required id="promptTitle" placeholder="例如：最小化代码重构"></label><label>Prompt 正文<textarea required rows="7" id="promptBody" placeholder="输入需要重复使用的指令…"></textarea></label><label>使用说明（可选）<input id="promptNote" placeholder="适用场景、约束等"></label><label>标签（可选，逗号分隔）<input id="promptTags" placeholder="开发，架构设计"></label><label class="row"><input type="checkbox" id="promptStar" checked> 加入重点关注（收藏）</label><div id="warning" role="alert"></div>`,()=>{
+  const t=$('promptTitle').value.trim(),b=$('promptBody').value,labels=canonical($('promptTags').value.split(/[,，]/));
+  if(!t||!b.trim()||labels.some(tagError)){$('warning').textContent='请填写名称和正文；标签不得超过 32 个字符。';return false}
+  const n=nextItemId(),x=item(n,t,b,$('promptNote').value,'手动输入',labels,'Prompt',0),oldTags=[...tags];x.status='已整理';x.star=$('promptStar').checked;x.time=Date.now();data.unshift(x);save()
+  if(memory){data=data.filter(v=>v.id!==n);tags=oldTags;draw();$('warning').textContent='本地存储不可写，未保存。请重试。';return false}
+  for(const r of automation.rules)if(r.enabled&&r.event==='新增记录')executeRule(r,[x])
+  if(!demo())go('快捷复用',n);say('已保存 Prompt')
+ },'保存 Prompt')
+}
+const retrieveDialog=document.createElement('dialog');retrieveDialog.id='retrieveDialog';retrieveDialog.setAttribute('aria-label','快速调用');document.body.append(retrieveDialog)
+let rqType='全部',rqFav=false,rqSelected=null,rqRows=[]
+function quickRetrieve(n){
+ if(m.open||actions.open||retrieveDialog.open)return
+ remember();rqType='全部';rqFav=false;rqSelected=n??null
+ retrieveDialog.innerHTML=`<div class="rqTopBar"><div class="rqSearchBox">${icon('搜索')}<input id="rqSearch" autocomplete="off" placeholder="搜索 Prompt、代码、模板、知识…" aria-label="搜索可复用内容"><kbd>Esc</kbd></div><button type="button" class="rqNewBtn outline" onclick="newPrompt()">${icon('加')}新建</button><button type="button" class="rqCloseBtn" onclick="retrieveDialog.close()" aria-label="关闭">✕</button></div><div class="rqToolRow"><div class="rqFilters" id="rqFilters"></div><small id="rqCount"></small></div><div class="rqLayout"><div id="rqResults" role="list" aria-label="搜索结果"></div><div id="rqPreview"></div></div><div id="rqError" role="status"></div><footer><small><kbd>↑</kbd> <kbd>↓</kbd> 选择 · <kbd>Enter</kbd> ${demo()?'插入光标处':'复制并关闭'} · <kbd>Esc</kbd> 返回</small><small>${demo()?'模拟编辑器 · 自动插入光标处':'本地内容 · 不调用模型'}</small></footer>`
+ $('rqSearch').oninput=()=>{rqSelected=null;renderRetrieve()};renderRetrieve();retrieveDialog.showModal();$('rqSearch').focus()
+}
+function renderRetrieve(scroll=false){
+ const words=$('rqSearch').value.trim().toLowerCase().split(/\s+/)
+ rqRows=data.filter(x=>reusable(x)&&(rqType==='全部'||assetType(x)===rqType)&&(!rqFav||x.star)&&words.every(w=>[title(x),x.body,x.note,assetType(x),...x.tags].some(v=>String(v??'').toLowerCase().includes(w)))).sort(assetSort)
+ if(!rqRows.some(x=>x.id===rqSelected))rqSelected=rqRows[0]?.id??null
+ $('rqFilters').innerHTML=['全部',...reusableTypes].map(t=>`<button type="button" class="${rqType===t?'active':'outline'}" aria-pressed="${rqType===t}" onclick="rqType='${t}';rqSelected=null;renderRetrieve();$('rqSearch').focus()">${t}</button>`).join('')+`<button type="button" class="${rqFav?'active':'outline'}" aria-pressed="${rqFav}" onclick="rqFav=!rqFav;renderRetrieve();$('rqSearch').focus()">${icon('重点关注')}仅收藏</button>`
+ $('rqCount').textContent=rqRows.length+' 条 · '+($('rqSearch').value?'搜索结果':'收藏优先')
+ $('rqResults').innerHTML=rqRows.map(x=>`<div role="listitem" class="rqEntry ${rqSelected===x.id?'chosen':''}"><button type="button" class="rqItem" aria-current="${rqSelected===x.id}" onclick="rqSelected=${x.id};renderRetrieve();$('rqSearch').focus()"><b>${esc(title(x))}</b><small>${esc(assetType(x))}${x.tags.length?' · '+esc(x.tags.join(' · ')):''}</small></button><button type="button" class="starToggle" aria-label="${x.star?'取消收藏':'收藏'} ${esc(title(x))}" aria-pressed="${!!x.star}" onclick="rqStar(${x.id})">${icon('重点关注')}</button></div>`).join('')||'<div class="rqEmpty">没有匹配的内容<br><small>可修改搜索或新建 Prompt</small></div>'
+ const x=rqRows.find(v=>v.id===rqSelected)
+ $('rqPreview').innerHTML=x?`<div class="rqPreviewHead"><span class="pill">${esc(assetType(x))}</span><h3>${esc(title(x))}</h3><div class="rqActions">${demo()?`<button type="button" class="rqActBtn outline" onclick="copyAsset(${x.id},true)">${icon('复制')}仅复制</button><button type="button" class="rqActBtn primary" onclick="insertAsset(${x.id})">插入光标处</button>`:`<button type="button" class="rqActBtn primary" onclick="copyAsset(${x.id},true)">${icon('复制')}复制</button>`}</div></div><pre>${esc(x.body)}</pre>${x.note?`<small>${esc(x.note)}</small>`:''}`:'<div class="rqEmpty">选择一条内容查看原文</div>'
+ $('rqError').textContent='';if(scroll)$('rqResults').querySelector('.chosen')?.scrollIntoView({block:'nearest'})
+}
+function rqStar(n){
+ const x=data.find(v=>v.id===n),old=x.star;x.star=!old;save();if(memory){x.star=old;draw()};renderRetrieve();if(memory)$('rqError').textContent='收藏未保存，请检查本地存储。';$('rqSearch').focus()
+}
+async function writeClipboard(text){
+ try{await navigator.clipboard.writeText(text);return true}catch{}
+ const field=document.createElement('textarea');field.value=text;field.style.cssText='position:fixed;left:-9999px;top:0';(retrieveDialog.open?retrieveDialog:document.body).append(field);field.select();let ok=false;try{ok=document.execCommand('copy')}catch{}field.remove();return ok
+}
+async function copyAsset(n,close=false){
+ const x=data.find(v=>v.id===n);if(!reusable(x))return
+ if(demo()){$('sample').textContent=x.body;if(close&&retrieveDialog.open)retrieveDialog.close();say('已复制到模拟剪贴板');return}
+ if(await writeClipboard(x.body)){if(close&&retrieveDialog.open)retrieveDialog.close();say('已复制内容 · '+title(x));return}
+ if(retrieveDialog.open){$('rqError').innerHTML='<p>浏览器限制剪贴板访问，请手动复制：</p><textarea id="rqManual" readonly rows="3"></textarea>';$('rqManual').value=x.body;$('rqManual').select()}
+ else prompt('浏览器限制剪贴板访问，请手动复制',x.body)
+}
+function insertAsset(n){
+ const x=data.find(v=>v.id===n);if(!demo()||!reusable(x))return
+ const [start,end]=cursor||[code.selectionStart,code.selectionEnd];code.setRangeText(x.body,start,end,'end');cursor=[code.selectionStart,code.selectionEnd,code.selectionDirection,code.scrollTop];retrieveDialog.close();say('已插入模拟编辑器')
+}
+retrieveDialog.addEventListener('close',()=>{if(demo())resume()})
+retrieveDialog.addEventListener('keydown',e=>{
+ if(e.isComposing||e.keyCode===229)return
+ if(e.key==='Escape'){e.stopPropagation();return}
+ if(['ArrowUp','ArrowDown'].includes(e.key)&&!e.target.matches('textarea')){e.preventDefault();e.stopPropagation();if(!rqRows.length)return;const i=rqRows.findIndex(x=>x.id===rqSelected);rqSelected=rqRows[Math.max(0,Math.min(rqRows.length-1,i+(e.key==='ArrowDown'?1:-1)))].id;renderRetrieve(true);$('rqSearch').focus()}
+ if(e.key==='Enter'&&e.target===$('rqSearch')){e.preventDefault();e.stopPropagation();if(rqSelected!=null)copyAsset(rqSelected,true)}
+})
 document.onkeydown=e=>{
 if(e.isComposing||e.keyCode===229)return
+if(retrieveDialog.open)return
+if(e.ctrlKey&&e.altKey&&e.code==='KeyK'){e.preventDefault();if(!e.repeat)quickRetrieve();return}
 if(e.ctrlKey&&e.altKey&&['KeyC','KeyI'].includes(e.code)){
  e.preventDefault();if(e.repeat)return
  if(m.open){if(e.code=='KeyI'&&m.classList.contains('capture'))$('body').focus();return}
@@ -1057,11 +1224,12 @@ else if(demo())return
 else if(e.key=='Escape'&&view=='搜索')leave()
 else if(e.key.startsWith('Arrow')&&['ArrowUp','ArrowDown'].includes(e.key)&&!e.target.matches('input,select')&&rows.length){e.preventDefault();pick(rows[Math.max(0,Math.min(rows.length-1,rows.indexOf(current())+(e.key=='ArrowDown'?1:-1)))].id);document.querySelector('.chosen').scrollIntoView({block:'nearest'})}}
 function route(){
+ if(retrieveDialog.open)retrieveDialog.close()
  actions.close()
  if(m.open&&m.classList.contains('capture'))m.oncancel()
  m.close();go('收件箱');let h=location.hash.slice(1)
  document.body.classList.toggle('demo',h=='shortcuts')
  if(demo()){code.focus();position();return}
- ({model:modelSettings,rules:ruleList,history:runHistory,trash:()=>go('回收站'),tags:manageTags,P01:tray,P02:quick,P03:()=>{},P04:()=>q.focus(),P05:settings,review:()=>go('周期回顾'),P06:()=>go('提醒'),P07:()=>go('待办'),P08:()=>go('思维存档')})[h]?.()}
+ ({retrieve:()=>go('快捷复用'),prompts:()=>go('快捷复用'),model:modelSettings,rules:ruleList,history:runHistory,trash:()=>go('回收站'),tags:manageTags,P01:tray,P02:quick,P03:()=>{},P04:()=>q.focus(),P05:settings,review:()=>go('周期回顾'),P06:()=>go('提醒'),P07:()=>go('待办'),P08:exchangeModal})[h]?.()}
 window.onhashchange=route;route()
 </script></html>

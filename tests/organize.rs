@@ -435,3 +435,92 @@ fn recurring_reminders_and_default_popup_method() {
         Err(INVALID)
     );
 }
+
+#[test]
+fn reuse_prompts_filtering_and_sorting() {
+    let db = &mut library().open().unwrap();
+    let p1 = capture(
+        db,
+        "manual",
+        json!({
+            "request_id": uuid(),
+            "title": "代码审查",
+            "content": "请审查并发安全",
+            "note": "提交前使用",
+            "type": "Prompt",
+            "stage": "organized",
+            "tags": ["开发", "架构"],
+            "plan": {"op": "star"}
+        }),
+    )
+    .unwrap()["id"]
+        .clone();
+    let p2 = capture(
+        db,
+        "manual",
+        json!({
+            "request_id": uuid(),
+            "title": "Docker 排查",
+            "content": "docker logs -f app",
+            "type": "代码",
+            "stage": "organized"
+        }),
+    )
+    .unwrap()["id"]
+        .clone();
+    let plain = capture(
+        db,
+        "manual",
+        json!({
+            "request_id": uuid(),
+            "title": "普通想法",
+            "content": "随手记一下"
+        }),
+    )
+    .unwrap()["id"]
+        .clone();
+
+    // Prompt saved with stage=organized does not clutter inbox.
+    let inbox = list(db, "inbox", &json!({})).unwrap();
+    let inbox_ids: Vec<&Value> = inbox["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["id"])
+        .collect();
+    assert_eq!(inbox_ids, vec![&plain]);
+
+    // Reuse view returns only reusable types, starred first.
+    let reuse = list(db, "reuse", &json!({})).unwrap();
+    let reuse_ids: Vec<&Value> = reuse["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["id"])
+        .collect();
+    assert_eq!(reuse_ids, vec![&p1, &p2]);
+    assert_eq!(reuse["items"][0]["type"], "Prompt");
+    assert_eq!(reuse["items"][0]["starred"], true);
+    assert_eq!(reuse["items"][0]["tags"], json!(["开发", "架构"]));
+
+    // Filter by type and starred.
+    let only_code = list(db, "reuse", &json!({"filters": {"type": "代码"}})).unwrap();
+    assert_eq!(only_code["items"].as_array().unwrap().len(), 1);
+    assert_eq!(only_code["items"][0]["id"], p2);
+
+    let only_starred = list(db, "reuse", &json!({"filters": {"starred": "1"}})).unwrap();
+    assert_eq!(only_starred["items"].as_array().unwrap().len(), 1);
+    assert_eq!(only_starred["items"][0]["id"], p1);
+
+    // Pagination on reuse view works cleanly.
+    let page1 = list(db, "reuse", &json!({"limit": 1})).unwrap();
+    assert_eq!(page1["items"][0]["id"], p1);
+    let page2 = list(db, "reuse", &json!({"limit": 1, "cursor": page1["next_cursor"]})).unwrap();
+    assert_eq!(page2["items"][0]["id"], p2);
+    assert!(page2["next_cursor"].is_null());
+
+    // Search matches by type too.
+    let searched = list(db, "reuse", &json!({"query": "prompt 并发"})).unwrap();
+    assert_eq!(searched["items"].as_array().unwrap().len(), 1);
+    assert_eq!(searched["items"][0]["id"], p1);
+}

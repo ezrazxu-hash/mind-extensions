@@ -77,13 +77,23 @@ pub fn image_bytes(db: &Connection, id: &str) -> Result<Vec<u8>> {
 }
 
 fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) -> Result<Value> {
-    let plan = if matches!(channel, "manual" | "quick") {
-        v.as_object_mut().ok_or(INVALID)?.remove("plan")
+    let local = matches!(channel, "manual" | "quick");
+    let obj = v.as_object_mut().ok_or(INVALID)?;
+    let plan = if local { obj.remove("plan") } else { None };
+    let tags = if local { obj.remove("tags") } else { None };
+    let stage = if local {
+        match obj.remove("stage") {
+            None | Some(Value::Null) => "inbox".to_owned(),
+            Some(Value::String(s)) if matches!(s.as_str(), "inbox" | "organized" | "incubating") => {
+                s
+            }
+            _ => return Err(INVALID),
+        }
     } else {
-        None
+        "inbox".to_owned()
     };
     let agent = channel == "agent";
-    if agent && (v.get("note").is_some() || v.get("title").is_some()) {
+    if agent && (v.get("note").is_some() || v.get("title").is_some() || v.get("type").is_some()) {
         return Err(INVALID);
     }
     fields(
@@ -96,13 +106,19 @@ fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) ->
             "context",
             "note",
             "title",
+            "type",
         ],
     )?;
     required(&v, "content")?;
     let request = required(&v, "request_id")?.to_owned();
-    for key in ["note", "title"] {
+    for key in ["note", "title", "type"] {
         if !v[key].is_null() && !v[key].is_string() {
             return Err(INVALID);
+        }
+    }
+    if let Some(t) = &tags {
+        for raw in t.as_array().ok_or(INVALID)? {
+            organize::tag_name(raw.as_str().ok_or(INVALID)?)?;
         }
     }
     v.as_object_mut().unwrap().remove("request_id");
@@ -135,6 +151,8 @@ fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) ->
     let body = v.to_string();
     let hash = Sha256::new()
         .chain_update(body.as_bytes())
+        .chain_update(stage.as_bytes())
+        .chain_update(tags.as_ref().map(Value::to_string).unwrap_or_default())
         .chain_update(plan.as_ref().map(Value::to_string).unwrap_or_default())
         .chain_update(png.unwrap_or_default())
         .finalize()
@@ -163,13 +181,25 @@ fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) ->
         (id, time)
     } else {
         let (id, time) = (uuid(), now());
-        tx.execute(
-            "INSERT INTO item(id,author,request,digest,body,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-            params![id,author,request,hash,body,time,time],
-        ).map_err(db_error)?;
+        if stage == "inbox" {
+            tx.execute(
+                "INSERT INTO item(id,author,request,digest,body,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                params![id, author, request, hash, body, time, time],
+            )
+            .map_err(db_error)?;
+        } else {
+            tx.execute(
+                "INSERT INTO item(id,author,request,digest,body,created_at,updated_at,stage) VALUES(?,?,?,?,?,?,?,?)",
+                params![id, author, request, hash, body, time, time, stage],
+            )
+            .map_err(db_error)?;
+        }
         if let Some(bytes) = png {
             tx.execute("INSERT INTO image VALUES(?,?)", params![id, bytes])
                 .map_err(db_error)?;
+        }
+        if let Some(tags) = tags {
+            organize::set_tags(&tx, &id, &tags)?;
         }
         if let Some(mut plan) = plan {
             plan.as_object_mut()
@@ -186,7 +216,7 @@ fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) ->
         tx.commit().map_err(db_error)?;
         (id, time)
     };
-    Ok(json!({"ok":true,"id":id,"created_at":time,"status":"inbox"}))
+    Ok(json!({"ok":true,"id":id,"created_at":time,"status":stage}))
 }
 
 fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Value> {
