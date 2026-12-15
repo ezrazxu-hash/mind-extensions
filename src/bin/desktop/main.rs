@@ -269,6 +269,9 @@ fn copy(text: &str) -> Result<()> {
 #[tauri::command]
 async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Value> {
     let app = window.app_handle();
+    if window.label() == "main" && op == "check_shortcuts" {
+        return check_shortcuts(app, &data);
+    }
     let state = app.state::<Shared>();
     if window.label() == "main"
         && matches!(op.as_str(), "llm_regenerate_title" | "llm_generate_summary")
@@ -327,6 +330,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
     }
     let mut s = state.lock().unwrap();
     if window.label() == "quick" {
+        let mut notify_saved = false;
         match op.as_str() {
             "save" => {
                 if s.config.source && data["keep"] == true {
@@ -338,26 +342,32 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 capture(&mut s.config.open()?, "quick", data)?;
                 s.draft = false;
                 let _ = app.emit_to("main", "refresh", ());
-                toast(app, "已保存到收件箱");
+                notify_saved = true;
             }
             "hide" => s.draft = data["draft"] == true,
             _ => return Err("FORBIDDEN"),
         }
-
+        let target = s.target;
+        drop(s);
+        if notify_saved {
+            toast(app, "已保存到收件箱");
+        }
         let focused = window.is_focused().unwrap_or(false);
         let _ = window.hide();
         if focused {
-            s.target.restore()
+            target.restore()
         }
         return Ok(Value::Null);
     }
     if window.label() == "retrieve" {
         match op.as_str() {
             "hide" => {
+                let target = s.target;
+                drop(s);
                 let focused = window.is_focused().unwrap_or(false);
                 let _ = window.hide();
                 if focused {
-                    s.target.restore();
+                    target.restore();
                 }
                 return Ok(Value::Null);
             }
@@ -415,9 +425,15 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
     let c = &s.config;
     match op.as_str() {
         "test_notification" => match data["method"].as_str() {
-            Some("system") => reminders::system(app.clone(), "测试提醒 · 已开启 Windows 通知")
-                .map_err(|_| "NOTIFICATIONS_OFF")?,
-            Some("popup") => toast(app, "测试提醒 · 拾念桌面浮窗"),
+            Some("system") => {
+                drop(s);
+                reminders::system(app.clone(), "测试提醒 · 已开启 Windows 通知")
+                    .map_err(|_| "NOTIFICATIONS_OFF")?
+            }
+            Some("popup") => {
+                drop(s);
+                toast(app, "测试提醒 · 拾念桌面浮窗");
+            }
             Some("bark") => {
                 let url = data["url"]
                     .as_str()
@@ -500,14 +516,17 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             if s.draft || !s.failed.is_empty() {
                 return Err("UNSAVED");
             }
-            let mode = data["mode"].as_str().ok_or(INVALID)?;
+            let mode = data["mode"].as_str().ok_or(INVALID)?.to_owned();
+            let old = c.clone();
+            drop(s);
             let path = if mode == "default" {
-                c.path.clone()
+                old.path.clone()
             } else {
                 rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?
             };
-            let next = c.select(path, if mode == "default" { "create" } else { mode })?;
+            let next = old.select(path, if mode == "default" { "create" } else { &mode })?;
             next.save()?;
+            let mut s = state.lock().unwrap();
             s.config = next;
             s.package = None;
         }
@@ -517,11 +536,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 .spawn()
                 .map_err(|_| "LIBRARY_UNAVAILABLE")?;
         }
-        "check_shortcuts" => return check_shortcuts(app, &data),
         "settings" => {
             let mut next: Settings = serde_json::from_value(data).map_err(|_| INVALID)?;
-            next.path = c.path.clone();
-            next.library_id = c.library_id.clone();
+            let old = c.clone();
+            let had_warning = !s.warning.is_empty();
+            drop(s);
+            next.path = old.path.clone();
+            next.library_id = old.library_id.clone();
             if matches!(next.reminder_method.as_str(), "app" | "popup" | "system") {
                 next.notifications = next.reminder_method == "system";
             } else {
@@ -532,7 +553,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 next.quick.as_str(),
                 next.main.as_str(),
                 next.retrieve.as_str(),
-            ) != (&c.flash, &c.quick, &c.main, &c.retrieve);
+            ) != (&old.flash, &old.quick, &old.main, &old.retrieve);
             if let Err(e) = (if changed {
                 shortcuts(app, &next)
             } else {
@@ -541,13 +562,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             .and_then(|_| next.save())
             {
                 if changed {
-                    let _ = shortcuts(app, c);
+                    let _ = shortcuts(app, &old);
                 }
                 return Err(e);
             }
-            if changed {
-                s.warning.clear()
-            } else if !s.warning.is_empty() && shortcuts(app, &next).is_ok() {
+            let clear_warning = changed || (had_warning && shortcuts(app, &next).is_ok());
+            let mut s = state.lock().unwrap();
+            if clear_warning {
                 s.warning.clear()
             }
             if !next.source {
@@ -556,6 +577,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             }
             let wake_llm = next.llm_enabled;
             s.config = next;
+            drop(s);
             if wake_llm {
                 llm_worker::wake();
             }
@@ -583,8 +605,12 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             }
             s.failed.remove(i);
         }
-        "exit" => app.exit(0),
+        "exit" => {
+            drop(s);
+            app.exit(0);
+        }
         "hide" => {
+            drop(s);
             let _ = window.hide();
         }
         _ => {
@@ -610,9 +636,10 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     return archive::export(&db, &dir, data["id"].as_str());
                 }
                 "preview_import" => {
+                    drop(s);
                     let path = rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?;
                     let report = archive::import(&db, &path, None)?;
-                    s.package = Some(path);
+                    state.lock().unwrap().package = Some(path);
                     return Ok(report);
                 }
                 "import" => {

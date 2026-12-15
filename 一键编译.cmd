@@ -12,7 +12,11 @@ if exist ".npm-cache" set "npm_config_cache=%CD%\.npm-cache"
 
 if not exist "node_modules\.bin\vite.cmd" (
     echo 正在安装前端依赖，首次编译可能需要联网。
-    call npm.cmd ci --prefer-offline --no-audit --no-fund || goto :failed
+    if exist ".npm-cache" (
+        call npm.cmd ci --prefer-offline --no-audit --no-fund || call npm.cmd ci --no-audit --no-fund || goto :failed
+    ) else (
+        call npm.cmd ci --no-audit --no-fund || goto :failed
+    )
 )
 
 echo 正在编译拾念 Windows x64 发布版...

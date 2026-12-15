@@ -21,6 +21,8 @@ import {
   ArrowLeft,
   Monitor,
   Sparkles,
+  X,
+  SlidersHorizontal,
 } from 'lucide-vue-next'
 import MarkdownIt from 'markdown-it'
 import {
@@ -75,10 +77,13 @@ const nav = [
 ] as const
 const view = ref('inbox'),
   searching = ref(false),
+  filtersOpen = ref(false),
   query = ref(''),
   app = ref(''),
   status = ref(''),
   days = ref(0)
+const activeFilterCount = computed(() => (app.value ? 1 : 0) + (status.value ? 1 : 0) + (days.value ? 1 : 0))
+const hasSearchCriteria = computed(() => query.value.trim().length > 0 || activeFilterCount.value > 0)
 const rows = ref<Summary[]>([]),
   item = ref<Detail>(),
   cursor = ref<string>(),
@@ -315,7 +320,7 @@ function setProgram(name: string) {
 }
 const trash = computed(() => !searching.value && view.value === 'trash')
 const heading = computed(() =>
-  searching.value ? '全部内容（含归档）' : currentTag.value?.name || nav.find((n) => n[0] === view.value)?.[1],
+  searching.value ? '搜索结果' : currentTag.value?.name || nav.find((n) => n[0] === view.value)?.[1],
 )
 const index = () => rows.value.findIndex((r) => r.id === item.value?.id)
 const time = (s: string) => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -553,44 +558,85 @@ async function copy(text: string, image = false) {
     notify(error(e))
   }
 }
-let previous: { id?: string; top: number; read: boolean; count: number }
-async function begin() {
-  if (guard.value?.open) return
-  if (!(await leave())) {
-    search.value?.blur()
-    return
-  }
+let previous: { id?: string; top: number; read: boolean; count: number } | undefined
+async function enterSearch() {
   if (searching.value) {
     document.body.classList.remove('read')
-    return
+    return true
+  }
+  if (guard.value?.open) return false
+  if (!(await leave())) {
+    search.value?.blur()
+    return false
   }
   previous = {
     id: item.value?.id,
-    top: list.value!.scrollTop,
+    top: list.value?.scrollTop ?? 0,
     read: document.body.classList.contains('read'),
     count: rows.value.length,
   }
   searching.value = true
   document.body.classList.remove('read')
-  sources.value = await call<string[]>('sources').catch(() => [])
+  if (!sources.value.length) {
+    sources.value = await call<string[]>('sources').catch(() => [])
+  }
+  return true
+}
+async function exitSearch(blur = false) {
+  clearTimeout(timer)
+  const wasSearching = searching.value
+  searching.value = false
+  filtersOpen.value = false
+  query.value = ''
+  app.value = status.value = ''
+  days.value = 0
+  if (blur) search.value?.blur()
+  if (!wasSearching) return
+  const prev = previous
+  previous = undefined
+  document.body.classList.toggle('read', !!prev?.read)
+  await load(false, prev?.id ?? '', prev ? Math.max(1, Math.ceil(prev.count / 50)) : 1)
+  await nextTick()
+  if (list.value) list.value.scrollTop = prev?.top ?? 0
+}
+async function toggleFilters() {
+  if (filtersOpen.value) {
+    filtersOpen.value = false
+    if (searching.value && !hasSearchCriteria.value) await exitSearch(false)
+    return
+  }
+  if (!(await enterSearch())) return
+  filtersOpen.value = true
   await load(false, '', 1)
+}
+function onSearchEsc() {
+  if (searching.value || filtersOpen.value || query.value) exitSearch(true)
+  else search.value?.blur()
 }
 function clear() {
   app.value = status.value = ''
   days.value = 0
 }
-watch([app, status, days, query], () => {
+watch([app, status, days, query], async () => {
   clearTimeout(timer)
-  if (!searching.value) return
+  if (!hasSearchCriteria.value && !filtersOpen.value) {
+    if (searching.value) await exitSearch(false)
+    return
+  }
+  if (!searching.value) {
+    if (!(await enterSearch())) {
+      query.value = ''
+      clear()
+      return
+    }
+  }
   ++sequence
   timer = window.setTimeout(() => {
-    list.value!.scrollTop = 0
+    if (list.value) list.value.scrollTop = 0
     load(false, '', 1)
   }, 120)
 })
 async function navigate(name: string) {
-  const firstHide = name === 'hide' && !sessionStorage.getItem('tray')
-  if (firstHide && !confirm('要将拾念隐藏到系统托盘并继续运行吗？左键点击托盘图标可重新打开，右键可退出。')) return
   if (!(await leave())) return
   if (name === 'backToList') {
     document.body.classList.remove('read')
@@ -615,41 +661,40 @@ async function navigate(name: string) {
   }
   if (name === 'hide') {
     await call('hide')
-    if (firstHide) sessionStorage.setItem('tray', '1')
     return
   }
+  if (name === 'back') return exitSearch(true)
   clearTimeout(timer)
   searching.value = false
+  filtersOpen.value = false
+  previous = undefined
   query.value = ''
   clear()
   search.value?.blur()
-  const back = name === 'back'
-  if (!back) {
-    if (name === 'round') {
-      invited.value = false
-      try {
-        round.value = await call<string[]>('review')
-      } catch (e) {
-        notify(error(e))
-        return
-      }
-      later.value = false
-      total.value = round.value.length
-      skipped.value = seen.value = 0
-      rows.value = []
-      item.value = undefined
+  if (name === 'round') {
+    invited.value = false
+    try {
+      round.value = await call<string[]>('review')
+    } catch (e) {
+      notify(error(e))
+      return
     }
-    view.value = name
-    program.value = ''
-    if (name === 'reuse') {
-      reuseType.value = ''
-      reuseStarred.value = false
-    }
+    later.value = false
+    total.value = round.value.length
+    skipped.value = seen.value = 0
+    rows.value = []
+    item.value = undefined
   }
-  document.body.classList.toggle('read', back && previous.read)
-  await load(false, back ? previous.id : '', back ? Math.max(1, Math.ceil(previous.count / 50)) : 1)
+  view.value = name
+  program.value = ''
+  if (name === 'reuse') {
+    reuseType.value = ''
+    reuseStarred.value = false
+  }
+  document.body.classList.remove('read')
+  await load(false, '', 1)
   await nextTick()
-  list.value!.scrollTop = back ? previous.top : 0
+  if (list.value) list.value.scrollTop = 0
 }
 async function init() {
   const library = info.value?.config.library_id
@@ -683,8 +728,8 @@ onMounted(async () => {
       search.value?.focus()
       return
     }
-    if (e.key === 'Escape' && searching.value) {
-      navigate('back')
+    if (e.key === 'Escape' && (searching.value || filtersOpen.value)) {
+      exitSearch(true)
       return
     }
     if ((e.target as HTMLElement).matches('input,textarea,select') || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
@@ -758,21 +803,41 @@ onMounted(async () => {
     </button>
   </aside>
   <header>
-    <button v-if="searching" @click="navigate('back')">
-      <ArrowLeft />
-      返回
-    </button>
-    <div class="search">
-      <Search />
+    <div class="search" :class="{ active: searching || filtersOpen }">
+      <Search class="searchIcon" aria-hidden="true" />
       <input
         ref="search"
         v-model="query"
         type="search"
-        placeholder="搜索全部内容"
-        @focus="begin"
-        @keydown.esc.prevent
+        placeholder="搜索全部内容…"
+        aria-label="搜索全部内容"
+        :disabled="!info?.ready"
+        @keydown.esc.prevent="onSearchEsc"
       />
-      <kbd>Ctrl K</kbd>
+      <button
+        v-if="query || searching || filtersOpen"
+        type="button"
+        class="searchClear"
+        title="清空搜索 (Esc)"
+        aria-label="清空搜索"
+        @click="exitSearch(false)"
+      >
+        <X />
+      </button>
+      <button
+        type="button"
+        class="searchFilterBtn"
+        :class="{ active: filtersOpen || activeFilterCount > 0 }"
+        :aria-pressed="filtersOpen || activeFilterCount > 0"
+        :disabled="!info?.ready || !!edit"
+        title="筛选条件（来源 / 时间 / 状态）"
+        aria-label="筛选条件"
+        @click="toggleFilters"
+      >
+        <SlidersHorizontal />
+        <span v-if="activeFilterCount" class="searchFilterBadge">{{ activeFilterCount }}</span>
+      </button>
+      <kbd v-if="!query && !searching && !filtersOpen">Ctrl K</kbd>
     </div>
     <small v-if="info?.warning">{{ error(info.warning) }}</small>
     <button
@@ -844,6 +909,31 @@ onMounted(async () => {
         </button>
       </div>
     </div>
+    <div v-else-if="searching" class="searchHeading">
+      <div class="row between listHeading">
+        <div class="row searchHeadingTitle">
+          <h2>{{ heading }}</h2>
+          <small v-if="info?.ready && !failure && !loading" aria-live="polite">{{ rows.length }} 条</small>
+        </div>
+        <span class="searchScope">全部 · 含归档</span>
+      </div>
+      <div class="row searchFilters" :inert="!!edit">
+        <select v-model="app" :class="{ filtered: !!app }" aria-label="按来源筛选">
+          <option value="">全部来源</option>
+          <option v-for="a in sources" :key="a">{{ a }}</option>
+        </select>
+        <select v-model="days" :class="{ filtered: !!days }" aria-label="按时间筛选">
+          <option :value="0">不限时间</option>
+          <option :value="1">今天</option>
+          <option :value="7">最近七天</option>
+        </select>
+        <select v-model="status" :class="{ filtered: !!status }" aria-label="按状态筛选">
+          <option value="">全部状态</option>
+          <option v-for="(label, key) in stages" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <button v-if="activeFilterCount" type="button" class="searchResetBtn" @click="clear">重置</button>
+      </div>
+    </div>
     <div v-else class="row between listHeading">
       <h2>{{ heading }}</h2>
       <button v-if="planPage" class="primary" :disabled="!!edit || !info?.ready" @click="openPlan(planPage)">
@@ -871,22 +961,6 @@ onMounted(async () => {
       <button @click="navigate('settings')"><Gear />回顾提示</button>
       <button v-if="!later && rows.length" @click="navigate('round')">重新选取</button>
     </div>
-    <div v-if="searching" class="row wrap filters" :inert="!!edit">
-      <select v-model="app">
-        <option value="">全部来源</option>
-        <option v-for="a in sources" :key="a">{{ a }}</option>
-      </select>
-      <select v-model="days">
-        <option :value="0">不限时间</option>
-        <option :value="1">今天</option>
-        <option :value="7">最近七天</option>
-      </select>
-      <select v-model="status">
-        <option value="">全部状态</option>
-        <option v-for="(label, key) in stages" :key="key" :value="key">{{ label }}</option>
-      </select>
-      <button @click="clear">清除筛选</button>
-    </div>
     <div v-if="failure || !info?.ready" class="empty">
       {{ failure || '本地库未就绪' }}
       <p>{{ info?.config.path }}</p>
@@ -906,7 +980,7 @@ onMounted(async () => {
       <p v-if="!reviewing">
         {{ loading ? '读取中…' : searching ? '没有符合条件的记录' : trash ? '回收站为空' : '暂无记录' }}
       </p>
-      <button v-if="searching" @click="navigate('back')">返回原列表</button>
+      <button v-if="searching" class="outline" @click="exitSearch(false)">清空搜索</button>
       <p v-else-if="planPage && !loading">点击上方「{{ planNames[planPage] }}」直接新建，或从已有记录中选择。</p>
       <template v-else-if="reviewing && !loading">
         <p>{{ later ? '还没有未来计划' : total ? '本轮回顾完成' : '暂无待回顾内容' }}</p>
