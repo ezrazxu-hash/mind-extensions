@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod backup_worker;
 mod clipboard;
 mod llm_worker;
 mod native;
@@ -319,6 +320,52 @@ fn copy(text: &str) -> Result<()> {
         .map_err(|_| "CLIPBOARD")
 }
 
+fn backup_cfg_from_data(data: &Value, c: &Settings) -> backup::BackupConfig {
+    let mut cfg = backup::BackupConfig::from_settings(c);
+    if let Some(obj) = data.as_object() {
+        if let Some(v) = obj.get("backup_enabled").and_then(Value::as_bool) {
+            cfg.enabled = v;
+        }
+        if let Some(v) = obj.get("backup_backend").and_then(Value::as_str) {
+            cfg.backend = v.to_owned();
+        }
+        if let Some(v) = obj.get("backup_local_dir").and_then(Value::as_str) {
+            cfg.local_dir = v.to_owned();
+        }
+        if let Some(v) = obj.get("backup_s3_endpoint").and_then(Value::as_str) {
+            cfg.s3_endpoint = v.to_owned();
+        }
+        if let Some(v) = obj.get("backup_s3_region").and_then(Value::as_str) {
+            cfg.s3_region = v.to_owned();
+        }
+        if let Some(v) = obj.get("backup_s3_bucket").and_then(Value::as_str) {
+            cfg.s3_bucket = v.to_owned();
+        }
+        if let Some(v) = obj.get("backup_s3_prefix").and_then(Value::as_str) {
+            cfg.s3_prefix = v.to_owned();
+        }
+        if let Some(v) = obj.get("backup_s3_access_key").and_then(Value::as_str) {
+            cfg.s3_access_key = v.to_owned();
+        }
+        if let Some(v) = obj.get("backup_s3_secret_key").and_then(Value::as_str) {
+            cfg.s3_secret_key = v.to_owned();
+        }
+        if let Some(v) = obj.get("backup_s3_path_style").and_then(Value::as_bool) {
+            cfg.s3_path_style = v;
+        }
+        if let Some(v) = obj.get("backup_password").and_then(Value::as_str) {
+            cfg.password = v.to_owned();
+        }
+        if let Some(v) = obj.get("backup_interval_min").and_then(Value::as_u64) {
+            cfg.interval_min = v as u32;
+        }
+        if let Some(v) = obj.get("backup_keep").and_then(Value::as_u64) {
+            cfg.keep = (v as u32).max(1);
+        }
+    }
+    cfg
+}
+
 #[tauri::command]
 async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Value> {
     let app = window.app_handle();
@@ -380,6 +427,90 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             }
             Err(err) => Ok(json!({ "ok": false, "error": err })),
         };
+    }
+    if window.label() == "main"
+        && matches!(
+            op.as_str(),
+            "backup_test" | "backup_list" | "backup_now" | "backup_restore"
+        )
+    {
+        let (settings_copy, cfg, has_unsaved) = {
+            let s = state.lock().unwrap();
+            (
+                s.config.clone(),
+                backup_cfg_from_data(&data, &s.config),
+                s.draft || !s.failed.is_empty(),
+            )
+        };
+        match op.as_str() {
+            "backup_test" => {
+                let res =
+                    tauri::async_runtime::spawn_blocking(move || backup::test_connection(&cfg))
+                        .await
+                        .map_err(|_| "BACKUP_FAILED")?;
+                return Ok(serde_json::to_value(res).unwrap_or(Value::Null));
+            }
+            "backup_list" => {
+                let res =
+                    tauri::async_runtime::spawn_blocking(move || backup::list_snapshots(&cfg))
+                        .await
+                        .map_err(|_| "BACKUP_FAILED")?;
+                return match res {
+                    Ok(manifest) => Ok(json!({ "ok": true, "manifest": manifest })),
+                    Err(err) => Ok(json!({ "ok": false, "error": err })),
+                };
+            }
+            "backup_now" => {
+                backup_worker::set_running(app, true);
+                let res = tauri::async_runtime::spawn_blocking(move || {
+                    backup::run_backup(&settings_copy, &cfg)
+                })
+                .await
+                .map_err(|_| "BACKUP_FAILED")?;
+                return match res {
+                    Ok(r) => {
+                        backup_worker::mark_backed_up(app, &r);
+                        Ok(json!({ "ok": true, "result": r }))
+                    }
+                    Err(err) => {
+                        backup_worker::mark_error(app, err.clone());
+                        Ok(json!({ "ok": false, "error": err }))
+                    }
+                };
+            }
+            "backup_restore" => {
+                if has_unsaved {
+                    return Err("UNSAVED");
+                }
+                let snap_id = data["snapshot_id"].as_str().map(str::to_owned);
+                backup_worker::set_running(app, true);
+                let res = tauri::async_runtime::spawn_blocking(move || {
+                    backup::restore_snapshot(&settings_copy, &cfg, snap_id.as_deref())
+                })
+                .await
+                .map_err(|_| "BACKUP_FAILED")?;
+                return match res {
+                    Ok(r) => {
+                        let mut next = state.lock().unwrap().config.clone();
+                        next.library_id = r.library_id.clone();
+                        let _ = next.save();
+                        let fp = next
+                            .open()
+                            .ok()
+                            .and_then(|db| backup::db_fingerprint(&db).ok());
+                        state.lock().unwrap().config = next;
+                        backup_worker::mark_restored(app, &r.snapshot_id, fp);
+                        let _ = app.emit_to("main", "refresh", ());
+                        Ok(json!({ "ok": true, "result": r }))
+                    }
+                    Err(err) => {
+                        backup_worker::mark_error(app, err.clone());
+                        Ok(json!({ "ok": false, "error": err }))
+                    }
+                };
+            }
+            _ => unreachable!(),
+        }
     }
     let mut s = state.lock().unwrap();
     if window.label() == "quick" {
@@ -553,9 +684,24 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             let _ = app.emit_to("main", "refresh", ());
             return Ok(Value::Null);
         }
+        "backup_pick_dir" => {
+            drop(s);
+            let dir = rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?;
+            return Ok(json!({ "path": dir.to_string_lossy() }));
+        }
+        "backup_status" => {
+            drop(s);
+            return Ok(serde_json::to_value(backup_worker::status()).unwrap_or(Value::Null));
+        }
+        "backup_dismiss_newer" => {
+            drop(s);
+            backup_worker::dismiss_remote_newer(app);
+            return Ok(Value::Null);
+        }
         "watch" => {
             reminders::start(app.clone());
             llm_worker::start(app.clone());
+            backup_worker::start(app.clone());
         }
         "bootstrap" => {
             let cli = std::env::current_exe()
@@ -669,10 +815,14 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 let _ = app.emit_to("quick", "privacy", ());
             }
             let wake_llm = next.llm_enabled;
+            let wake_backup = next.backup_enabled;
             s.config = next;
             drop(s);
             if wake_llm {
                 llm_worker::wake();
+            }
+            if wake_backup {
+                backup_worker::wake();
             }
         }
         "quick" | "flash" => trigger(app, &op),

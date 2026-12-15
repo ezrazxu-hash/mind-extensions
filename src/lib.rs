@@ -1,4 +1,5 @@
 pub mod archive;
+pub mod backup;
 pub mod library;
 pub mod llm;
 pub mod organize;

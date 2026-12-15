@@ -51,6 +51,19 @@ export type Info = {
     llm_model?: string
     llm_api_key?: string
     llm_auto_title?: boolean
+    backup_enabled?: boolean
+    backup_backend?: string
+    backup_local_dir?: string
+    backup_s3_endpoint?: string
+    backup_s3_region?: string
+    backup_s3_bucket?: string
+    backup_s3_prefix?: string
+    backup_s3_access_key?: string
+    backup_s3_secret_key?: string
+    backup_s3_path_style?: boolean
+    backup_password?: string
+    backup_interval_min?: number
+    backup_keep?: number
     review: string
     weekday: number
     read: boolean
@@ -78,6 +91,9 @@ const messages: Record<string, string> = {
   LLM_IMAGE_UNSUPPORTED: '图片记录暂不支持 AI 生成标题或总结',
   LLM_EMPTY_CONTENT: '当前记录没有可分析的正文内容',
   LLM_FAILED: 'AI 生成失败，请稍后重试',
+  BACKUP_FAILED: '备份或恢复失败，请检查配置与网络连接',
+  BACKUP_WRONG_PASSWORD: '备份解密密码不正确，请核对后重试',
+  BACKUP_PASSWORD_REQUIRED: '该备份已加密，请先填写备份加密密码',
   DUPLICATE_TAG: '标签名已存在',
   INVALID_TAG: '标签需为 1–32 个字符，不能含逗号',
   FILE_LIMIT: '请选择不超过 64 MB 的普通文件',
@@ -245,4 +261,106 @@ export const llmProviders = [
     needsKey: false,
   },
   { id: 'custom', label: '自定义 (OpenAI 兼容)', baseUrl: '', model: '', needsKey: false },
+] as const
+
+export type BackupSnapshot = {
+  id: string
+  key: string
+  created_at: string
+  device: string
+  item_count: number
+  asset_count: number
+  image_count: number
+  db_bytes: number
+  uploaded_blobs: number
+  encrypted: boolean
+  sha256: string
+}
+export type BackupManifest = {
+  version: number
+  library_id: string
+  encrypted: boolean
+  updated_at: string
+  latest_id?: string | null
+  snapshots: BackupSnapshot[]
+}
+export type BackupStatus = {
+  running: boolean
+  last_backup_at?: string | null
+  last_snapshot_id?: string | null
+  last_error?: string | null
+  remote_newer?: BackupSnapshot | null
+}
+export type BackupTestResult = {
+  ok: boolean
+  ms: number
+  snapshot_count: number
+  latest_at?: string | null
+  encrypted: boolean
+  error?: string | null
+}
+export type BackupRunResult = {
+  ok: boolean
+  result?: {
+    snapshot: BackupSnapshot
+    uploaded_blobs: number
+    skipped_blobs: number
+    pruned: number
+    ms: number
+  }
+  error?: string
+}
+export type BackupListResult = {
+  ok: boolean
+  manifest?: BackupManifest
+  error?: string
+}
+export type BackupRestoreResult = {
+  ok: boolean
+  result?: {
+    snapshot_id: string
+    library_id: string
+    item_count: number
+    restored_blobs: number
+    safety_backup?: string | null
+    ms: number
+  }
+  error?: string
+}
+export const ossPresets = [
+  {
+    id: 'aliyun',
+    label: '阿里云 OSS',
+    endpointPlaceholder: 'https://oss-cn-hangzhou.aliyuncs.com',
+    regionPlaceholder: '留空自动识别（如 oss-cn-hangzhou）',
+    pathStyle: false,
+  },
+  {
+    id: 'tencent',
+    label: '腾讯云 COS',
+    endpointPlaceholder: 'https://cos.ap-shanghai.myqcloud.com',
+    regionPlaceholder: '留空自动识别（如 ap-shanghai）',
+    pathStyle: false,
+  },
+  {
+    id: 'r2',
+    label: 'Cloudflare R2',
+    endpointPlaceholder: 'https://<account_id>.r2.cloudflarestorage.com',
+    regionPlaceholder: 'auto',
+    pathStyle: true,
+  },
+  {
+    id: 'aws',
+    label: 'AWS S3',
+    endpointPlaceholder: 'https://s3.ap-northeast-1.amazonaws.com',
+    regionPlaceholder: '留空自动识别（如 ap-northeast-1）',
+    pathStyle: false,
+  },
+  {
+    id: 'minio',
+    label: 'MinIO / 自建 S3',
+    endpointPlaceholder: 'http://127.0.0.1:9000',
+    regionPlaceholder: 'us-east-1',
+    pathStyle: true,
+  },
 ] as const

@@ -51,6 +51,7 @@ import {
   type Detail,
   type Info,
   type LlmActionResult,
+  type BackupStatus,
 } from './api'
 import Brand from './Brand.vue'
 import Assets from './Assets.vue'
@@ -97,6 +98,7 @@ const rows = ref<Summary[]>([]),
   sources = ref<string[]>([])
 const info = ref<Info>(),
   panel = ref(''),
+  settingsTab = ref<'library' | 'backup' | 'reminder' | 'shortcuts' | 'llm' | 'agent' | undefined>(),
   failure = ref(''),
   message = ref(''),
   loading = ref(false)
@@ -794,6 +796,21 @@ onMounted(async () => {
       if (!count) notify('今天可以做一次周期回顾', () => navigate('round'), '开始回顾')
     }
   })
+  let notifiedRemoteId = ''
+  await w.listen<BackupStatus>('backup_status', ({ payload }) => {
+    const newer = payload?.remote_newer
+    if (newer && newer.id !== notifiedRemoteId) {
+      notifiedRemoteId = newer.id
+      notify(
+        `检测到云端有更新的备份（来自 ${newer.device || '其他设备'}）`,
+        () => {
+          settingsTab.value = 'backup'
+          panel.value = 'settings'
+        },
+        '查看恢复',
+      )
+    }
+  })
   await call('watch')
   let today = localDay()
   let latest: number | null | undefined
@@ -1397,7 +1414,12 @@ onMounted(async () => {
     @changed="load()"
   />
   <PromptDialog v-if="promptOpen" @close="promptOpen = false" @saved="promptSaved" />
-  <Settings v-if="panel" :retry="panel === 'retry'" @close="init" />
+  <Settings
+    v-if="panel"
+    :retry="panel === 'retry'"
+    :initialTab="settingsTab"
+    @close=";(settingsTab = undefined), init()"
+  />
   <div id="toast" v-if="message">
     {{ message }}
     <button v-if="toastAction" @click="toastAction()">{{ toastLabel }}</button>
