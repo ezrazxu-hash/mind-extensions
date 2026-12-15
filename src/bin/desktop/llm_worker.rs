@@ -55,7 +55,7 @@ pub fn start(app: AppHandle) {
                         recovered = true;
                     }
                 }
-                if !c.llm_enabled {
+                if !c.llm_enabled || !c.llm_auto_title {
                     wait_for_work();
                     continue;
                 }

@@ -306,7 +306,7 @@ async function reload() {
   const next = await call<Info>('info')
   next.config.reminder_method = defaultMethodOf(next.config)
   if (!next.config.llm_provider) next.config.llm_provider = 'deepseek'
-  if (next.config.llm_auto_title === undefined) next.config.llm_auto_title = true
+  if (next.config.llm_auto_title === undefined) next.config.llm_auto_title = false
   if (!next.config.backup_backend) next.config.backup_backend = 's3'
   if (!next.config.backup_s3_prefix) next.config.backup_s3_prefix = 'shinian'
   if (next.config.backup_interval_min === undefined) next.config.backup_interval_min = 30
@@ -698,6 +698,7 @@ function resetShortcuts() {
               <input type="checkbox" v-model="info.config.llm_auto_title" :disabled="!info.config.llm_enabled" />
               选区闪存 / 保存剪贴板时，异步队列自动补充标题
             </label>
+            <small>默认关闭。开启后，快捷保存文本会自动将正文与来源应用发往所选模型；关闭时仅在你手动生成标题/摘要时发送。</small>
             <div class="llm-fields">
               <div class="row">
                 <span class="field-label">提供商</span>

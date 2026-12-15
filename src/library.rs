@@ -75,7 +75,7 @@ impl Default for Settings {
             llm_base_url: String::new(),
             llm_model: String::new(),
             llm_api_key: String::new(),
-            llm_auto_title: true,
+            llm_auto_title: false,
             backup_enabled: false,
             backup_backend: "s3".into(),
             backup_local_dir: String::new(),
