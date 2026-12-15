@@ -1,6 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import {
+  FolderPlus,
+  FolderOpen,
+  ExternalLink,
+  FolderSync,
+  RotateCcw,
+  Eye,
+  EyeOff,
+  Zap,
+  RefreshCw,
+} from 'lucide-vue-next'
+import {
   call,
   defaultMethodOf,
   error,
@@ -177,18 +188,23 @@ function resetShortcuts() {
       <h2>{{ props.retry ? '待重试' : '设置' }}</h2>
       <template v-if="props.retry">
         <p v-if="!info.failed.length">没有待重试记录</p>
-        <div v-for="f in info.failed" :key="f.data.request_id">
+        <div v-for="f in info.failed" :key="f.data.request_id" class="retry-card">
           <b>{{ f.time }} · {{ error(f.code) }}</b>
           <div class="line">{{ f.data.content }}</div>
-          <button
-            v-for="(name, op) in { retry: '重试', recover: '复制内容', discard: '放弃' }"
-            :key="op"
-            @click="(op !== 'discard' || confirm('放弃这条未保存的记录？')) && run(op, { id: f.data.request_id })"
-          >
-            {{ name }}
-          </button>
+          <div class="row wrap actions-row">
+            <button
+              v-for="(name, op) in { retry: '重试', recover: '复制内容', discard: '放弃' }"
+              :key="op"
+              type="button"
+              class="btn-secondary btn-sm"
+              :class="{ danger: op === 'discard' }"
+              @click="(op !== 'discard' || confirm('放弃这条未保存的记录？')) && run(op, { id: f.data.request_id })"
+            >
+              {{ name }}
+            </button>
+          </div>
         </div>
-        <button class="outline" @click="run('flash')">重新读取当前剪贴板</button>
+        <button type="button" class="btn-secondary" @click="run('flash')">重新读取当前剪贴板</button>
       </template>
       <template v-else>
         <div class="switcher settings-tabs" role="tablist">
@@ -215,19 +231,34 @@ function resetShortcuts() {
             <b>本地库 · {{ info.ready ? '可读写' : '未就绪' }}</b>
             <p class="path">{{ info.config.path }}</p>
             <div class="row wrap actions-row">
-              <button v-if="!info.config.library_id" class="primary" @click="run('select', { mode: 'default' })">
+              <button
+                v-if="!info.config.library_id"
+                type="button"
+                class="primary"
+                :disabled="busy"
+                @click="run('select', { mode: 'default' })"
+              >
                 在默认位置创建
               </button>
-              <button @click="run('select', { mode: 'create' })">新建库</button>
-              <button @click="run('select', { mode: 'open' })">打开已有库</button>
-              <button v-if="info.ready" @click="run('folder')">打开目录</button>
+              <button type="button" class="btn-secondary" :disabled="busy" @click="run('select', { mode: 'create' })">
+                <FolderPlus />新建库
+              </button>
+              <button type="button" class="btn-secondary" :disabled="busy" @click="run('select', { mode: 'open' })">
+                <FolderOpen />打开已有库
+              </button>
+              <button v-if="info.ready" type="button" class="btn-secondary" :disabled="busy" @click="run('folder')">
+                <ExternalLink />打开目录
+              </button>
               <button
                 v-if="info.ready"
+                type="button"
+                class="btn-secondary"
+                :disabled="busy"
                 @click="
                   confirm('请选择可写空目录。迁移期间请暂停 CLI 写入，原库将保留。') && run('select', { mode: 'migrate' })
                 "
               >
-                迁移
+                <FolderSync />迁移
               </button>
             </div>
             <small>记录以明文保存。新建或迁移请选择空目录，避免使用共享位置。</small>
@@ -268,7 +299,9 @@ function resetShortcuts() {
           <template v-else-if="tab === 'shortcuts'">
             <div class="row between">
               <b>全局快捷键</b>
-              <button @click="resetShortcuts">恢复默认</button>
+              <button type="button" class="btn-secondary btn-sm" @click="resetShortcuts">
+                <RotateCcw />恢复默认
+              </button>
             </div>
             <div class="shortcuts">
               <div v-for="item in shortcutItems" :key="item.key" class="shortcut-item">
@@ -319,7 +352,9 @@ function resetShortcuts() {
                   :placeholder="currentProvider.needsKey ? '粘贴 API Key / Token' : '本地或免鉴权服务可留空'"
                   autocomplete="off"
                 />
-                <button type="button" @click="showKey = !showKey">{{ showKey ? '隐藏' : '显示' }}</button>
+                <button type="button" class="btn-secondary btn-sm" @click="showKey = !showKey">
+                  <EyeOff v-if="showKey" /><Eye v-else />{{ showKey ? '隐藏' : '显示' }}
+                </button>
               </div>
               <div class="row between llm-meta">
                 <small v-if="currentProvider.id !== 'custom'">
@@ -355,17 +390,19 @@ function resetShortcuts() {
               </template>
             </div>
             <div class="row wrap actions-row">
-              <button type="button" :disabled="testingLlm || busy" @click="testLlm">
-                {{ testingLlm ? '测试中…' : '测试连接' }}
+              <button type="button" class="btn-accent" :disabled="testingLlm || busy" @click="testLlm">
+                <Zap />{{ testingLlm ? '测试中…' : '测试连接' }}
               </button>
-              <small v-if="llmTest" :class="llmTest.ok ? 'ok' : 'danger'">{{ llmTest.text }}</small>
+              <small v-if="llmTest" class="llm-test-result" :class="llmTest.ok ? 'ok' : 'danger'">{{ llmTest.text }}</small>
             </div>
             <div v-if="llmStatus && (llmStatus.pending || llmStatus.running || llmStatus.failed)" class="llm-queue">
               <div class="row between">
                 <small>
                   后台队列：待处理 {{ llmStatus.pending }} · 进行中 {{ llmStatus.running }} · 失败 {{ llmStatus.failed }}
                 </small>
-                <button v-if="llmStatus.failed" type="button" :disabled="busy" @click="retryLlmJobs">重试失败</button>
+                <button v-if="llmStatus.failed" type="button" class="btn-secondary btn-sm" :disabled="busy" @click="retryLlmJobs">
+                  <RefreshCw />重试失败
+                </button>
               </div>
               <small v-if="llmStatus.last_error" class="danger">最近错误：{{ llmStatus.last_error }}</small>
             </div>
@@ -392,8 +429,8 @@ function resetShortcuts() {
       </template>
       <p v-if="message" role="alert">{{ message }}</p>
       <footer>
-        <button :disabled="busy" @click="emit('close')">关闭</button>
-        <button v-if="!props.retry" class="primary" :disabled="busy" @click="run('settings', info.config)">
+        <button type="button" class="btn-secondary" :disabled="busy" @click="emit('close')">关闭</button>
+        <button v-if="!props.retry" type="button" class="primary" :disabled="busy" @click="run('settings', info.config)">
           保存设置
         </button>
       </footer>
@@ -429,6 +466,12 @@ function resetShortcuts() {
 .tab-panel .path {
   margin: 0;
   word-break: break-all;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: #f5f8f7;
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: #36504b;
 }
 .tab-panel pre {
   margin: 2px 0 0;
@@ -436,6 +479,75 @@ function resetShortcuts() {
 }
 .actions-row {
   gap: 8px;
+}
+.btn-secondary,
+.btn-accent {
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 12px;
+  gap: 6px;
+  border-radius: 8px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.btn-secondary svg,
+.btn-accent svg {
+  width: 15px;
+  height: 15px;
+}
+.btn-secondary {
+  background: white;
+  border: 1px solid #cfdcd7;
+  color: #1c302e;
+  box-shadow: 0 1px 2px rgba(16, 40, 33, 0.04);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: #f3f8f6;
+  border-color: #9ec8bb;
+  color: var(--g);
+}
+.btn-secondary:active:not(:disabled) {
+  background: var(--wash);
+}
+.btn-secondary.danger {
+  color: #b33c39;
+  border-color: #ebc9c7;
+}
+.btn-secondary.danger:hover:not(:disabled) {
+  background: #fff1ed;
+  border-color: #d99591;
+  color: #a02f2c;
+}
+.btn-accent {
+  background: var(--wash);
+  border: 1px solid #b6ded0;
+  color: var(--g);
+  font-weight: 600;
+}
+.btn-accent:hover:not(:disabled) {
+  background: #d4ece2;
+  border-color: var(--g);
+}
+.btn-accent:active:not(:disabled) {
+  background: #c5e5d8;
+}
+.btn-sm {
+  padding: 5px 10px;
+  font-size: 12.5px;
+  gap: 5px;
+}
+.btn-sm svg {
+  width: 14px;
+  height: 14px;
+}
+.retry-card {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafcfb;
+  margin-bottom: 10px;
+}
+.retry-card .line {
+  margin: 4px 0 8px;
 }
 .row {
   white-space: nowrap;
@@ -486,8 +598,24 @@ input[readonly].conflict {
 }
 .link-btn {
   flex: none;
-  padding: 2px 6px;
+  padding: 2px 7px;
   font-size: 12px;
+  color: var(--g);
+  font-weight: 500;
+  border-radius: 6px;
+}
+.link-btn:hover {
+  background: var(--wash);
+}
+.llm-test-result {
+  white-space: normal;
+  word-break: break-word;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #f4f8f6;
+}
+.llm-test-result.danger {
+  background: #fff2ef;
 }
 .llm-queue {
   display: flex;

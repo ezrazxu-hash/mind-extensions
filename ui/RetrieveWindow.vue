@@ -204,7 +204,6 @@ onMounted(async () => {
         <kbd>Esc</kbd>
       </div>
       <button type="button" class="rqNewBtn outline" @click="promptOpen = true"><Plus />新建</button>
-      <button type="button" class="rqCloseBtn" aria-label="关闭" @click="hideWindow">✕</button>
     </div>
     <div class="rqToolRow">
       <div class="rqFilters">

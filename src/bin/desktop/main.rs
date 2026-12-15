@@ -10,13 +10,13 @@ use native::Target;
 use serde_json::{json, Value};
 use shinian::{library::Settings, *};
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
-    Mutex,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Mutex, Once,
 };
 use tauri::{
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, WebviewWindow,
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -31,8 +31,61 @@ struct State {
     warning: String,
 }
 type Shared = Mutex<State>;
+static MAIN_SHOWN: AtomicBool = AtomicBool::new(false);
+
 fn window(app: &AppHandle, name: &str) -> WebviewWindow {
-    app.get_webview_window(name).unwrap()
+    if let Some(w) = app.get_webview_window(name) {
+        return w;
+    }
+    let url = WebviewUrl::App("index.html".into());
+    let created = match name {
+        "quick" => WebviewWindowBuilder::new(app, "quick", url)
+            .title("快速输入")
+            .visible(false)
+            .inner_size(560.0, 365.0)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .center()
+            .build(),
+        "retrieve" => WebviewWindowBuilder::new(app, "retrieve", url)
+            .title("快速调用")
+            .visible(false)
+            .inner_size(840.0, 560.0)
+            .min_inner_size(560.0, 400.0)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .center()
+            .build(),
+        "toast" => WebviewWindowBuilder::new(app, "toast", url)
+            .visible(false)
+            .inner_size(310.0, 50.0)
+            .decorations(false)
+            .focused(false)
+            .focusable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .build(),
+        _ => panic!("unknown window: {name}"),
+    };
+    created.unwrap_or_else(|_| app.get_webview_window(name).unwrap())
+}
+fn prewarm_windows(app: AppHandle) {
+    static WARMED: Once = Once::new();
+    WARMED.call_once(|| {
+        std::thread::spawn(move || {
+            for (delay_ms, name) in [(350, "toast"), (350, "quick"), (350, "retrieve")] {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                let _ = window(&app, name);
+            }
+        });
+    });
+}
+fn show_main_once(app: &AppHandle) {
+    if !MAIN_SHOWN.swap(true, Ordering::SeqCst) {
+        show(&window(app, "main"));
+    }
 }
 fn show(w: &WebviewWindow) {
     let _ = w.show();
@@ -504,6 +557,46 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             reminders::start(app.clone());
             llm_worker::start(app.clone());
         }
+        "bootstrap" => {
+            let cli = std::env::current_exe()
+                .unwrap()
+                .with_file_name("shinian.exe");
+            let db = c.open().ok();
+            let ready = db.is_some();
+            let info_json = json!({
+                "config": c,
+                "ready": ready,
+                "cli": cli.is_file().then_some(cli),
+                "warning": s.warning,
+                "failed": s.failed,
+                "draft": s.draft
+            });
+            if let Some(db) = db {
+                let overview = organize::run(&db, "overview", &Value::Null)?;
+                let mut page = list(&db, "inbox", &json!({}))?;
+                page["programs"] = json!(inbox_sources(&db)?);
+                let detail = if let Some(first_id) = page["items"]
+                    .as_array()
+                    .and_then(|arr| arr.first())
+                    .and_then(|item| item["id"].as_str())
+                {
+                    let mut item = get(&db, first_id, false)?;
+                    if item["format"] == "image" {
+                        item["png"] = json!(STANDARD.encode(image_bytes(&db, first_id)?));
+                    }
+                    Some(item)
+                } else {
+                    None
+                };
+                return Ok(json!({
+                    "info": info_json,
+                    "overview": overview,
+                    "page": page,
+                    "detail": detail
+                }));
+            }
+            return Ok(json!({ "info": info_json }));
+        }
         "info" => {
             let cli = std::env::current_exe()
                 .unwrap()
@@ -609,6 +702,11 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             drop(s);
             app.exit(0);
         }
+        "ready" => {
+            drop(s);
+            show_main_once(app);
+            prewarm_windows(app.clone());
+        }
         "hide" => {
             drop(s);
             let _ = window.hide();
@@ -657,8 +755,14 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     let view = data["view"].as_str().ok_or(INVALID)?;
                     let params = &data["params"];
                     let mut page = list(&db, view, params)?;
-                    if view == "inbox" && params["cursor"].is_null() {
-                        page["programs"] = json!(inbox_sources(&db)?);
+                    if params["cursor"].is_null()
+                        && params["query"].as_str().unwrap_or("").is_empty()
+                    {
+                        if view == "inbox" {
+                            page["programs"] = json!(inbox_sources(&db)?);
+                        } else if view == "all" {
+                            page["programs"] = json!(all_sources(&db)?);
+                        }
                     }
                     return Ok(page);
                 }
@@ -706,7 +810,6 @@ fn main() {
                 .unwrap_or("")
                 .to_owned();
             app.state::<Shared>().lock().unwrap().warning = warning;
-            llm_worker::start(app.handle().clone());
             let menu = MenuBuilder::new(app)
                 .text("quick", "快速输入")
                 .text("flash", "保存剪贴板")
@@ -738,6 +841,11 @@ fn main() {
                 })
                 .on_menu_event(|app, event| trigger(app, event.id().as_ref()))
                 .build(app)?;
+            let fallback_app = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                show_main_once(&fallback_app);
+            });
             Ok(())
         })
         .on_window_event(|w, e| {

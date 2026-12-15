@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
 body{--g:#116c60;--line:#e3e9e7;--m:#62736f;--wash:#e4f3ed;margin:0;font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;color:#1c302e;}
-body.main{display:grid;grid-template-columns:clamp(195px,17vw,260px) clamp(315px,28vw,450px) 1fr;grid-template-rows:72px 1fr;height:100dvh}
+body.main{background:white;display:grid;grid-template-columns:clamp(195px,17vw,260px) clamp(315px,28vw,450px) 1fr;grid-template-rows:72px 1fr;height:100dvh}
 button,input,textarea,select{font:inherit;color:inherit;border-radius:8px}
 button{background:none;border:none;cursor:pointer;padding:8px 11px;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background .15s}
 button:hover{background:#edf3f1}
@@ -140,9 +140,25 @@ header button{font-size:12px;white-space:nowrap;padding:8px}
 
 aside button{flex-shrink:0}
 aside .line{margin:0}
-.actions{gap:4px;margin:6px 0}
-.actions button,.actions select{font-size:13px;padding:6px 8px}
-.actions .pill{overflow-wrap:anywhere}
+.detailHead{padding:14px 0 10px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.detailTitle{font-size:clamp(18px,1.45vw,22px);line-height:1.38;margin:0 0 5px;letter-spacing:-.25px;font-weight:700;color:#182c2a}
+.detailMeta{font-size:12px;color:var(--m);line-height:1.5;margin:0}
+.detailProps{gap:6px;margin-top:10px}
+.propSelect{height:26px;padding:0 8px;font-size:12px;border-radius:6px;background:#f4f7f6;border:1px solid #e1e8e5;color:#364a46;cursor:pointer;transition:border-color .15s,background .15s}
+.propSelect:hover{border-color:#b7cfc7;background:#eef5f2}
+.propSelect.typed{background:var(--wash);border-color:transparent;color:var(--g);font-weight:600}
+.propSelect.typed:hover{background:#d7ece4;border-color:transparent}
+.propSelect option{background:white;color:#1c302e;font-weight:400}
+.propSep{width:1px;height:14px;background:var(--line);margin:0 2px;flex:none}
+.tagChip{height:26px;padding:0 8px;font-size:12px;border-radius:6px;overflow-wrap:anywhere}
+.addTagBtn{height:26px;padding:0 8px;font-size:12px;color:var(--m);border-radius:6px;border:1px dashed #d4dfdb;background:transparent;transition:background .15s,color .15s,border-color .15s}
+.addTagBtn:hover{background:#f3f7f5;color:var(--g);border-color:#a8c9be}
+.detailActions{gap:2px;margin-top:6px;margin-left:-7px}
+.detailActions button{height:26px;padding:0 7px;font-size:12px;color:var(--m);gap:5px;border-radius:6px}
+.detailActions button svg{width:13.5px;height:13.5px;opacity:.85}
+.detailActions button:hover{background:#edf4f1;color:#1c302e}
+.detailActions button.aiBtn:hover{background:var(--wash);color:var(--g)}
+.detailActions .actionSep{width:1px;height:12px;background:var(--line);margin:0 4px;flex:none}
 input[type=radio]{width:auto}
 
 .card .item{padding:13px 14px;min-height:82px}
@@ -161,11 +177,10 @@ input[type=radio]{width:auto}
 .card .quickActions button:hover,.miniTools button:hover{background:#d9eee5}
 .card .reason{color:var(--g);display:block;margin-bottom:5px}
 .tools button{font-size:13px;padding:6px 8px;gap:5px}
-.tools svg,.quickActions svg,.scheduleLink svg{width:16px;height:16px}
+.tools svg,.quickActions svg{width:16px;height:16px}
 .miniTools{gap:5px;padding-left:8px;border-left:1px solid var(--line);margin-left:6px}
-.links,.scheduleLink{font-size:13px;color:var(--m);margin:6px 0}
+.links{font-size:13px;color:var(--m);margin:6px 0}
 .links summary{cursor:pointer;padding:5px 0}
-.scheduleLink{padding:4px 7px;margin:0}
 .tagPage{grid-column:2/-1;overflow:auto;padding:16px clamp(20px,4vw,72px) 50px}
 .tagPage input[type=search]{width:min(230px,100%)}
 .tagPage form{margin:20px 0 12px;background:#f4f8f6;padding:14px;border-radius:12px}
@@ -205,8 +220,7 @@ input[type=radio]{width:auto}
 .reuseHeading .filters{margin:10px 0 0;gap:6px}
 .reuseHeading .filters select{flex:1}
 .reuseHeading .filters button{font-size:13px;white-space:nowrap}
-.reuseBody{background:#f6f9f8;border:1px solid var(--line);border-radius:12px;padding:18px 20px;font:14px/1.85 "Segoe UI","Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:20px 0;tab-size:4}
-.reuseBanner{margin:15px 0 0;padding:12px 14px;border:1px solid #d2e6de;border-radius:10px;background:#f2f8f5}
+.reuseBody{background:#f6f9f8;border:1px solid var(--line);border-radius:12px;padding:18px 20px;font:14px/1.85 "Segoe UI","Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:16px 0;tab-size:4}
 #retrieveDialog{width:min(840px,95vw);height:min(560px,88dvh);max-height:90dvh;padding:14px 16px 12px;display:flex;flex-direction:column;overflow:hidden}
 #retrieveDialog:not([open]){display:none}
 .rqTopBar{display:flex;align-items:center;gap:8px;flex:none}
@@ -217,7 +231,6 @@ input[type=radio]{width:auto}
 .rqSearchBox kbd{font-size:11px;padding:0 5px;line-height:18px}
 .rqNewBtn{height:34px;padding:0 10px;font-size:12.5px;gap:4px;white-space:nowrap;flex:none}
 .rqNewBtn svg{width:14px;height:14px}
-.rqCloseBtn{height:34px;width:32px;padding:0;font-size:13px;color:var(--m);flex:none}
 .rqToolRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;flex:none;flex-wrap:wrap}
 .rqFilters{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .rqFilters button{font-size:12px;padding:3px 9px;height:26px;gap:4px;border-radius:6px}

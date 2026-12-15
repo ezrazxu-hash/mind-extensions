@@ -173,7 +173,7 @@ onMounted(async () => {
 })
 </script>
 <template>
-  <dialog id="retrieveDialog" ref="dialog" aria-label="快速调用" @cancel.prevent="emit('close')" @keydown="onKeydown">
+  <dialog id="retrieveDialog" ref="dialog" aria-label="快速调用" @click.self="emit('close')" @cancel.prevent="emit('close')" @keydown="onKeydown">
     <div class="rqTopBar">
       <div class="rqSearchBox">
         <Search />
@@ -187,7 +187,6 @@ onMounted(async () => {
         <kbd>Esc</kbd>
       </div>
       <button type="button" class="rqNewBtn outline" @click="emit('newPrompt')"><Plus />新建</button>
-      <button type="button" class="rqCloseBtn" aria-label="关闭" @click="emit('close')">✕</button>
     </div>
     <div class="rqToolRow">
       <div class="rqFilters">

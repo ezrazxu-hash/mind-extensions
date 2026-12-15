@@ -363,7 +363,7 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
     }
     tx.commit().map_err(db_error)
 }
-pub use search::{inbox_sources, list, sources};
+pub use search::{all_sources, inbox_sources, list, sources};
 
 pub fn agent(settings: &library::Settings, cmd: &str, input: Value) -> Result<Value> {
     let permitted = match cmd {

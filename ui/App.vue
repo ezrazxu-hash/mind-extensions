@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, watch, defineAsyncComponent } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   Inbox,
@@ -23,8 +23,8 @@ import {
   Sparkles,
   X,
   SlidersHorizontal,
+  Download,
 } from 'lucide-vue-next'
-import MarkdownIt from 'markdown-it'
 import {
   call,
   changeItem,
@@ -52,18 +52,25 @@ import {
   type Info,
   type LlmActionResult,
 } from './api'
-import Settings from './Settings.vue'
-import ReminderDefaults from './ReminderDefaults.vue'
 import Brand from './Brand.vue'
-
-import ReviewPlan from './ReviewPlan.vue'
-import Tags from './Tags.vue'
-import Plan from './Plan.vue'
-import Agenda from './Agenda.vue'
 import Assets from './Assets.vue'
-import Exchange from './Exchange.vue'
-import Retrieve from './Retrieve.vue'
-import PromptDialog from './PromptDialog.vue'
+const Settings = defineAsyncComponent(() => import('./Settings.vue'))
+const ReminderDefaults = defineAsyncComponent(() => import('./ReminderDefaults.vue'))
+const ReviewPlan = defineAsyncComponent(() => import('./ReviewPlan.vue'))
+const Tags = defineAsyncComponent(() => import('./Tags.vue'))
+const Plan = defineAsyncComponent(() => import('./Plan.vue'))
+const Agenda = defineAsyncComponent(() => import('./Agenda.vue'))
+const Exchange = defineAsyncComponent(() => import('./Exchange.vue'))
+const Retrieve = defineAsyncComponent(() => import('./Retrieve.vue'))
+const PromptDialog = defineAsyncComponent(() => import('./PromptDialog.vue'))
+
+type Bootstrap = {
+  info: Info
+  overview?: { tags: Tag[]; due: number; reviewDue: number }
+  page?: Page
+  detail?: Detail | null
+}
+const bootPromise = call<Bootstrap>('bootstrap')
 const nav = [
   ['inbox', '收件箱', Inbox],
   ['all', '全部内容', Layers],
@@ -107,6 +114,7 @@ const target = ref<Summary>(),
 const isAiBusy = (id: string, kind?: 'title' | 'summary') =>
   aiBusy.value?.id === id && (!kind || aiBusy.value.kind === kind)
 const inbox = computed(() => !searching.value && view.value === 'inbox')
+const hasProgramFilter = computed(() => !searching.value && (view.value === 'inbox' || view.value === 'all'))
 const reusing = computed(() => !searching.value && view.value === 'reuse')
 const reuseType = ref(''),
   reuseStarred = ref(false)
@@ -306,7 +314,7 @@ async function advance(date?: string | null) {
 const program = ref('')
 const programs = ref<[string, number][]>([])
 const programSelect = ref<HTMLSelectElement>()
-const inboxCount = computed(() =>
+const programCount = computed(() =>
   programs.value.reduce((total, [name, count]) => total + (!program.value || name === program.value ? count : 0), 0),
 )
 function setProgram(name: string) {
@@ -324,7 +332,20 @@ const heading = computed(() =>
 )
 const index = () => rows.value.findIndex((r) => r.id === item.value?.id)
 const time = (s: string) => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-const md = new MarkdownIt({ html: false }).disable(['image', 'link', 'autolink'])
+let md: { render(src: string): string } | null = null
+const previewHtml = ref('')
+async function togglePreview() {
+  if (preview.value) {
+    preview.value = false
+    return
+  }
+  if (!md) {
+    const { default: MarkdownIt } = await import('markdown-it')
+    md = new MarkdownIt({ html: false }).disable(['image', 'link', 'autolink'])
+  }
+  previewHtml.value = md.render(item.value?.content || '')
+  preview.value = true
+}
 let sequence = 0,
   timer = 0,
   toastTimer = 0
@@ -362,7 +383,7 @@ function listRequest() {
     if (reuseStarred.value) f.starred = '1'
     return { view: 'reuse', filters: f }
   }
-  if (inbox.value && program.value) return { view: name, filters: { source: program.value } }
+  if (hasProgramFilter.value && program.value) return { view: name, filters: { source: program.value } }
   return { view: name }
 }
 async function load(
@@ -741,7 +762,28 @@ onMounted(async () => {
       list.value?.querySelector('.chosen')?.scrollIntoView({ block: 'nearest' })
     }
   }
-  await init()
+  try {
+    const boot = await bootPromise
+    info.value = boot.info
+    if (boot.info.ready && boot.overview && boot.page) {
+      tags.value = boot.overview.tags
+      dueCount.value = boot.overview.due
+      reviewDue.value = boot.overview.reviewDue
+      if (boot.page.programs) programs.value = boot.page.programs
+      rows.value = boot.page.items
+      cursor.value = boot.page.next_cursor
+      item.value = boot.detail ?? undefined
+    } else if (!boot.info.ready) {
+      panel.value = 'settings'
+    } else {
+      await load()
+    }
+  } catch (e) {
+    failure.value = error(e)
+  } finally {
+    await nextTick()
+    call('ready').catch(() => {})
+  }
   await w.listen<[number, boolean]>('due', ({ payload: [count, prompt] }) => {
     if (count) {
       notify(count + ' 条提醒已到期', () => navigate('reminders'), '查看')
@@ -857,9 +899,9 @@ onMounted(async () => {
   </header>
   <Tags v-if="managing" :tags="tags" @browse="navigate" @changed="load()" />
   <section ref="list" v-show="!managing">
-    <div v-if="inbox" class="row listHeading inboxHeading">
+    <div v-if="hasProgramFilter" class="row listHeading inboxHeading">
       <h2>{{ heading }}</h2>
-      <small v-if="info?.ready && !failure" aria-live="polite">{{ inboxCount }} 条</small>
+      <small v-if="info?.ready && !failure" aria-live="polite">{{ programCount }} 条</small>
       <div class="row programFilter" :class="{ filtered: program }">
         <Monitor aria-hidden="true" />
         <select
@@ -967,8 +1009,8 @@ onMounted(async () => {
       <button @click="init">重试</button>
       <button @click="navigate('settings')">设置</button>
     </div>
-    <div v-else-if="inbox && program && !rows.length && !loading" class="empty">
-      <p>该程序暂无待整理的记录</p>
+    <div v-else-if="hasProgramFilter && program && !rows.length && !loading" class="empty">
+      <p>{{ inbox ? '该程序暂无待整理的记录' : '该程序暂无记录' }}</p>
       <button class="outline" @click="setProgram('')">查看全部程序</button>
     </div>
     <div v-else-if="reusing && !rows.length && !loading" class="empty">
@@ -1118,60 +1160,67 @@ onMounted(async () => {
       </footer>
     </template>
     <template v-else>
-      <h1>{{ titleOf(item) }}</h1>
-      <p class="meta">
-        {{ new Date(item.created_at).toLocaleString() }} · {{ source(item) }} ·
-        {{ item.created_by === 'agent' ? 'Agent' : '本人' }}
-      </p>
+      <div class="detailHead">
+        <h1 class="detailTitle">{{ titleOf(item) }}</h1>
+        <p class="detailMeta">
+          {{ new Date(item.created_at).toLocaleString() }} · {{ source(item) }} ·
+          {{ item.created_by === 'agent' ? 'Agent' : '本人' }}
+        </p>
+        <template v-if="!trash">
+          <div class="row wrap detailProps">
+            <select
+              aria-label="类型"
+              class="propSelect"
+              :class="{ typed: !!assetType(item) }"
+              :value="assetType(item)"
+              @change="setField('type', $event)"
+            >
+              <option value="">未分类</option>
+              <option v-for="t in itemTypes" :key="t" :value="t">{{ t }}</option>
+              <option v-if="assetType(item) && !(itemTypes as readonly string[]).includes(assetType(item))" :value="assetType(item)">
+                {{ assetType(item) }}
+              </option>
+            </select>
+            <select
+              v-if="item.status !== 'archived'"
+              aria-label="整理状态"
+              class="propSelect"
+              :value="item.status"
+              @change="setField('stage', $event)"
+            >
+              <option value="inbox">未整理</option>
+              <option value="organized">已整理</option>
+              <option value="incubating">孵化中</option>
+            </select>
+            <span class="propSep" aria-hidden="true"></span>
+            <button v-for="t in item.tags" :key="t" class="pill tagChip" @click="tagPanel = true"># {{ t }}</button>
+            <button class="addTagBtn" @click="tagPanel = true">＋ 添加标签</button>
+          </div>
+          <div class="row wrap detailActions">
+            <button v-if="!reviewing && item.status !== 'archived'" @click="planning = !planning">
+              <History />{{
+                item.next_review
+                  ? '下次回顾 · ' + item.next_review
+                  : item.next_review === null
+                    ? '重新安排回顾'
+                    : '安排回顾'
+              }}
+            </button>
+            <button @click="attach(item.id)"><Paperclip />添加原件</button>
+            <button @click="exportItems(item.id)"><Download />导出</button>
+            <template v-if="item.format !== 'image' && item.content.trim()">
+              <span class="actionSep" aria-hidden="true"></span>
+              <button class="aiBtn" :disabled="!!aiBusy" @click="runAi(item, 'title')">
+                <Sparkles />{{ isAiBusy(item.id, 'title') ? '生成标题中…' : 'AI 重拟标题' }}
+              </button>
+              <button class="aiBtn" :disabled="!!aiBusy" @click="runAi(item, 'summary')">
+                <Sparkles />{{ isAiBusy(item.id, 'summary') ? '生成总结中…' : item.summary ? 'AI 重新总结' : 'AI 总结' }}
+              </button>
+            </template>
+          </div>
+        </template>
+      </div>
       <template v-if="!trash">
-        <div class="row wrap actions">
-          <select aria-label="类型" :value="assetType(item)" @change="setField('type', $event)">
-            <option value="">未分类</option>
-            <option v-for="t in itemTypes" :key="t" :value="t">{{ t }}</option>
-            <option v-if="assetType(item) && !(itemTypes as readonly string[]).includes(assetType(item))" :value="assetType(item)">
-              {{ assetType(item) }}
-            </option>
-          </select>
-          <select
-            v-if="item.status !== 'archived'"
-            aria-label="整理状态"
-            :value="item.status"
-            @change="setField('stage', $event)"
-          >
-            <option value="inbox">未整理</option>
-            <option value="organized">已整理</option>
-            <option value="incubating">孵化中</option>
-          </select>
-          <button v-for="t in item.tags" :key="t" class="pill" @click="tagPanel = true"># {{ t }}</button>
-          <button @click="tagPanel = true">＋ 添加标签</button>
-        </div>
-        <div class="row wrap actions">
-          <button v-if="!reviewing && item.status !== 'archived'" class="scheduleLink" @click="planning = !planning">
-            <History />{{
-              item.next_review
-                ? '下次回顾 · ' + item.next_review
-                : item.next_review === null
-                  ? '重新安排回顾'
-                  : '安排回顾'
-            }}
-          </button>
-          <button @click="attach(item.id)"><Paperclip />添加原件</button>
-          <button @click="exportItems(item.id)">导出</button>
-          <button
-            v-if="item.format !== 'image' && item.content.trim()"
-            :disabled="!!aiBusy"
-            @click="runAi(item, 'title')"
-          >
-            <Sparkles />{{ isAiBusy(item.id, 'title') ? '生成标题中…' : 'AI 重拟标题' }}
-          </button>
-          <button
-            v-if="item.format !== 'image' && item.content.trim()"
-            :disabled="!!aiBusy"
-            @click="runAi(item, 'summary')"
-          >
-            <Sparkles />{{ isAiBusy(item.id, 'summary') ? '生成总结中…' : item.summary ? 'AI 重新总结' : 'AI 总结' }}
-          </button>
-        </div>
         <details v-if="item.reminder || item.tasks.length" class="links" :open="agenda">
           <summary>
             {{
@@ -1205,13 +1254,6 @@ onMounted(async () => {
           @save="advance"
         />
       </template>
-      <div v-if="!trash && reusable(item)" class="row between reuseBanner">
-        <div>
-          <b>{{ assetType(item) }} · 可复用内容</b><br />
-          <small>复制原文即可使用，不自动执行、不调用模型。</small>
-        </div>
-        <button class="outline" @click="openRetrieve(item.id)">快速调用</button>
-      </div>
       <div v-if="item.summary" class="aiSummary">
         <div class="row between aiSummaryHead">
           <b class="row"><Sparkles />AI 总结</b>
@@ -1225,11 +1267,11 @@ onMounted(async () => {
         <div class="aiSummaryBody">{{ item.summary }}</div>
       </div>
       <Assets :key="item.id" :item="item" @notify="notify">
-        <button v-if="item.format === 'markdown'" class="outline" @click="preview = !preview">
+        <button v-if="item.format === 'markdown'" class="outline" @click="togglePreview">
           {{ preview ? '查看源码' : '预览 Markdown' }}
         </button>
         <img v-if="item.png" :src="'data:image/png;base64,' + item.png" :alt="item.content" style="max-width: 100%" />
-        <div v-if="preview && item.format === 'markdown'" class="markdown" v-html="md.render(item.content)"></div>
+        <div v-if="preview && item.format === 'markdown'" class="markdown" v-html="previewHtml"></div>
         <div v-else :class="reusable(item) ? 'reuseBody' : 'body'">{{ item.content }}</div>
         <p v-if="!item.content && item.assets.length" class="meta">可编辑补充正文，或查看原始快照和附件。</p>
       </Assets>

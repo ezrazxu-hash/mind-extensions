@@ -11,6 +11,16 @@ pub fn inbox_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
 }
+pub fn all_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
+    query_rows(
+        db,
+        &format!(
+            "SELECT {SOURCE}, count(*) FROM records
+             WHERE deleted_at IS NULL GROUP BY 1 ORDER BY 1"
+        ),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+}
 pub fn sources(db: &Connection) -> Result<Vec<String>> {
     query_rows(
         db,
