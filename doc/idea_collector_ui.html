@@ -243,6 +243,72 @@ small.ok{color:#2f7d4f}
 .dateRangeRow{display:flex;align-items:center;gap:8px;margin-top:6px}
 .dateRangeRow input[type=date]{flex:1;padding:6px 9px}
 .hitBanner{padding:8px 11px;border-radius:8px;background:#eff7f4;color:#1d5c50;font-size:12.5px;margin-top:8px}
+/* TodoList workspace: checkable, due date, early stop, daily view */
+.todoHead{padding:0 9px 10px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.todoHead .switcher{margin:10px 0 8px}
+.todoQuickAdd{display:flex;gap:6px;margin:8px 0 4px;align-items:center}
+.todoQuickAdd input[type=text]{flex:1;height:34px;padding:4px 10px;font-size:13px}
+.todoQuickAdd input[type=date]{width:128px;flex:none;height:34px;padding:4px 7px;font-size:12px;color:var(--m)}
+.todoQuickAdd button{height:34px;padding:0 11px;font-size:13px;flex:none}
+.dayBar{display:flex;align-items:center;gap:4px;margin:6px 0 8px}
+.dayBar .dayNavBtn{width:28px;height:28px;padding:0;border:1px solid var(--line);border-radius:7px;font-size:15px;color:var(--m);flex:none}
+.dayBar .dayNavBtn:hover{border-color:var(--g);color:var(--g);background:var(--wash)}
+.dayBar .dayPickerWrap{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px}
+.dayBar input[type=date]{width:auto;padding:3px 7px;font-size:12.5px;border-color:transparent;background:#f4f8f6;font-weight:600;color:#1c302e;cursor:pointer}
+.dayBar input[type=date]:hover,.dayBar input[type=date]:focus{border-color:var(--g);background:white}
+.dayBar .todayBtn{height:28px;padding:0 9px;font-size:12px;border-radius:7px;flex:none}
+.weekStrip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:4px 0 10px}
+.weekDay{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:9px;border:1px solid transparent;background:#f7faf8;font-size:12px;color:#4a5e5a}
+.weekDay:hover{background:#eaf4ef;border-color:#c6e2d7}
+.weekDay.today{border-color:#9ec8bb;color:var(--g);font-weight:600}
+.weekDay.active{background:var(--g);color:white;border-color:var(--g);font-weight:600}
+.weekDay .wdName{font-size:10.5px;opacity:.78;line-height:1.2}
+.weekDay .wdNum{font-size:13.5px;line-height:1.3}
+.weekDay .wdDots{display:flex;gap:3px;height:5px;align-items:center;margin-top:1px}
+.weekDay .wdDot{width:5px;height:5px;border-radius:50%}
+.weekDay .wdDot.overdue{background:#d1433e}
+.weekDay .wdDot.pending{background:#188a7a}
+.weekDay .wdDot.done{background:#9eb2ad}
+.weekDay.active .wdDot.overdue{background:#ffb4ae}
+.weekDay.active .wdDot.pending{background:#9ff0d6}
+.weekDay.active .wdDot.done{background:#ffffff88}
+.todoProgress{margin:2px 0 4px}
+.todoProgress progress{width:100%;height:6px;accent-color:var(--g);display:block;margin-top:5px}
+.todoFilterRow{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.todoFilterRow button{padding:3px 9px;font-size:12px;border-radius:999px;border:1px solid #d4e0dc;background:white;color:#455a56}
+.todoFilterRow button.active{background:var(--wash);border-color:var(--g);color:var(--g);font-weight:600}
+.todoCard{display:flex;align-items:flex-start;gap:9px;padding:10px 10px;border-radius:10px;border:1px solid transparent;margin:3px 0;background:white;transition:background .15s,border-color .15s}
+.todoCard:hover{background:#f7faf9;border-color:var(--line)}
+.todoCard.selected{background:#e8f5f0;border-color:#b6ded0}
+.todoCard.state-done .todoTitle{text-decoration:line-through;color:#7c8f8b}
+.todoCard.state-stopped{background:#fafbfa;opacity:.88}
+.todoCard.state-stopped .todoTitle{color:#6f7e7b}
+.todoCheck{width:20px;height:20px;min-width:20px;padding:0;margin-top:2px;border-radius:6px;border:1.8px solid #9db4ae;background:white;color:white;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;line-height:1;flex:none;transition:all .15s}
+.todoCheck:hover{border-color:var(--g);background:var(--wash);color:var(--g)}
+.todoCheck.done{background:var(--g);border-color:var(--g);color:white}
+.todoCheck.stopped{background:#f3ede2;border-color:#c9a66b;color:#996c22}
+.todoBody{flex:1;min-width:0}
+.todoTitleBtn{display:block;width:100%;text-align:left;padding:0;background:none!important}
+.todoTitle{display:block;font-size:14px;font-weight:500;line-height:1.45;word-break:break-word;color:#1c302e}
+.todoMeta{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:5px}
+.dueBadge{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;padding:1px 7px;border-radius:6px;line-height:1.5;white-space:nowrap}
+.due-overdue{background:#fdeceb;color:#b4342f;font-weight:600}
+.due-today{background:var(--wash);color:var(--g);font-weight:600}
+.due-soon{background:#fdf3e1;color:#9a6209}
+.due-normal{background:#eef3f1;color:#4f6460}
+.due-none{background:#f3f5f4;color:#7a8b87}
+.due-done{background:#e7f4ee;color:#1a725a}
+.due-stopped{background:#f5efe4;color:#8c6322}
+.todoStopNote{margin-top:4px;padding:4px 8px;border-radius:6px;background:#f6f3ec;color:#785d30;font-size:12px;line-height:1.5}
+.todoActions{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.todoActions button{padding:3px 7px;font-size:12px;color:#526662;border-radius:6px}
+.todoActions button:hover{background:#e4f1ec;color:var(--g)}
+.todoActions button.stopBtn:hover{background:#f8eedb;color:#8c5e14}
+.todoActions button.danger{color:#ad3934}
+.todoActions button.danger:hover{background:#fcebea;color:#a9322e}
+.todoCapOverdue{color:#b4342f;font-weight:600}
+.todoInlineCard{display:flex;align-items:flex-start;gap:9px;padding:8px 0;border-bottom:1px solid var(--line)}
+.todoInlineCard:last-child{border-bottom:0}
 </style>
 <aside><div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#106f60"/><path d="M7 18Q18 18 18 29Q7 29 7 18" fill="#95e4bd"/><path d="M13 17Q14 6 29 7Q28 22 19 23L24 13L17 19Z" fill="white"/></svg>拾念 <small>个人空间</small></div>
 <div class="cap side">工作台</div><div id="nav"></div><button id="tagManager" onclick="manageTags()">标签管理</button><div id="tags"></div>
@@ -351,6 +417,30 @@ paths['AI 报告']='M4 4h11l5 5v11H4zM15 4v5h5M8 13h8M8 17h5M8 9h3'
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="'+paths[k]+'"/></svg>'
 for(let [id,k] of [['find','搜索'],['searchClear','清除'],['searchFilterBtn','筛选'],['add','加'],['flash','闪存'],['archiveBox','思维存档'],['setup','设置'],['retrieveBtn','快捷复用']])$(id).insertAdjacentHTML('afterbegin',icon(k)+(id=='setup'?'设置':id=='archiveBox'?'思维存档':''))
 const now=Date.now(),day=86400000,key='idea-demo-v1',q=$('q'),m=$('modal')
+function fmtDay(ms){
+ const d=new Date(ms)
+ return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+}
+function todoObj(text,opts={}){
+ const status=opts.status==='done'||opts.status==='stopped'?opts.status:'active'
+ return {
+  id:opts.id||('td-'+Math.random().toString(36).slice(2,9)),
+  text:String(text||'').trim(),
+  status,
+  dueDate:opts.dueDate||'',
+  createdAt:opts.createdAt||Date.now(),
+  completedAt:status==='done'?(opts.completedAt||Date.now()):null,
+  stoppedAt:status==='stopped'?(opts.stoppedAt||Date.now()):null,
+  stopReason:status==='stopped'?(opts.stopReason||''):''
+ }
+}
+function normalizeTask(t,fallbackTime=now){
+ if(t&&typeof t==='object')return todoObj(t.text,t)
+ const raw=String(t||'')
+ const st=raw.startsWith('✓ ')?'done':'active'
+ const txt=raw.replace(/^(✓ |▶ )/,'')
+ return todoObj(txt,{status:st,createdAt:fallbackTime,completedAt:st==='done'?fallbackTime:null})
+}
 function item(id,title,body,note,src,tags,type,age){return {id,title,body,note,src,tags,type,time:now-age*60000,status:'未整理',tasks:[]}}
 let data=[
 item(1,'Agent 为什么会遗忘架构约束？','上下文压缩之后，Agent 还能记住项目最初的设计约束吗？\n\n今天在重构登录模块时，第二轮方案又引入了已经明确排除的全局状态。想弄清楚，约束是在压缩时被省略了，还是在生成方案时没有被引用。','下次保留压缩前后的两份上下文，用同一个任务做对照。先检查约束是否还在，再比较实现方案。','Codex',['Agent','架构设计'],'问题',8),
@@ -363,7 +453,11 @@ item(7,'整理旧项目的说明文档','保留常用命令与依赖清单。','
 data[0].star=data[3].star=true
 data[0].summary='核心疑问：上下文压缩后 Agent 仍引入已排除的全局状态，需通过对照压缩前后上下文来定位问题发生在压缩阶段还是引用阶段。'
 data[0].context={project:'mind-extensions',session_ref:'codex-2026-04-12',location:'src/auth/session.ts'}
-data[1].tasks=['梳理两个项目的登录流程','▶ 对比两个项目的 Cookie 作用域']
+data[1].tasks=[
+ todoObj('梳理两个项目的登录流程',{dueDate:fmtDay(now),createdAt:now-2*3600000}),
+ todoObj('对比两个项目的 Cookie 作用域',{dueDate:fmtDay(now+day),createdAt:now-3600000}),
+ todoObj('评估自建 SSO 网关的迁移成本',{status:'stopped',dueDate:fmtDay(now+3*day),createdAt:now-day,stoppedAt:now-1800000,stopReason:'团队决定优先复用现有 Token，暂停网关改造'})
+]
 data[2].alarm=now+day;data[2].alarmMethod='default';data[2].alarmRepeat='weekly';data[2].alarmState='scheduled'
 data[3].format='markdown';data[3].sourceUrl='https://example.com/design-notes/progressive-disclosure'
 data[5].file=true
@@ -383,9 +477,19 @@ const demoAssets=[
 ]
 for(const [n,t,b,note,tags,type,star] of demoAssets){const x=item(n,t,b,note,'手动输入',tags,type,60*n);x.status='已整理';x.star=star;data.push(x)}
 const demoDailyTasks=[
- [14,'完成 LLM 闪存异步补标题与重试队列联调','1. 跑通 SQLite llm_job 持久化队列，重启自动恢复 running 状态任务。\n2. 增加 10 家常用提供商预设，填写 API Key 即可使用。\n3. 22 项 Rust 单测与集成测试全部通过。','后续可观察 DeepSeek 与本地 Ollama 的平均耗时。','VS Code',['开发'],'日常任务',42,['✓ 完成 llm.sql 表迁移与乐观锁防覆盖','✓ 补充详情页 AI 重拟标题与 AI 总结卡片']],
- [15,'排查 WebView2 弹窗焦点恢复偶发异常','部分 Windows 终端下快速记录浮窗关闭后未还原原窗口焦点，已通过记录前台 HWND 并在 hide 后延时恢复解决。','需要关注高 DPI 多屏下的定位偏移。','VS Code',['开发','架构设计'],'日常任务',1560,['✓ 复现并修复焦点恢复问题','▶ 补充多屏 DPI 定位回归验证']],
- [16,'整理 Q4 知识库同步与备份方案评审要点','确定继续坚持本地优先 SQLite WAL 架构；导入导出采用 manifest.json + 冲突跳过策略，暂不引入云端强耦合同步。','团队对“零外部依赖 + 可单文件备份”反馈非常正面。','手动输入',['产品灵感','架构设计'],'日常任务',12960,['✓ 输出方案评审纪要并同步相关方']]
+ [14,'完成 LLM 闪存异步补标题与重试队列联调','1. 跑通 SQLite llm_job 持久化队列，重启自动恢复 running 状态任务。\n2. 增加 10 家常用提供商预设，填写 API Key 即可使用。\n3. 22 项 Rust 单测与集成测试全部通过。','后续可观察 DeepSeek 与本地 Ollama 的平均耗时。','VS Code',['开发'],'日常任务',42,[
+  todoObj('完成 llm.sql 表迁移与乐观锁防覆盖',{status:'done',dueDate:fmtDay(now),createdAt:now-3*3600000,completedAt:now-50*60000}),
+  todoObj('补充详情页 AI 重拟标题与 AI 总结卡片',{status:'done',dueDate:fmtDay(now),createdAt:now-4*3600000,completedAt:now-25*60000}),
+  todoObj('整理 DeepSeek 与 Ollama 响应耗时对比表',{dueDate:fmtDay(now+2*day),createdAt:now-20*60000})
+ ]],
+ [15,'排查 WebView2 弹窗焦点恢复偶发异常','部分 Windows 终端下快速记录浮窗关闭后未还原原窗口焦点，已通过记录前台 HWND 并在 hide 后延时恢复解决。','需要关注高 DPI 多屏下的定位偏移。','VS Code',['开发','架构设计'],'日常任务',1560,[
+  todoObj('复现并修复焦点恢复问题',{status:'done',dueDate:fmtDay(now-day),createdAt:now-2*day,completedAt:now-day}),
+  todoObj('补充多屏 DPI 定位回归验证',{dueDate:fmtDay(now-day),createdAt:now-2*day})
+ ]],
+ [16,'整理 Q4 知识库同步与备份方案评审要点','确定继续坚持本地优先 SQLite WAL 架构；导入导出采用 manifest.json + 冲突跳过策略，暂不引入云端强耦合同步。','团队对“零外部依赖 + 可单文件备份”反馈非常正面。','手动输入',['产品灵感','架构设计'],'日常任务',12960,[
+  todoObj('输出方案评审纪要并同步相关方',{status:'done',dueDate:fmtDay(now-2*day),createdAt:now-4*day,completedAt:now-2*day}),
+  todoObj('整理长期本地备份的加密思路（无截止日）',{dueDate:'',createdAt:now-3*day})
+ ]]
 ]
 for(const [n,t,b,note,src,tgs,type,age,tks] of demoDailyTasks){const x=item(n,t,b,note,src,tgs,type,age);x.status='已整理';x.tasks=tks;data.push(x)}
 const reminderMethods={app:'仅应用内',popup:'应用内 + 桌面浮窗',system:'应用内 + Windows 通知'}
@@ -418,10 +522,6 @@ let reportSchedules={
  daily:{enabled:true,time:'18:30',types:['日常任务'],includeDoneTasks:true,autoSaveNote:false,pushBark:true},
  weekly:{enabled:true,weekday:'星期五',time:'17:30',types:['日常任务','问题'],includeDoneTasks:true,autoSaveNote:true,pushBark:true},
  monthly:{enabled:true,monthDay:'last',time:'18:00',types:['日常任务','知识','参考','想法'],includeDoneTasks:true,autoSaveNote:true,pushBark:false}
-}
-function fmtDay(ms){
- const d=new Date(ms)
- return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
 }
 let aiReports=[
  {
@@ -456,11 +556,243 @@ let reportFilter='all',reportId=aiReports[0].id,reportGenerating=false
 const planNames={重点关注:'添加重点关注',提醒:'新建提醒',待办:'新建待办'}
 let source=true,view='收件箱',id=1,rows=[],tags=[],filter={},draft='',why='',timer,memory=false,back,searchActive=false,searchFiltersOpen=false
 let mdPreview=false,assetTab='body',assetSelected='',aiBusy=null
+let todoView='day',todoDay=fmtDay(now),todoFilter='all'
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;agentPrefs=saved.agentPrefs||agentPrefs;libraryPrefs=saved.libraryPrefs||libraryPrefs;shortcutPrefs=saved.shortcutPrefs||shortcutPrefs;llmPrefs=saved.llmPrefs||llmPrefs;reportSchedules=saved.reportSchedules||reportSchedules;aiReports=saved.aiReports||aiReports;tags=saved.tags||[]}}catch{memory=true}
+data.forEach(x=>{x.tasks=(x.tasks||[]).map(t=>normalizeTask(t,x.time))})
 function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,reviewPrefs,reminderMethod,barkPrefs,agentPrefs,libraryPrefs,shortcutPrefs,llmPrefs,reportSchedules,aiReports}));memory=false}catch{memory=true}draw()}
-const taskState=t=>t.startsWith('✓ ')?'done':t.startsWith('▶ ')?'doing':'pending'
-const taskText=t=>t.replace(/^(✓ |▶ )/,'')
-const taskEncode=(text,st)=>st==='done'?'✓ '+text:st==='doing'?'▶ '+text:text
+const taskState=t=>typeof t==='string'?(t.startsWith('✓ ')?'done':'active'):(t?.status==='done'||t?.status==='stopped'?t.status:'active')
+const taskText=t=>typeof t==='string'?t.replace(/^(✓ |▶ )/,'') : String(t?.text||'')
+const taskDue=t=>typeof t==='object'&&t?.dueDate?t.dueDate:''
+function dayDiff(fromDay,toDay){return Math.round((parseDayStart(toDay)-parseDayStart(fromDay))/day)}
+function shiftDay(dayStr,offset){const [y,m,d]=dayStr.split('-').map(Number);const dt=new Date(y,m-1,d+offset);return fmtDay(dt.getTime())}
+function isTaskOverdue(t,refDay=localDay(0)){return taskState(t)==='active'&&!!taskDue(t)&&taskDue(t)<refDay}
+function shortMd(dayStr){return dayStr?dayStr.slice(5):''}
+function formatDueBadge(t){
+ const st=taskState(t),due=taskDue(t),today=localDay(0)
+ if(st==='done'){
+  if(!due)return {label:'已完成',cls:'due-done'}
+  const doneDay=t.completedAt?fmtDay(t.completedAt):''
+  if(doneDay&&doneDay<due)return {label:`提前完成 · 原截止 ${shortMd(due)}`,cls:'due-done'}
+  return {label:`截止 ${shortMd(due)}`,cls:'due-done'}
+ }
+ if(st==='stopped'){
+  if(!due)return {label:'已停止',cls:'due-stopped'}
+  const stopDay=t.stoppedAt?fmtDay(t.stoppedAt):''
+  if(stopDay&&stopDay<due)return {label:`截止前停止 · 原截止 ${shortMd(due)}`,cls:'due-stopped'}
+  return {label:`已停止 · 原截止 ${shortMd(due)}`,cls:'due-stopped'}
+ }
+ if(!due)return {label:'无截止日',cls:'due-none'}
+ const diff=dayDiff(today,due)
+ if(diff<0)return {label:`已逾期 ${-diff} 天 · ${shortMd(due)}`,cls:'due-overdue'}
+ if(diff===0)return {label:'今天截止',cls:'due-today'}
+ if(diff===1)return {label:'明天截止',cls:'due-soon'}
+ if(diff<=3)return {label:`${diff} 天后截止 · ${shortMd(due)}`,cls:'due-soon'}
+ return {label:`${shortMd(due)} 截止`,cls:'due-normal'}
+}
+function todoMatchesDay(t,targetDay){
+ if(taskDue(t)===targetDay)return true
+ if(taskState(t)==='done'&&t.completedAt&&fmtDay(t.completedAt)===targetDay)return true
+ if(taskState(t)==='stopped'&&t.stoppedAt&&fmtDay(t.stoppedAt)===targetDay)return true
+ return false
+}
+function allTodoEntries(listRows=data.filter(x=>!x.deletedAt)){
+ return listRows.flatMap(x=>(x.tasks||[]).map((t,idx)=>({x,idx,t,st:taskState(t),text:taskText(t),due:taskDue(t)})))
+}
+function weekDaysAround(dayStr){
+ const [y,m,d]=dayStr.split('-').map(Number)
+ const base=new Date(y,m-1,d)
+ const wd=(base.getDay()+6)%7
+ const monday=new Date(y,m-1,d-wd)
+ const names=['一','二','三','四','五','六','日']
+ return names.map((name,i)=>{
+  const dt=new Date(monday.getFullYear(),monday.getMonth(),monday.getDate()+i)
+  return {name,day:fmtDay(dt.getTime()),num:dt.getDate()}
+ })
+}
+function setTodoView(mode){todoView=mode;draw()}
+function setTodoDay(d){if(!d)return;todoDay=d;todoView='day';draw()}
+function stepTodoDay(delta){todoDay=shiftDay(todoDay,delta);todoView='day';draw()}
+function setTodoFilter(f){todoFilter=f;draw()}
+function toggleTodoCheck(n,idx){
+ const x=data.find(v=>v.id===n);if(!x||!x.tasks[idx])return
+ const t=x.tasks[idx]=normalizeTask(x.tasks[idx],x.time)
+ if(t.status==='done'){t.status='active';t.completedAt=null;say('已重新打开待办')}
+ else if(t.status==='stopped'){t.status='active';t.stoppedAt=null;t.stopReason='';say('已恢复待办继续进行')}
+ else{t.status='done';t.completedAt=Date.now();say('已完成待办')}
+ save()
+}
+function resumeTodo(n,idx){
+ const x=data.find(v=>v.id===n);if(!x||!x.tasks[idx])return
+ const t=x.tasks[idx]=normalizeTask(x.tasks[idx],x.time)
+ t.status='active';t.stoppedAt=null;t.stopReason=''
+ save();say('已恢复该待办')
+}
+function postponeTodoToday(n,idx){
+ const x=data.find(v=>v.id===n);if(!x||!x.tasks[idx])return
+ const t=x.tasks[idx]=normalizeTask(x.tasks[idx],x.time)
+ t.dueDate=localDay(0)
+ save();say('已将截止日期顺延至今天')
+}
+function stopTodoModal(n,idx){
+ const x=data.find(v=>v.id===n);if(!x||!x.tasks[idx])return
+ const t=x.tasks[idx]=normalizeTask(x.tasks[idx],x.time)
+ const today=localDay(0),diff=t.dueDate?dayDiff(today,t.dueDate):null
+ const dueHint=t.dueDate?(diff>0?`原定截止 ${t.dueDate}（距截止还有 ${diff} 天）`:diff===0?`原定今日（${t.dueDate}）截止`:`原定截止 ${t.dueDate}（已逾期 ${-diff} 天）`):'未设置截止日期'
+ const quickReasons=['需求变更','方案替代','优先级调整','不再需要']
+ pop('在截止日期前停止待办',`
+  <p><b>${esc(t.text)}</b></p>
+  <small>${esc(dueHint)}</small>
+  <label for="stopReason">停止原因（可选）</label>
+  <input autofocus id="stopReason" value="${esc(t.stopReason||'')}" placeholder="例如：改用其他方案、需求已取消…">
+  <div class="chipGroup" style="margin-top:8px">${quickReasons.map(r=>`<button type="button" class="chipBtn" onclick="$('stopReason').value='${r}';$('stopReason').focus()">${r}</button>`).join('')}</div>
+  <p class="muted" style="font-size:12.5px;margin-top:10px">停止后该待办将保留在历史与按天记录中，不再计入逾期提醒，随时可恢复继续。</p>`,()=>{
+   t.status='stopped';t.stoppedAt=Date.now();t.completedAt=null;t.stopReason=$('stopReason').value.trim()
+   save();say('已提前停止该待办')
+  },'确认停止')
+}
+function editTodoModal(n,idx){
+ const x=data.find(v=>v.id===n);if(!x||!x.tasks[idx])return
+ const t=x.tasks[idx]=normalizeTask(x.tasks[idx],x.time)
+ pop('编辑待办与截止日期',`
+  <label for="editTodoText">待办内容</label>
+  <input autofocus required id="editTodoText" value="${esc(t.text)}">
+  <label for="editTodoDue">截止日期（留空表示不设截止日期）</label>
+  <div class="row" style="gap:8px"><input type="date" id="editTodoDue" value="${esc(t.dueDate||'')}" style="flex:1"><button type="button" class="outline" onclick="$('editTodoDue').value=''">清除日期</button></div>
+  <div class="chipGroup" style="margin-top:8px">
+   <button type="button" class="chipBtn" onclick="$('editTodoDue').value=localDay(0)">今天</button>
+   <button type="button" class="chipBtn" onclick="$('editTodoDue').value=localDay(1)">明天</button>
+   <button type="button" class="chipBtn" onclick="$('editTodoDue').value=localDay(3)">3 天后</button>
+   <button type="button" class="chipBtn" onclick="$('editTodoDue').value=localDay(7)">7 天后</button>
+  </div>`,()=>{
+   const text=$('editTodoText').value.trim();if(!text)return false
+   t.text=text;t.dueDate=$('editTodoDue').value||''
+   save();say('已更新待办')
+  },'保存')
+}
+function quickAddTodo(e){
+ e.preventDefault()
+ const text=$('todoQuickInput').value.trim()
+ if(!text)return
+ const due=$('todoQuickDue').value||''
+ const n=nextItemId()
+ const x=item(n,text,text,'','手动输入',[],'日常任务',0)
+ x.time=Date.now()
+ x.tasks=[todoObj(text,{dueDate:due,createdAt:x.time})]
+ data.unshift(x)
+ id=n
+ save()
+ say(due?`已添加待办 · 截止 ${due}`:'已添加待办')
+}
+function renderTodoCard(e,inline=false){
+ const t=e.t,st=e.st,badge=formatDueBadge(t),today=localDay(0)
+ const overdue=isTaskOverdue(t,today)
+ const checkSymbol=st==='done'?'✓':st==='stopped'?'—':''
+ const checkTitle=st==='done'?'取消勾选（重新打开）':st==='stopped'?'点击恢复继续':'勾选完成'
+ const actionsHtml=st==='active'
+  ?`${overdue?`<button type="button" onclick="postponeTodoToday(${e.x.id},${e.idx})">顺延到今天</button>`:''}<button type="button" onclick="editTodoModal(${e.x.id},${e.idx})">改截止日</button><button type="button" class="stopBtn" onclick="stopTodoModal(${e.x.id},${e.idx})">提前停止</button><button type="button" class="danger right" onclick="removeItem(${e.x.id},'task',${e.idx})">删除</button>`
+  :st==='done'
+  ?`<button type="button" onclick="toggleTodoCheck(${e.x.id},${e.idx})">重开</button><button type="button" onclick="editTodoModal(${e.x.id},${e.idx})">编辑</button><button type="button" class="danger right" onclick="removeItem(${e.x.id},'task',${e.idx})">删除</button>`
+  :`<button type="button" onclick="resumeTodo(${e.x.id},${e.idx})">恢复继续</button><button type="button" onclick="editTodoModal(${e.x.id},${e.idx})">改截止日</button><button type="button" class="danger right" onclick="removeItem(${e.x.id},'task',${e.idx})">删除</button>`
+ const wrapClass=inline?`todoInlineCard state-${st}`:`todoCard state-${st} ${e.x.id===id?'selected':''}`
+ return `<div class="${wrapClass}">
+  <button type="button" class="todoCheck ${st}" aria-pressed="${st==='done'}" title="${checkTitle}" aria-label="${checkTitle}" onclick="toggleTodoCheck(${e.x.id},${e.idx})">${checkSymbol}</button>
+  <div class="todoBody">
+   ${inline?`<span class="todoTitle">${esc(e.text)}</span>`:`<button type="button" class="todoTitleBtn" onclick="pick(${e.x.id})"><span class="todoTitle">${esc(e.text)}</span></button>`}
+   <div class="todoMeta">
+    <span class="dueBadge ${badge.cls}">${esc(badge.label)}</span>
+    ${!inline?`<small class="line" style="margin:0">来源 · ${esc(title(e.x))}</small>`:''}
+   </div>
+   ${st==='stopped'&&t.stopReason?`<div class="todoStopNote">停止原因：${esc(t.stopReason)}</div>`:''}
+   <div class="todoActions">${actionsHtml}</div>
+  </div>
+ </div>`
+}
+function renderTodoInline(x){
+ return (x.tasks||[]).map((raw,idx)=>{
+  const t=normalizeTask(raw,x.time)
+  return renderTodoCard({x,idx,t,st:taskState(t),text:taskText(t),due:taskDue(t)},true)
+ }).join('')
+}
+function renderTodoHead(){
+ const all=allTodoEntries(),today=localDay(0)
+ const defaultQuickDue=todoView==='day'?todoDay:today
+ let subHtml=''
+ if(todoView==='day'){
+  const week=weekDaysAround(todoDay)
+  const dayLabel=todoDay===today?'今天':todoDay===shiftDay(today,-1)?'昨天':todoDay===shiftDay(today,1)?'明天':''
+  const dayItems=all.filter(e=>todoMatchesDay(e.t,todoDay))
+  const doneCnt=dayItems.filter(e=>e.st==='done').length
+  const stopCnt=dayItems.filter(e=>e.st==='stopped').length
+  const activeCnt=dayItems.filter(e=>e.st==='active').length
+  const overdueCnt=todoDay===today?all.filter(e=>isTaskOverdue(e.t,today)).length:0
+  const totalNeed=activeCnt+doneCnt
+  subHtml=`<div class="dayBar">
+   <button type="button" class="dayNavBtn" title="上一天" aria-label="上一天" onclick="stepTodoDay(-1)">‹</button>
+   <div class="dayPickerWrap"><input type="date" aria-label="选择查看日期" value="${esc(todoDay)}" onchange="setTodoDay(this.value)">${dayLabel?`<span class="pill">${dayLabel}</span>`:''}</div>
+   <button type="button" class="dayNavBtn" title="下一天" aria-label="下一天" onclick="stepTodoDay(1)">›</button>
+   ${todoDay!==today?`<button type="button" class="outline todayBtn" onclick="setTodoDay(localDay(0))">回到今天</button>`:''}
+  </div>
+  <div class="weekStrip">${week.map(w=>{
+   const wEntries=all.filter(e=>todoMatchesDay(e.t,w.day))
+   const hasOverdue=w.day<today&&wEntries.some(e=>e.st==='active')
+   const hasPending=wEntries.some(e=>e.st==='active')&&!hasOverdue
+   const hasDone=wEntries.some(e=>e.st==='done'||e.st==='stopped')
+   return `<button type="button" class="weekDay ${w.day===todoDay?'active':''} ${w.day===today?'today':''}" onclick="setTodoDay('${w.day}')"><span class="wdName">周${w.name}</span><span class="wdNum">${w.num}</span><span class="wdDots">${hasOverdue?'<i class="wdDot overdue" title="有逾期"></i>':''}${hasPending?'<i class="wdDot pending" title="有待办"></i>':''}${hasDone?'<i class="wdDot done" title="已完成/停止"></i>':''}</span></button>`
+  }).join('')}</div>
+  <div class="todoProgress">
+   <div class="row between"><small>当日完成 ${doneCnt} / ${totalNeed}${stopCnt?` · 已提前停止 ${stopCnt}`:''}${overdueCnt?` · 逾期 ${overdueCnt}`:''}</small><small>${totalNeed?Math.round(doneCnt/totalNeed*100)+'%':'—'}</small></div>
+   <progress aria-label="当日待办进度" value="${doneCnt}" max="${totalNeed||1}"></progress>
+  </div>`
+ }else{
+  const counts={all:all.length,active:all.filter(e=>e.st==='active').length,done:all.filter(e=>e.st==='done').length,stopped:all.filter(e=>e.st==='stopped').length}
+  subHtml=`<div class="todoFilterRow">${[['all','全部'],['active','进行中'],['done','已完成'],['stopped','已停止']].map(([k,l])=>`<button type="button" class="${todoFilter===k?'active':''}" onclick="setTodoFilter('${k}')">${l} · ${counts[k]}</button>`).join('')}</div>`
+ }
+ return `<div class="todoHead">
+  <div class="row between"><h2>待办</h2><button class="primary" onclick="planNew('待办')">${icon('加')}新建待办</button></div>
+  <div class="switcher">
+   <button type="button" class="${todoView==='day'?'active':''}" onclick="setTodoView('day')">按天查看</button>
+   <button type="button" class="${todoView==='all'?'active':''}" onclick="setTodoView('all')">全部清单</button>
+  </div>
+  <form class="todoQuickAdd" onsubmit="quickAddTodo(event)">
+   <input type="text" id="todoQuickInput" placeholder="快速添加一条待办，回车保存…" aria-label="快速添加待办">
+   <input type="date" id="todoQuickDue" value="${esc(defaultQuickDue)}" title="设置截止日期（可留空）" aria-label="截止日期">
+   <button type="submit" class="outline">添加</button>
+  </form>
+  ${subHtml}
+ </div>`
+}
+function renderTodoList(listRows){
+ const all=allTodoEntries(listRows),today=localDay(0)
+ if(todoView==='day'){
+  const sections=[]
+  if(todoDay===today){
+   const overdue=all.filter(e=>isTaskOverdue(e.t,today)).sort((a,b)=>a.due.localeCompare(b.due))
+   if(overdue.length)sections.push({title:'已逾期（待处理）',cls:'todoCapOverdue',items:overdue})
+  }
+  const matched=all.filter(e=>todoMatchesDay(e.t,todoDay))
+  const active=matched.filter(e=>e.st==='active')
+  const done=matched.filter(e=>e.st==='done')
+  const stopped=matched.filter(e=>e.st==='stopped')
+  if(active.length)sections.push({title:todoDay===today?'今日待办':`${shortMd(todoDay)} 待办`,cls:'',items:active})
+  if(done.length)sections.push({title:'已完成',cls:'',items:done})
+  if(stopped.length)sections.push({title:'已提前停止',cls:'',items:stopped})
+  if(!sections.length){
+   return `<div class="empty" style="margin:10vh 0"><p>${todoDay} 暂无待办安排</p><button class="outline" onclick="$('todoQuickInput')?.focus()">为这天添加一条待办</button></div>`
+  }
+  return sections.map(s=>`<div class="cap ${s.cls}">${s.title} · ${s.items.length}</div>`+s.items.map(e=>renderTodoCard(e,false)).join('')).join('')
+ }
+ const filtered=all.filter(e=>todoFilter==='all'||e.st===todoFilter)
+ if(!filtered.length)return `<div class="empty" style="margin:10vh 0"><p>当前筛选下暂无待办</p><button class="outline" onclick="setTodoFilter('all')">查看全部待办</button></div>`
+ const groups=[
+  {title:'已逾期',cls:'todoCapOverdue',items:filtered.filter(e=>isTaskOverdue(e.t,today)).sort((a,b)=>a.due.localeCompare(b.due))},
+  {title:'今天截止',cls:'',items:filtered.filter(e=>e.st==='active'&&e.due===today)},
+  {title:'即将到期',cls:'',items:filtered.filter(e=>e.st==='active'&&e.due>today).sort((a,b)=>a.due.localeCompare(b.due))},
+  {title:'无截止日期',cls:'',items:filtered.filter(e=>e.st==='active'&&!e.due)},
+  {title:'已完成',cls:'',items:filtered.filter(e=>e.st==='done').sort((a,b)=>(b.t.completedAt||0)-(a.t.completedAt||0))},
+  {title:'已提前停止',cls:'',items:filtered.filter(e=>e.st==='stopped').sort((a,b)=>(b.t.stoppedAt||0)-(a.t.stoppedAt||0))}
+ ].filter(g=>g.items.length)
+ return groups.map(g=>`<div class="cap ${g.cls}">${g.title} · ${g.items.length}</div>`+g.items.map(e=>renderTodoCard(e,false)).join('')).join('')
+}
 const alarmStateOf=x=>{
  if(!x.alarm)return ''
  if(x.alarmState==='inactive'||x.alarmState==='done')return x.alarmState
@@ -516,7 +848,10 @@ function clearSummary(n){
 }
 function setTaskState(n,index,next){
  const x=data.find(v=>v.id===n);if(!x||!x.tasks[index])return
- x.tasks[index]=taskEncode(taskText(x.tasks[index]),next)
+ const t=x.tasks[index]=normalizeTask(x.tasks[index],x.time)
+ if(next==='done'){t.status='done';t.completedAt=Date.now()}
+ else if(next==='stopped'){t.status='stopped';t.stoppedAt=Date.now()}
+ else{t.status='active';t.completedAt=null;t.stoppedAt=null;t.stopReason=''}
  save()
 }
 function setAssetTab(t){assetTab=t;draw()}
@@ -731,8 +1066,9 @@ $('local').textContent=memory?'仅本次会话':'本地原型'
 tags=[...new Set([...tags,...data.flatMap(x=>x.tags)])]
 const reviewDue=data.filter(x=>!x.arch&&!x.deletedAt&&x.next_review&&x.next_review<=localDay()).length
 const alarmDue=data.filter(x=>!x.deletedAt&&alarmStateOf(x)==='due').length
+const todoTodayDue=allTodoEntries().filter(e=>e.st==='active'&&e.due&&e.due<=localDay(0)).length
 syncSearchUI()
-$('nav').innerHTML=['收件箱','全部内容','快捷复用','重点关注','提醒','待办','周期回顾','AI 报告','归档','回收站'].map(v=>'<button class="'+(!searchActive&&v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='提醒'&&alarmDue?'<small>'+alarmDue+' 到期</small>':'')+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+(v==='AI 报告'?'<small class="right">'+aiReports.length+'</small>':'')+'</button>').join('')
+$('nav').innerHTML=['收件箱','全部内容','快捷复用','重点关注','提醒','待办','周期回顾','AI 报告','归档','回收站'].map(v=>'<button class="'+(!searchActive&&v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='提醒'&&alarmDue?'<small>'+alarmDue+' 到期</small>':'')+(v==='待办'&&todoTodayDue?'<small>'+todoTodayDue+' 待办</small>':'')+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+(v==='AI 报告'?'<small class="right">'+aiReports.length+'</small>':'')+'</button>').join('')
 $('tags').innerHTML=tags.map((t,i)=>'<button class="'+(!searchActive&&view=='#'+t?'active':'')+'" onclick="go(\'#\'+tags['+i+'])"><i class="dot" style="background:'+['#519889','#8785c7','#dca057','#628eb7'][i%4]+'"></i>'+esc(t)+'<small class="right">'+data.filter(x=>!x.arch&&!x.deletedAt&&x.tags.includes(t)).length+'</small></button>').join('')
 const managing=!searchActive&&view==='标签管理'
 document.body.classList.toggle('managing',managing)
@@ -757,7 +1093,7 @@ if(review){
 if(!s&&view==='快捷复用')rows.sort(assetSort)
 if(!s&&view==="回收站")rows.sort((a,b)=>b.deletedAt-a.deletedAt)
 if(alarms)rows.sort((a,b)=>a.alarm-b.alarm)
-let heading=s?'':review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():alarms?`<div class="row between listHeading"><h2>提醒</h2><button class="primary" onclick="planNew('提醒')">${icon('加')}新建提醒</button></div><button class="reminderDefaultsBtn" onclick="reminderDefaults()">${icon('设置')}默认提醒方式 · ${esc(resolveMethod('default'))}${barkPrefs.enabled&&barkPrefs.url?' + Bark':''}</button>`:planNames[view]?`<div class="row between listHeading"><h2>${esc(view)}</h2><button class="primary" onclick="planNew('${view}')">${icon('加')}${planNames[view]}</button></div>`:''
+let heading=s?'':review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():tasks?renderTodoHead():alarms?`<div class="row between listHeading"><h2>提醒</h2><button class="primary" onclick="planNew('提醒')">${icon('加')}新建提醒</button></div><button class="reminderDefaultsBtn" onclick="reminderDefaults()">${icon('设置')}默认提醒方式 · ${esc(resolveMethod('default'))}${barkPrefs.enabled&&barkPrefs.url?' + Bark':''}</button>`:planNames[view]?`<div class="row between listHeading"><h2>${esc(view)}</h2><button class="primary" onclick="planNew('${view}')">${icon('加')}${planNames[view]}</button></div>`:''
 if(!s&&view==='快捷复用')heading=reuseHeading()
 if(!s&&view==='收件箱'){
  const programs=new Set(rows.map(x=>x.src))
@@ -770,14 +1106,14 @@ if(!s&&view==='收件箱'){
 if(!rows.some(x=>x.id==id))id=rows[0]?.id
 let prev=''
 const searchHead=`<div class="searchHeading"><div class="row between listHeading"><div class="row searchHeadingTitle"><h2>搜索结果</h2><small>${rows.length} 条</small></div><span class="searchScope">全部 · 含归档</span></div><div class="row searchFilters">${choose('来源',[...new Set(data.filter(x=>!x.deletedAt).map(x=>x.src))])}${choose('时间',['今天','最近七天'])}${choose('状态',['未整理','已整理','孵化','归档'])}${searchFilterCount()?'<button type="button" class="searchResetBtn" onclick="resetSearchFilters()">重置</button>':''}</div></div>`
-const listBody=(!rows.length&&!s&&filter.程序)?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:((alarms||tasks)&&rows.length?renderAgendaList(tasks,false,rows):rows.map(x=>{
+const listBody=(!rows.length&&!s&&filter.程序)?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:tasks?renderTodoList(rows):(alarms&&rows.length?renderAgendaList(false,false,rows):rows.map(x=>{
 let d=new Date(x.deletedAt||x.time),delta=Math.round((new Date().setHours(0,0,0,0)-new Date(x.deletedAt||x.time).setHours(0,0,0,0))/day),group=review?'本轮记录':delta==0?'今天':delta==1?'昨天':'更早',head=review||group==prev?'':'<div class="cap">'+group+'</div>';prev=group
 return (!s&&view==='快捷复用'?'':head)+`<div class="entry card ${!s&&view==='快捷复用'?'reuseEntry':''}">
  <button class="item ${x.id==id?'chosen':''}" onclick="pick(${x.id})">
  ${review?'<small class="reason">'+esc(reason(x))+'</small>':''}
  <b>${esc(title(x))}</b>
  <span class="line">${esc(s&&words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body)}</span>
- <small class="row">${!s&&view==='快捷复用'?esc(assetType(x))+' · ':''}${esc(x.src)}${x.format==='image'?'<span class="pill">图片</span>':''}${x.arch?' · 已归档':''}${hasActiveAlarm(x)?icon('提醒'):''}${x.tasks.some(t=>taskState(t)!=='done')?icon('待办'):''}
+ <small class="row">${!s&&view==='快捷复用'?esc(assetType(x))+' · ':''}${esc(x.src)}${x.format==='image'?'<span class="pill">图片</span>':''}${x.arch?' · 已归档':''}${hasActiveAlarm(x)?icon('提醒'):''}${x.tasks.some(t=>taskState(t)==='active')?icon('待办'):''}
  <time class="right">${delta>1?date(+d).split(' ')[0]:d.toTimeString().slice(0,5)}</time></small></button>
  ${x.deletedAt?'':starButton(x)+(!s&&view==='快捷复用'?`<button class="copyFast" onclick="copyAsset(${x.id})" title="复制内容">${icon('复制')}复制</button>`:'<div class="quickActions">'+miniButtons(x,false)+'</div>')}
  ${moreButton(x,x.deletedAt?'purge':'record')}</div>`
@@ -794,7 +1130,7 @@ $('detail').innerHTML='<button class="mobile" onclick="document.body.classList.r
 <div class="row wrap actions"><select aria-label="类型" onchange="setItemField('type',this.value)"><option value="">未分类</option>${itemTypes.map(t=>`<option value="${esc(t)}" ${assetType(x)===t?'selected':''}>${esc(t)}</option>`).join('')}${assetType(x)&&!itemTypes.includes(assetType(x))?`<option value="${esc(assetType(x))}" selected>${esc(assetType(x))}</option>`:''}</select>${x.arch?'':`<select aria-label="整理状态" onchange="setItemField('status',this.value)">${['未整理','已整理','孵化中'].map(s=>`<option value="${s}" ${(x.status==='孵化'?'孵化中':x.status)===s?'selected':''}>${s}</option>`).join('')}</select>`}${x.tags.map(t=>'<button class="pill tag" onclick="tagPicker()"># '+esc(t)+'</button>').join('')}<button class="outline" onclick="tagPicker()">＋ 添加标签</button></div>
 <div class="row wrap actions">${review||x.arch?'':`<button class="scheduleLink" onclick="planning=!planning;draw()">${icon('周期回顾')}${x.next_review?'下次回顾 · '+esc(x.next_review):x.next_review===null?'重新安排回顾':'安排回顾'}</button>`}<button onclick="say('原型演示 · 桌面版支持附加 PNG / JPEG / HTML / PDF 原件')">${icon('思维存档')}添加原件</button><button onclick="download()">导出</button>${x.format!=='image'&&x.body.trim()?`<button ${aiBusy?'disabled':''} onclick="runAi(${x.id},'title')">${icon('AI')}${isAiBusy(x.id,'title')?'生成标题中…':'AI 重拟标题'}</button><button ${aiBusy?'disabled':''} onclick="runAi(${x.id},'summary')">${icon('AI')}${isAiBusy(x.id,'summary')?'生成总结中…':x.summary?'AI 重新总结':'AI 总结'}</button>`:''}</div>
 ${x.tasks.length||x.alarm?`<details class="links" ${tasks||alarms?'open':''}><summary>${x.alarm?'提醒 · '+date(x.alarm)+(repeatLabel(x.alarmRepeat)?' · '+repeatLabel(x.alarmRepeat):''):''} ${x.tasks.length?'待办 · '+x.tasks.length+' 条':''}</summary>
-${x.alarm?renderAgendaList(false,true,[x]):''}${x.tasks.length?renderAgendaList(true,true,[x]):''}</details>`:''}
+${x.alarm?renderAgendaList(false,true,[x]):''}${x.tasks.length?renderTodoInline(x):''}</details>`:''}
 ${(review?later:planning&&!x.arch)?reviewPlan(x):''}
 ${reusable(x)?`<div class="row between reuseBanner"><div><b>${esc(assetType(x))} · 可复用内容</b><br><small>复制原文即可使用，不自动执行、不调用模型。</small></div><button class="outline" onclick="quickRetrieve(${x.id})">快速调用</button></div>`:''}
 ${x.summary?`<div class="aiSummary"><div class="row between aiSummaryHead"><b class="row">${icon('AI')}AI 总结</b><div class="row aiSummaryActions"><button type="button" ${aiBusy?'disabled':''} onclick="runAi(${x.id},'summary')">${isAiBusy(x.id,'summary')?'生成中…':'重新生成'}</button><button type="button" ${aiBusy?'disabled':''} onclick="clearSummary(${x.id})">移除</button></div></div><div class="aiSummaryBody">${esc(x.summary)}</div></div>`:''}
@@ -865,7 +1201,7 @@ function buildReportMarkdown(period,fromStr,toStr,types,tag,matched,doneTasks,in
  }
  const nextHead=period==='daily'?'明日计划建议':period==='weekly'?'下周重点建议':'下月方向建议'
  md+=`\n## ${nextHead}\n`
- const openTasks=matched.flatMap(x=>x.tasks.filter(t=>taskState(t)!=='done').map(taskText))
+ const openTasks=matched.flatMap(x=>x.tasks.filter(t=>taskState(t)==='active').map(taskText))
  if(openTasks.length){
   for(const t of openTasks.slice(0,5))md+=`- 跟进未完成事项：${t}\n`
  }else{
@@ -1185,17 +1521,19 @@ function planNew(kind){
    const srcBanner=existing?`<p class="line">来源 · ${esc(title(existing))} <button type="button" class="linkBtn" id="planRepick">重新选择</button></p>`:''
    const descField=(!existing||kind==='待办')?`<label>${kind==='待办'?'待办内容':kind==='提醒'?'提醒内容':'关注内容'}<input autofocus required id="planDesc" value="${esc(existing?title(existing):'')}" placeholder="${kind==='待办'?'要做什么？':kind==='提醒'?'要提醒什么？':'输入要重点关注的内容…'}"></label>${!existing?'<small>将同时保存一条收件箱记录，取消关注、待办或提醒会保留原文。</small>':''}`:''
    const noteField=!existing&&kind==='重点关注'?`<label>备注（可选）<input id="planNote" placeholder="为什么重点关注？"></label>`:!existing&&kind==='待办'?`<label>背景说明（可选）<textarea id="planBody" rows="3" placeholder="留空则使用行动描述作为原文"></textarea></label>`:''
+   const todoDueField=kind==='待办'?`<label>截止日期（可选，留空表示不设截止日）<div class="row" style="gap:8px;margin-top:4px"><input type="date" id="planDue" value="${esc(todoView==='day'?todoDay:localDay(0))}" style="flex:1"><button type="button" class="outline" onclick="$('planDue').value=''">不设日期</button></div></label>
+   <div class="chipGroup" style="margin-top:6px"><button type="button" class="chipBtn" onclick="$('planDue').value=localDay(0)">今天</button><button type="button" class="chipBtn" onclick="$('planDue').value=localDay(1)">明天</button><button type="button" class="chipBtn" onclick="$('planDue').value=localDay(3)">3 天后</button><button type="button" class="chipBtn" onclick="$('planDue').value=localDay(7)">7 天后</button></div>`:''
    const d=Date.now()+3600000
    const reminderFields=kind==='提醒'?`<label>本地提醒时间<input type="datetime-local" id="planWhen" required value="${localInput(d)}"></label>
    <div class="row wrap" style="margin-top:6px"><button type="button" class="outline" onclick="$('planWhen').value=localInput(Date.now()+600000)">10 分钟后</button><button type="button" class="outline" onclick="$('planWhen').value=localInput(Date.now()+3600000)">1 小时后</button><button type="button" class="outline" onclick="$('planWhen').value=localInput(Date.now()+86400000)">24 小时后</button></div>
    <label>循环提醒<select id="planRepeat">${Object.entries(reminderRepeats).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
    <label>提醒方式<select id="planMethod"><option value="default">跟随默认 · ${esc(resolveMethod('default'))}</option>${Object.entries(reminderMethods).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label>`:''
-   bodyHtml=srcBanner+descField+noteField+reminderFields
+   bodyHtml=srcBanner+descField+todoDueField+noteField+reminderFields
   }
   pop(titleText,modeBar+bodyHtml,mode==='pick'&&!existing?null:()=>{
    if(existing){
     if(kind==='重点关注'){existing.star=true;save();go('重点关注',existing.id);say('已加入重点关注');return}
-    if(kind==='待办'){const act=$('planDesc').value.trim();if(!act)return false;existing.tasks.push(act);save();go('待办',existing.id);say('已创建待办');return}
+    if(kind==='待办'){const act=$('planDesc').value.trim();if(!act)return false;const due=$('planDue')?.value||'';existing.tasks.push(todoObj(act,{dueDate:due,createdAt:Date.now()}));if(due)todoDay=due;save();go('待办',existing.id);say('已创建待办');return}
     if(kind==='提醒'){
      const ts=+new Date($('planWhen').value);if(!(ts>Date.now())){alert('请选择未来时间');return false}
      existing.alarm=ts;existing.alarmMethod=$('planMethod').value;existing.alarmRepeat=$('planRepeat').value;existing.alarmState='scheduled';delete existing.notified
@@ -1207,7 +1545,8 @@ function planNew(kind){
    if(kind==='重点关注'){
     const x=item(n,'',desc,$('planNote')?.value||'','手动输入',[],'',0);x.time=Date.now();x.star=true;data.unshift(x);save();go('重点关注',n);say('已加入重点关注')
    }else if(kind==='待办'){
-    const x=item(n,desc,$('planBody')?.value.trim()||desc,'','手动输入',[],'',0);x.time=Date.now();x.tasks=[desc];data.unshift(x);save();go('待办',n);say('已创建待办')
+    const due=$('planDue')?.value||''
+    const x=item(n,desc,$('planBody')?.value.trim()||desc,'','手动输入',[],'日常任务',0);x.time=Date.now();x.tasks=[todoObj(desc,{dueDate:due,createdAt:x.time})];data.unshift(x);if(due)todoDay=due;save();go('待办',n);say('已创建待办')
    }else if(kind==='提醒'){
     const ts=+new Date($('planWhen').value);if(!(ts>Date.now())){alert('请选择未来时间');return false}
     const x=item(n,desc,desc,'','手动输入',[],'',0);x.time=Date.now();x.alarm=ts;x.alarmMethod=$('planMethod').value;x.alarmRepeat=$('planRepeat').value;x.alarmState='scheduled';data.unshift(x);save();go('提醒',n);say('已设置提醒')
@@ -1264,7 +1603,7 @@ function showActions(anchor,normal,onNormal,danger,onDanger,extra=[]){
 window.addEventListener('resize',()=>actions.close())
 function moreButton(x,kind,index){
  const name={record:'记录',task:'待办',alarm:'提醒',purge:'已删除记录'}[kind]
- return `<button class="more" type="button" title="更多操作" aria-haspopup="dialog" aria-label="${name}更多操作 · ${esc(index==null?title(x):x.tasks[index])}" onclick="itemActions(this,${x.id},'${kind}',${index??-1})">•••</button>`
+ return `<button class="more" type="button" title="更多操作" aria-haspopup="dialog" aria-label="${name}更多操作 · ${esc(index==null?title(x):taskText(x.tasks[index]))}" onclick="itemActions(this,${x.id},'${kind}',${index??-1})">•••</button>`
 }
 function itemActions(anchor,n,kind,index){
  const name={record:'删除记录',task:'删除待办',alarm:'取消提醒',purge:'永久删除'}[kind]
@@ -1314,7 +1653,7 @@ function removeItem(n,kind='record',index=-1){
  const label=task?'删除待办':alarm?'取消提醒':purge?'永久删除':'移入回收站'
  const impact=task?'仅删除所选待办，保留来源记录及其他待办。':alarm?'仅取消 '+date(x.alarm)+' 的提醒，保留来源记录。':
  purge?'将永久删除这条记录及其关联的待办和提醒，无法恢复。':'记录将从全部列表和搜索中移除。关联的 '+x.tasks.length+' 条待办会一并移入回收站，提醒将暂停。可在回收站还原。'
- const choices=task?x.tasks.map((t,i)=>index<0||i===index?`<label class="row"><input type="radio" name="target" value="${i}" ${index===i||x.tasks.length===1?'checked':''} required> ${esc(t)}</label>`:'').join(''):''
+ const choices=task?x.tasks.map((t,i)=>index<0||i===index?`<label class="row"><input type="radio" name="target" value="${i}" ${index===i||x.tasks.length===1?'checked':''} required> ${esc(taskText(t))}</label>`:'').join(''):''
  pop(label+'？',`<div class="confirmBody"><b>${esc(title(x))}</b>${choices}<p>${impact}</p><div id="removalError" role="alert"></div></div>`,()=>{
    const ok=commitRemoval(()=>{
     if(task)x.tasks.splice(Number(m.querySelector('input:checked').value),1)
@@ -1549,8 +1888,18 @@ function tagPage(){
 function edit(){let x=current()
 pop('编辑记录',`<label>标题<input id="title" value="${esc(x.title)}"></label><label>原文<textarea required id="body" rows="5">${esc(x.body)}</textarea></label><label>我的思考<textarea id="why">${esc(x.note)}</textarea></label><label>标签（用逗号分隔）<input id="labels" value="${esc(x.tags.join('，'))}"></label><label>类型 <input id="type" list="itemTypes" value="${esc(x.type)}"><datalist id="itemTypes">${itemTypes.map(v=>`<option value="${v}">`).join('')}</datalist></label>整理状态 <select id="status" ${x.arch?'disabled':''}>${['未整理','已整理','孵化中'].map(v=>'<option '+(v==(x.status==='孵化'?'孵化中':x.status)?'selected':'')+'>'+v+'</option>').join('')}</select>`,()=>{if(!$('body').value.trim()){alert('正文不能为空');return false}const labels=canonical($('labels').value.split(/[,，]/));if(labels.some(tagError)){alert('标签名称最多 32 个字符');return false}Object.assign(x,{title:$('title').value.trim(),body:$('body').value,note:$('why').value,type:$('type').value,status:$('status').value,tags:labels});save();say('已更新')})
 m.oncancel=e=>{if(m.querySelector(':is(input,textarea,select)[data-dirty]')&&!confirm('放弃本次编辑？'))e.preventDefault()};m.querySelector('form').oninput=e=>e.target.dataset.dirty=1}
-function task(n=id){let x=data.find(x=>x.id===n);pop('创建待办','<label>行动描述<input autofocus required id="action" value="'+esc(title(x))+'"></label><small>任务会关联当前记录，完成后保留原文。</small>',()=>{let v=$('action').value.trim();if(!v)return false;x.tasks.push(v);save();say('已创建待办')},'创建')}
-function toggle(i){let a=current().tasks;a[i]=a[i].startsWith('✓ ')?a[i].slice(2):'✓ '+a[i];save()}
+function task(n=id){
+ let x=data.find(x=>x.id===n)
+ pop('创建待办',`<label>行动描述<input autofocus required id="action" value="${esc(title(x))}"></label>
+ <label>截止日期（可选）<div class="row" style="gap:8px;margin-top:4px"><input type="date" id="actionDue" value="${esc(localDay(0))}" style="flex:1"><button type="button" class="outline" onclick="$('actionDue').value=''">不设日期</button></div></label>
+ <div class="chipGroup" style="margin-top:6px"><button type="button" class="chipBtn" onclick="$('actionDue').value=localDay(0)">今天</button><button type="button" class="chipBtn" onclick="$('actionDue').value=localDay(1)">明天</button><button type="button" class="chipBtn" onclick="$('actionDue').value=localDay(3)">3 天后</button><button type="button" class="chipBtn" onclick="$('actionDue').value=localDay(7)">7 天后</button></div>
+ <small>任务会关联当前记录，完成或提前停止后均保留原文。</small>`,()=>{
+  let v=$('action').value.trim();if(!v)return false
+  x.tasks.push(todoObj(v,{dueDate:$('actionDue').value||'',createdAt:Date.now()}))
+  save();say('已创建待办')
+ },'创建')
+}
+function toggle(i){toggleTodoCheck(id,i)}
 function localInput(ts){const d=new Date(ts);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
 function doneAlarm(n=id){
  const x=data.find(v=>v.id===n)
