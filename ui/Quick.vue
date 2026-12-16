@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, nextTick } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { call, error } from './api'
+import { call, error, itemTypes } from './api'
 const content = ref(''),
   note = ref(''),
+  itemType = ref(''),
   app = ref(''),
   keep = ref(true),
   starred = ref(false),
@@ -29,12 +30,13 @@ async function finish(action: 'save' | 'hide' | 'discard') {
         request_id: crypto.randomUUID(),
         content: content.value,
         note: note.value,
+        type: itemType.value || undefined,
         keep: keep.value,
         plan: starred.value ? { op: 'star' } : undefined,
       })
     else await call('hide', { draft })
     if (!draft) {
-      content.value = note.value = ''
+      content.value = note.value = itemType.value = ''
       keep.value = true
       starred.value = false
     }
@@ -74,6 +76,10 @@ window.onkeydown = (e) => {
         <input type="checkbox" v-model="keep" />
         保留 {{ app }}
       </label>
+      <select v-model="itemType" :disabled="busy" aria-label="分类" style="padding: 5px 8px; font-size: 13px">
+        <option value="">不指定分类</option>
+        <option v-for="t in itemTypes" :key="t" :value="t">{{ t }}</option>
+      </select>
       <button class="right" :disabled="busy" @click="finish('discard')">丢弃</button>
       <button class="primary" :disabled="busy || !content.trim()" @click="finish('save')">保存　Ctrl + Enter</button>
     </div>

@@ -215,6 +215,34 @@ small.ok{color:#2f7d4f}
 .retryCard .line{margin:4px 0 8px}
 .exchangeRow{padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px}
 .exchangeRow:last-child{border-bottom:0}
+/* AI Reports workspace & category chips */
+.reportHead{padding:0 9px 12px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.reportHead .switcher{margin:10px 0 8px}
+.reportScheduleStrip{padding:9px 11px;border-radius:10px;background:#f2f8f5;border:1px solid #d4e8df;display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.reportScheduleStrip small{line-height:1.5}
+.reportBadges{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.pill.period-daily{background:#e3f3ec;color:#0e695c}
+.pill.period-weekly{background:#e6eefb;color:#2756a8}
+.pill.period-monthly{background:#f3ebfc;color:#6c3db5}
+.pill.subtle{background:#f1f4f3;color:#576966}
+.chipGroup{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chipBtn{padding:4px 10px;font-size:12.5px;border-radius:999px;border:1px solid #d4e0dc;background:white;color:#3d524e}
+.chipBtn:hover{border-color:var(--g);background:#f4faf7}
+.chipBtn.active{background:var(--wash);border-color:var(--g);color:var(--g);font-weight:600}
+.reportMetaCard{margin:12px 0 18px;padding:12px 15px;border-radius:10px;background:#f5f9f7;border:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 16px;font-size:12.5px;color:var(--m)}
+.reportMetaCard b{color:#1c302e;margin-right:4px}
+.reportPaper{padding:18px 22px;border-radius:12px;background:white;border:1px solid var(--line);box-shadow:0 2px 10px rgba(16,40,33,.03)}
+.reportPaper .markdown{margin:0}
+.reportSources{margin-top:18px;padding:12px 15px;border-radius:10px;background:#f8faf9;border:1px solid var(--line)}
+.reportSources summary{cursor:pointer;font-size:13px;font-weight:600;color:#35514c}
+.reportSourceList{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.reportSourceList button{justify-content:space-between;width:100%;padding:6px 9px;font-size:13px;border-radius:7px;text-align:left}
+.schedCard{padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fafcfb;margin:10px 0;display:flex;flex-direction:column;gap:8px}
+.schedCard.on{border-color:#b6ded0;background:#f6fbf9}
+.schedCard label{margin:0}
+.dateRangeRow{display:flex;align-items:center;gap:8px;margin-top:6px}
+.dateRangeRow input[type=date]{flex:1;padding:6px 9px}
+.hitBanner{padding:8px 11px;border-radius:8px;background:#eff7f4;color:#1d5c50;font-size:12.5px;margin-top:8px}
 </style>
 <aside><div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#106f60"/><path d="M7 18Q18 18 18 29Q7 29 7 18" fill="#95e4bd"/><path d="M13 17Q14 6 29 7Q28 22 19 23L24 13L17 19Z" fill="white"/></svg>拾念 <small>个人空间</small></div>
 <div class="cap side">工作台</div><div id="nav"></div><button id="tagManager" onclick="manageTags()">标签管理</button><div id="tags"></div>
@@ -319,6 +347,7 @@ paths['新建库']='M3 6h6l2 2h10v11H3zM12 11v6M9 14h6'
 paths['打开库']='M3 7h6l2 2h10v10H3zM3 11h18'
 paths['外链']='M15 3h6v6M10 14L21 3M18 13v6H5V6h6'
 paths['迁移']='M3 6h6l2 2h10v5M3 6v13h8M15 17h6m-2-2l2 2-2 2M19 14h-6m2-2l-2 2 2 2'
+paths['AI 报告']='M4 4h11l5 5v11H4zM15 4v5h5M8 13h8M8 17h5M8 9h3'
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="'+paths[k]+'"/></svg>'
 for(let [id,k] of [['find','搜索'],['searchClear','清除'],['searchFilterBtn','筛选'],['add','加'],['flash','闪存'],['archiveBox','思维存档'],['setup','设置'],['retrieveBtn','快捷复用']])$(id).insertAdjacentHTML('afterbegin',icon(k)+(id=='setup'?'设置':id=='archiveBox'?'思维存档':''))
 const now=Date.now(),day=86400000,key='idea-demo-v1',q=$('q'),m=$('modal')
@@ -353,6 +382,12 @@ const demoAssets=[
  [13,'技术方案设计模板','1. 目标与非目标\n2. 当前问题\n3. 约束条件\n4. 最小可行方案\n5. 风险与替代方案\n6. 验证与回滚','',['架构设计'],'模板',false]
 ]
 for(const [n,t,b,note,tags,type,star] of demoAssets){const x=item(n,t,b,note,'手动输入',tags,type,60*n);x.status='已整理';x.star=star;data.push(x)}
+const demoDailyTasks=[
+ [14,'完成 LLM 闪存异步补标题与重试队列联调','1. 跑通 SQLite llm_job 持久化队列，重启自动恢复 running 状态任务。\n2. 增加 10 家常用提供商预设，填写 API Key 即可使用。\n3. 22 项 Rust 单测与集成测试全部通过。','后续可观察 DeepSeek 与本地 Ollama 的平均耗时。','VS Code',['开发'],'日常任务',42,['✓ 完成 llm.sql 表迁移与乐观锁防覆盖','✓ 补充详情页 AI 重拟标题与 AI 总结卡片']],
+ [15,'排查 WebView2 弹窗焦点恢复偶发异常','部分 Windows 终端下快速记录浮窗关闭后未还原原窗口焦点，已通过记录前台 HWND 并在 hide 后延时恢复解决。','需要关注高 DPI 多屏下的定位偏移。','VS Code',['开发','架构设计'],'日常任务',1560,['✓ 复现并修复焦点恢复问题','▶ 补充多屏 DPI 定位回归验证']],
+ [16,'整理 Q4 知识库同步与备份方案评审要点','确定继续坚持本地优先 SQLite WAL 架构；导入导出采用 manifest.json + 冲突跳过策略，暂不引入云端强耦合同步。','团队对“零外部依赖 + 可单文件备份”反馈非常正面。','手动输入',['产品灵感','架构设计'],'日常任务',12960,['✓ 输出方案评审纪要并同步相关方']]
+]
+for(const [n,t,b,note,src,tgs,type,age,tks] of demoDailyTasks){const x=item(n,t,b,note,src,tgs,type,age);x.status='已整理';x.tasks=tks;data.push(x)}
 const reminderMethods={app:'仅应用内',popup:'应用内 + 桌面浮窗',system:'应用内 + Windows 通知'}
 const reminderDescs={app:'仅在拾念主窗口内显示到期提示。',popup:'托盘运行时弹出桌面浮窗提示（隐藏正文）。',system:'托盘运行时发送 Windows 系统通知（隐藏正文）。'}
 const reminderRepeats={none:'不重复',daily:'每日',weekdays:'工作日（周一至周五）',weekly:'每周',monthly:'每月'}
@@ -377,12 +412,52 @@ let shortcutPrefs={main:'Ctrl+Alt+M',flash:'Ctrl+Alt+C',quick:'Ctrl+Alt+I',retri
 let llmPrefs={enabled:true,autoTitle:true,provider:'deepseek',baseUrl:'',model:'',apiKey:'',withNotes:false}
 let llmQueue={pending:0,running:0,failed:0,lastError:''}
 let failedCaptures=[]
-const itemTypes=['想法','问题','知识','参考','资料','摘录','讨论','Prompt','代码','模板']
+const itemTypes=['日常任务','想法','问题','知识','参考','资料','摘录','讨论','Prompt','代码','模板']
+const reportPeriods={daily:'日报',weekly:'周报',monthly:'月报',custom:'自定义'}
+let reportSchedules={
+ daily:{enabled:true,time:'18:30',types:['日常任务'],includeDoneTasks:true,autoSaveNote:false,pushBark:true},
+ weekly:{enabled:true,weekday:'星期五',time:'17:30',types:['日常任务','问题'],includeDoneTasks:true,autoSaveNote:true,pushBark:true},
+ monthly:{enabled:true,monthDay:'last',time:'18:00',types:['日常任务','知识','参考','想法'],includeDoneTasks:true,autoSaveNote:true,pushBark:false}
+}
+function fmtDay(ms){
+ const d=new Date(ms)
+ return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+}
+let aiReports=[
+ {
+  id:'rep-daily-1',period:'daily',mode:'auto',
+  title:`每日日常任务日报 · ${fmtDay(now)}`,
+  from:fmtDay(now),to:fmtDay(now),
+  types:['日常任务'],tag:'',includeDoneTasks:true,
+  createdAt:now-20*60000,
+  sourceIds:[14],doneTaskCount:2,
+  content:`## 今日完成\n- **LLM 闪存异步队列联调完成**：落地 SQLite \`llm_job\` 持久化队列与重启恢复机制，22 项单测与集成测试全部通过。\n- **配置体验优化**：内置 10 家 LLM 提供商默认地址与模型，填写 API Key 即可使用。\n- **详情页 AI 增强**：补充 AI 重拟标题与独立「AI 总结」导读卡片。\n\n## 明日建议\n- 观察 DeepSeek 与本地 Ollama 的生成延迟与标题质量，微调 Prompt。\n- 推进周期自动报告与按分类筛选汇总的正式实现。`
+ },
+ {
+  id:'rep-weekly-1',period:'weekly',mode:'auto',
+  title:`本周工作与问题周报 · ${fmtDay(now-6*day)} ~ ${fmtDay(now)}`,
+  from:fmtDay(now-6*day),to:fmtDay(now),
+  types:['日常任务','问题'],tag:'',includeDoneTasks:true,
+  createdAt:now-3*3600000,
+  sourceIds:[14,15,1,2],doneTaskCount:3,
+  content:`## 本周核心产出\n- **AI 能力底座落地**：完成本地 SQLite 异步任务队列、乐观锁防覆盖及详情页 AI 标题/总结能力。\n- **桌面体验稳定性**：修复 WebView2 快速浮窗关闭后焦点未还原的偶发问题。\n\n## 待推进与技术疑问\n- **多屏高 DPI 验证**：继续验证浮窗在多显示器不同缩放比例下的定位表现。\n- **架构约束追踪**：对照上下文压缩前后的 Agent 输出，定位登录重构中约束遗忘的原因。\n- **Session 复用评估**：梳理两项目登录流程与 Cookie 作用域。`
+ },
+ {
+  id:'rep-monthly-1',period:'monthly',mode:'auto',
+  title:`本月沉淀与知识月报 · ${fmtDay(now-29*day)} ~ ${fmtDay(now)}`,
+  from:fmtDay(now-29*day),to:fmtDay(now),
+  types:['日常任务','知识','参考','想法'],tag:'',includeDoneTasks:true,
+  createdAt:now-2*day,
+  sourceIds:[14,15,16,3,4,5],doneTaskCount:4,
+  content:`## 阶段性里程碑\n- **本地优先架构确认**：明确坚持 SQLite WAL 单库 + \`manifest.json\` 离线备份，避免云端强耦合。\n- **AI 辅助闭环成型**：从闪存自动补标题延伸至详情页导读总结，不打断原收集流。\n\n## 核心知识与产品方法论沉淀\n- **渐进式披露**：默认界面只暴露高频动作，低频高级选项按需折叠展开。\n- **Rust 工程管理**：利用 \`[workspace.dependencies]\` 统一管理多 crate 依赖版本。\n\n## 下月方向\n- 将日/周/月报的周期自动生成接入托盘定时轮询，并打通 Bark 手机端推送。`
+ }
+]
+let reportFilter='all',reportId=aiReports[0].id,reportGenerating=false
 const planNames={重点关注:'添加重点关注',提醒:'新建提醒',待办:'新建待办'}
 let source=true,view='收件箱',id=1,rows=[],tags=[],filter={},draft='',why='',timer,memory=false,back,searchActive=false,searchFiltersOpen=false
 let mdPreview=false,assetTab='body',assetSelected='',aiBusy=null
-try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;agentPrefs=saved.agentPrefs||agentPrefs;libraryPrefs=saved.libraryPrefs||libraryPrefs;shortcutPrefs=saved.shortcutPrefs||shortcutPrefs;llmPrefs=saved.llmPrefs||llmPrefs;tags=saved.tags||[]}}catch{memory=true}
-function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,reviewPrefs,reminderMethod,barkPrefs,agentPrefs,libraryPrefs,shortcutPrefs,llmPrefs}));memory=false}catch{memory=true}draw()}
+try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;agentPrefs=saved.agentPrefs||agentPrefs;libraryPrefs=saved.libraryPrefs||libraryPrefs;shortcutPrefs=saved.shortcutPrefs||shortcutPrefs;llmPrefs=saved.llmPrefs||llmPrefs;reportSchedules=saved.reportSchedules||reportSchedules;aiReports=saved.aiReports||aiReports;tags=saved.tags||[]}}catch{memory=true}
+function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,reviewPrefs,reminderMethod,barkPrefs,agentPrefs,libraryPrefs,shortcutPrefs,llmPrefs,reportSchedules,aiReports}));memory=false}catch{memory=true}draw()}
 const taskState=t=>t.startsWith('✓ ')?'done':t.startsWith('▶ ')?'doing':'pending'
 const taskText=t=>t.replace(/^(✓ |▶ )/,'')
 const taskEncode=(text,st)=>st==='done'?'✓ '+text:st==='doing'?'▶ '+text:text
@@ -657,13 +732,14 @@ tags=[...new Set([...tags,...data.flatMap(x=>x.tags)])]
 const reviewDue=data.filter(x=>!x.arch&&!x.deletedAt&&x.next_review&&x.next_review<=localDay()).length
 const alarmDue=data.filter(x=>!x.deletedAt&&alarmStateOf(x)==='due').length
 syncSearchUI()
-$('nav').innerHTML=['收件箱','全部内容','快捷复用','重点关注','提醒','待办','周期回顾','归档','回收站'].map(v=>'<button class="'+(!searchActive&&v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='提醒'&&alarmDue?'<small>'+alarmDue+' 到期</small>':'')+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+'</button>').join('')
+$('nav').innerHTML=['收件箱','全部内容','快捷复用','重点关注','提醒','待办','周期回顾','AI 报告','归档','回收站'].map(v=>'<button class="'+(!searchActive&&v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='提醒'&&alarmDue?'<small>'+alarmDue+' 到期</small>':'')+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+(v==='AI 报告'?'<small class="right">'+aiReports.length+'</small>':'')+'</button>').join('')
 $('tags').innerHTML=tags.map((t,i)=>'<button class="'+(!searchActive&&view=='#'+t?'active':'')+'" onclick="go(\'#\'+tags['+i+'])"><i class="dot" style="background:'+['#519889','#8785c7','#dca057','#628eb7'][i%4]+'"></i>'+esc(t)+'<small class="right">'+data.filter(x=>!x.arch&&!x.deletedAt&&x.tags.includes(t)).length+'</small></button>').join('')
 const managing=!searchActive&&view==='标签管理'
 document.body.classList.toggle('managing',managing)
 $('tagManager').classList.toggle('active',managing)
 $('manager').hidden=!managing
 if(managing){rows=[];tagPage();return}
+if(!searchActive&&view==='AI 报告'){rows=[];renderReportsWorkspace();return}
 let words=q.value.trim().toLowerCase().split(/\s+/).filter(Boolean),s=searchActive,review=!s&&view=='周期回顾',alarms=!s&&view=='提醒',tasks=!s&&view=='待办'
 rows=data.filter(x=>{
 if(!s&&view==='回收站')return !!x.deletedAt
@@ -733,6 +809,324 @@ ${x.file?'<p><a href="./idea_collector_discussion.html" target="_blank" rel="noo
 function setItemField(field,value){
  const x=current();if(!x)return
  x[field]=value;save();say('已更新')
+}
+function parseDayStart(str){const [y,m,d]=str.split('-').map(Number);return new Date(y,m-1,d,0,0,0,0).getTime()}
+function parseDayEnd(str){const [y,m,d]=str.split('-').map(Number);return new Date(y,m-1,d,23,59,59,999).getTime()}
+function periodDefaultRange(period){
+ const d=new Date()
+ if(period==='daily')return [localDay(0),localDay(0)]
+ if(period==='weekly'){
+  const wd=(d.getDay()+6)%7
+  return [localDay(-wd),localDay(0)]
+ }
+ if(period==='monthly'){
+  const first=new Date(d.getFullYear(),d.getMonth(),1)
+  return [fmtDay(first.getTime()),localDay(0)]
+ }
+ return [localDay(-6),localDay(0)]
+}
+function collectReportSources(fromStr,toStr,types,tag,includeDoneTasks){
+ const start=parseDayStart(fromStr),end=parseDayEnd(toStr)
+ const typeSet=new Set((types||[]).filter(Boolean))
+ const matched=data.filter(x=>{
+  if(x.deletedAt)return false
+  if(x.time<start||x.time>end)return false
+  if(typeSet.size&&!typeSet.has(assetType(x)))return false
+  if(tag&&!x.tags.includes(tag))return false
+  return true
+ }).sort((a,b)=>b.time-a.time)
+ const doneTasks=includeDoneTasks?matched.flatMap(x=>x.tasks.filter(t=>taskState(t)==='done').map(t=>({text:taskText(t),from:title(x)}))):[]
+ return {matched,doneTasks}
+}
+function buildReportMarkdown(period,fromStr,toStr,types,tag,matched,doneTasks,instruction=''){
+ const scopeText=types.length?types.join('、'):'全部分类'
+ const grouped=new Map()
+ for(const x of matched){
+  const k=assetType(x)||'未分类'
+  if(!grouped.has(k))grouped.set(k,[])
+  grouped.get(k).push(x)
+ }
+ const headTitle=period==='daily'?'今日要点与进展':period==='weekly'?'本周核心产出与梳理':period==='monthly'?'本月阶段性沉淀与复盘':'指定范围汇总'
+ let md=`## ${headTitle}\n`
+ if(!matched.length&&!doneTasks.length){
+  md+=`- 当前筛选范围（${fromStr} ~ ${toStr} · ${scopeText}${tag?' · #'+tag:''}）暂无记录，可放宽日期或分类条件后重新生成。\n`
+  return md
+ }
+ for(const [cat,items] of grouped){
+  md+=`\n### ${cat}（${items.length} 条）\n`
+  for(const x of items.slice(0,8)){
+   const brief=(x.summary||x.body.trim().replace(/\s+/g,' ')).slice(0,88)
+   md+=`- **${title(x)}**：${brief}${brief.length>=88?'…':''}\n`
+  }
+ }
+ if(doneTasks.length){
+  md+=`\n## 已完成待办（${doneTasks.length} 项）\n`
+  for(const t of doneTasks.slice(0,12))md+=`- ${t.text}（来源：${t.from}）\n`
+ }
+ const nextHead=period==='daily'?'明日计划建议':period==='weekly'?'下周重点建议':'下月方向建议'
+ md+=`\n## ${nextHead}\n`
+ const openTasks=matched.flatMap(x=>x.tasks.filter(t=>taskState(t)!=='done').map(taskText))
+ if(openTasks.length){
+  for(const t of openTasks.slice(0,5))md+=`- 跟进未完成事项：${t}\n`
+ }else{
+  md+=`- 持续完善「${scopeText}」分类下的记录与待办闭环。\n`
+ }
+ if(instruction.trim())md+=`\n> 附加要求已应用：${instruction.trim()}\n`
+ return md
+}
+function generateReport(opts){
+ if(reportGenerating)return
+ if(!llmPrefs.enabled){say('请先在设置中启用 LLM 能力','<button onclick="llmSettings()">去设置</button>');return}
+ const {period,mode='manual',from,to,types=[],tag='',includeDoneTasks=true,instruction='',autoSaveNote=false,pushBark=false,replaceId=''}=opts
+ const {matched,doneTasks}=collectReportSources(from,to,types,tag,includeDoneTasks)
+ reportGenerating=true;draw()
+ setTimeout(()=>{
+  reportGenerating=false
+  const periodLabel=reportPeriods[period]||'报告'
+  const scopeLabel=types.length?types.slice(0,2).join('+')+(types.length>2?'等':''):'全部分类'
+  const rangeLabel=from===to?from:`${from} ~ ${to}`
+  const rep={
+   id:replaceId||'rep-'+Date.now(),
+   period,mode,
+   title:`${scopeLabel}${periodLabel} · ${rangeLabel}`,
+   from,to,types:[...types],tag,includeDoneTasks,instruction,
+   createdAt:Date.now(),
+   sourceIds:matched.map(x=>x.id),
+   doneTaskCount:doneTasks.length,
+   content:buildReportMarkdown(period,from,to,types,tag,matched,doneTasks,instruction)
+  }
+  if(replaceId){
+   const idx=aiReports.findIndex(r=>r.id===replaceId)
+   if(idx>=0)aiReports[idx]=rep
+   else aiReports.unshift(rep)
+  }else aiReports.unshift(rep)
+  reportId=rep.id
+  if(autoSaveNote){
+   const n=nextItemId(),x=item(n,rep.title,rep.content,'由 AI 报告自动归档','AI 报告',canonical([periodLabel,...types.slice(0,2)]),'资料',0)
+   x.format='markdown';x.status='已整理';x.time=Date.now();data.unshift(x)
+  }
+  save()
+  const extraMsg=(autoSaveNote?' · 已存为笔记':'')+(pushBark?' · 已模拟推送 Bark':'')
+  say(`已生成${periodLabel}（汇总 ${matched.length} 条记录）${extraMsg}`)
+ },450)
+}
+function scheduleSummaryText(){
+ const parts=[]
+ if(reportSchedules.daily.enabled)parts.push(`日报 · 每日 ${reportSchedules.daily.time}（${reportSchedules.daily.types.length?reportSchedules.daily.types.join('、'):'全部分类'}）`)
+ if(reportSchedules.weekly.enabled)parts.push(`周报 · 每${reportSchedules.weekly.weekday} ${reportSchedules.weekly.time}（${reportSchedules.weekly.types.length?reportSchedules.weekly.types.join('、'):'全部分类'}）`)
+ if(reportSchedules.monthly.enabled)parts.push(`月报 · ${reportSchedules.monthly.monthDay==='last'?'每月最后一天':'每月 1 日'} ${reportSchedules.monthly.time}（${reportSchedules.monthly.types.length?reportSchedules.monthly.types.join('、'):'全部分类'}）`)
+ return parts.length?parts.join('<br>'):'暂未开启周期自动生成，点击右侧配置启用。'
+}
+function setReportFilter(f){reportFilter=f;draw()}
+function pickReport(rid){reportId=rid;document.body.classList.add('read');draw();$('detail').scrollTop=0}
+function copyReport(rid){const r=aiReports.find(v=>v.id===rid);if(r)copyText(r.content,'已复制报告 Markdown')}
+function saveReportAsNote(rid){
+ const r=aiReports.find(v=>v.id===rid);if(!r)return
+ const n=nextItemId(),label=reportPeriods[r.period]||'报告'
+ const x=item(n,r.title,r.content,'保存自 AI 报告','AI 报告',canonical([label]),'资料',0)
+ x.format='markdown';x.status='已整理';x.time=Date.now()
+ data.unshift(x);save()
+ say('已存为笔记',`<button onclick="go('全部内容',${n})">查看</button>`)
+}
+function pushReportBark(rid){
+ const r=aiReports.find(v=>v.id===rid);if(!r)return
+ if(!barkPrefs.enabled||!barkPrefs.url)return say('请先在设置中配置 Bark 地址','<button onclick="reminderSettings()">去设置</button>')
+ say(`原型演示 · 已通过 Bark 推送「${r.title}」到手机`)
+}
+function regenerateReport(rid){
+ const r=aiReports.find(v=>v.id===rid);if(!r)return
+ generateReport({...r,replaceId:r.id})
+}
+function deleteReport(rid){
+ if(!confirm('删除这份已生成的 AI 报告？原始记录不会被删除。'))return
+ aiReports=aiReports.filter(v=>v.id!==rid)
+ if(reportId===rid)reportId=aiReports[0]?.id||''
+ save();say('已删除报告')
+}
+function renderReportsWorkspace(){
+ const visible=aiReports.filter(r=>reportFilter==='all'||r.period===reportFilter)
+ if(!visible.some(r=>r.id===reportId))reportId=visible[0]?.id||''
+ const cur=visible.find(r=>r.id===reportId)
+ const headHtml=`<div class="reportHead">
+  <div class="row between"><h2>AI 报告</h2><button class="primary" ${reportGenerating?'disabled':''} onclick="manualReportModal()">${icon('加')}手动生成</button></div>
+  <div class="switcher">
+   ${[['all','全部'],['daily','日报'],['weekly','周报'],['monthly','月报']].map(([k,l])=>`<button type="button" class="${reportFilter===k?'active':''}" onclick="setReportFilter('${k}')">${l}</button>`).join('')}
+  </div>
+  <div class="reportScheduleStrip">
+   <div class="row between"><b>周期自动生成</b><button type="button" class="linkBtn" onclick="reportScheduleModal()">配置周期计划</button></div>
+   <small>${scheduleSummaryText()}</small>
+  </div>
+ </div>`
+ const listHtml=visible.length?visible.map(r=>`<div class="entry card">
+  <button class="item ${r.id===reportId?'chosen':''}" onclick="pickReport('${esc(r.id)}')">
+   <div class="reportBadges" style="margin:0 0 5px">
+    <span class="pill period-${esc(r.period)}">${esc(reportPeriods[r.period]||'报告')}</span>
+    <span class="pill subtle">${r.mode==='auto'?'周期自动':'手动指定'}</span>
+    <span class="pill subtle">${esc(r.types.length?r.types.join(' · '):'全部分类')}</span>
+   </div>
+   <b style="padding-right:0">${esc(r.title)}</b>
+   <small class="row" style="margin-top:6px"><span>汇总 ${r.sourceIds.length} 条记录${r.doneTaskCount?' · '+r.doneTaskCount+' 项已完成待办':''}</span><time class="right">${date(r.createdAt)}</time></small>
+  </button>
+ </div>`).join(''):`<div class="empty"><p>当前筛选下还没有报告</p><button class="primary" onclick="manualReportModal()">手动生成一份报告</button></div>`
+ $('list').innerHTML=headHtml+listHtml
+ if(!cur){
+  $('detail').innerHTML=`<div class="empty"><p>${reportGenerating?'AI 正在汇总分析记录并生成报告…':'选择一份报告查看，或点击左上角「手动生成」指定范围'}</p><button class="outline" onclick="reportScheduleModal()">配置周期自动生成</button></div>`
+  return
+ }
+ const sources=cur.sourceIds.map(sid=>data.find(v=>v.id===sid)).filter(Boolean)
+ $('detail').innerHTML=`<button class="mobile" onclick="document.body.classList.remove('read')">‹ 返回报告列表</button>
+  <div class="row tools wrap">
+   <span class="pill period-${esc(cur.period)}">${esc(reportPeriods[cur.period]||'报告')}</span>
+   <span class="pill subtle">${cur.mode==='auto'?'周期自动生成':'手动指定范围'}</span>
+   <button class="right primary" onclick="copyReport('${esc(cur.id)}')">${icon('复制')}复制 Markdown</button>
+   <button onclick="saveReportAsNote('${esc(cur.id)}')">存为笔记</button>
+   <button onclick="pushReportBark('${esc(cur.id)}')">推到手机</button>
+   <button ${reportGenerating?'disabled':''} onclick="regenerateReport('${esc(cur.id)}')">${icon('AI')}${reportGenerating?'生成中…':'重新生成'}</button>
+   <button class="danger" onclick="deleteReport('${esc(cur.id)}')">删除</button>
+  </div>
+  <h1>${esc(cur.title)}</h1>
+  <div class="reportMetaCard">
+   <span><b>时间范围</b>${esc(cur.from)} ~ ${esc(cur.to)}</span>
+   <span><b>分类范围</b>${esc(cur.types.length?cur.types.join('、'):'全部分类')}${cur.tag?' · #'+esc(cur.tag):''}</span>
+   <span><b>纳入素材</b>${cur.sourceIds.length} 条记录${cur.includeDoneTasks?` · ${cur.doneTaskCount} 项已完成待办`:''}</span>
+   <span><b>生成时间</b>${date(cur.createdAt)}</span>
+  </div>
+  <div class="reportPaper"><div class="markdown">${renderMarkdown(cur.content)}</div></div>
+  <details class="reportSources">
+   <summary>参考素材来源（${sources.length} 条记录）</summary>
+   <div class="reportSourceList">
+    ${sources.length?sources.map(s=>`<button type="button" class="outline" onclick="go('全部内容',${s.id})"><span class="line" style="margin:0">${assetType(s)?'<span class="pill subtle" style="margin-right:6px">'+esc(assetType(s))+'</span>':''}${esc(title(s))}</span><small>${date(s.time)}</small></button>`).join(''):'<small class="muted">原记录可能已删除，或该范围暂无匹配记录。</small>'}
+   </div>
+  </details>`
+}
+function manualReportModal(){
+ let period='weekly'
+ let [from,to]=periodDefaultRange('weekly')
+ let selectedTypes=['日常任务']
+ let tag='',includeDoneTasks=true,instruction='',autoSaveNote=false,pushBark=false
+ function render(){
+  const {matched,doneTasks}=collectReportSources(from,to,selectedTypes,tag,includeDoneTasks)
+  pop('手动生成 AI 报告',`
+   <label style="margin-top:4px">报告模板</label>
+   <div class="chipGroup">
+    ${[['daily','日报'],['weekly','周报'],['monthly','月报'],['custom','自定义区间']].map(([k,l])=>`<button type="button" class="chipBtn ${period===k?'active':''}" data-period="${k}">${l}</button>`).join('')}
+   </div>
+   <label>时间范围</label>
+   <div class="chipGroup">
+    <button type="button" class="chipBtn" data-range="today">今天</button>
+    <button type="button" class="chipBtn" data-range="yesterday">昨天</button>
+    <button type="button" class="chipBtn" data-range="week">本周</button>
+    <button type="button" class="chipBtn" data-range="7d">近 7 天</button>
+    <button type="button" class="chipBtn" data-range="month">本月</button>
+    <button type="button" class="chipBtn" data-range="30d">近 30 天</button>
+   </div>
+   <div class="dateRangeRow">
+    <input type="date" id="repFrom" value="${esc(from)}" aria-label="开始日期">
+    <span>至</span>
+    <input type="date" id="repTo" value="${esc(to)}" aria-label="结束日期">
+   </div>
+   <label>按分类筛选（可多选，留空代表全部分类）</label>
+   <div class="chipGroup">
+    <button type="button" class="chipBtn ${!selectedTypes.length?'active':''}" data-type="__all">全部分类</button>
+    ${itemTypes.map(t=>`<button type="button" class="chipBtn ${selectedTypes.includes(t)?'active':''}" data-type="${esc(t)}">${esc(t)}</button>`).join('')}
+   </div>
+   <div class="row wrap" style="margin-top:10px">
+    <label style="margin:0;flex:1;min-width:160px">叠加标签（可选）
+     <select id="repTag" style="margin-top:4px"><option value="">不限标签</option>${tags.map(t=>`<option value="${esc(t)}" ${tag===t?'selected':''}># ${esc(t)}</option>`).join('')}</select>
+    </label>
+   </div>
+   <label style="margin-top:10px">附加整理要求（可选）<input id="repInst" value="${esc(instruction)}" placeholder="例如：突出项目交付成果，适合直接发工作群"></label>
+   <div class="row wrap" style="margin-top:10px">
+    <label class="row" style="margin:0;color:inherit"><input type="checkbox" id="repDone" ${includeDoneTasks?'checked':''}> 纳入已完成待办</label>
+    <label class="row" style="margin:0;color:inherit"><input type="checkbox" id="repSaveNote" ${autoSaveNote?'checked':''}> 生成后存为笔记</label>
+    <label class="row" style="margin:0;color:inherit"><input type="checkbox" id="repBark" ${pushBark?'checked':''}> 推送到手机 (Bark)</label>
+   </div>
+   <div class="hitBanner">当前条件命中 <b>${matched.length}</b> 条记录${includeDoneTasks?` · <b>${doneTasks.length}</b> 项已完成待办`:''}</div>`,()=>{
+    if(from>to){alert('开始日期不能晚于结束日期');return false}
+    generateReport({period,mode:'manual',from,to,types:selectedTypes,tag,includeDoneTasks,instruction,autoSaveNote,pushBark})
+   },'立即生成报告')
+  m.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>{
+   period=b.dataset.period
+   if(period!=='custom')[from,to]=periodDefaultRange(period)
+   render()
+  })
+  m.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{
+   const r=b.dataset.range
+   if(r==='today'){from=to=localDay(0)}
+   else if(r==='yesterday'){from=to=localDay(-1)}
+   else if(r==='week'){[from,to]=periodDefaultRange('weekly')}
+   else if(r==='7d'){from=localDay(-6);to=localDay(0)}
+   else if(r==='month'){[from,to]=periodDefaultRange('monthly')}
+   else if(r==='30d'){from=localDay(-29);to=localDay(0)}
+   render()
+  })
+  m.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{
+   const t=b.dataset.type
+   if(t==='__all')selectedTypes=[]
+   else selectedTypes=selectedTypes.includes(t)?selectedTypes.filter(v=>v!==t):[...selectedTypes,t]
+   render()
+  })
+  $('repFrom').onchange=e=>{from=e.target.value;render()}
+  $('repTo').onchange=e=>{to=e.target.value;render()}
+  $('repTag').onchange=e=>{tag=e.target.value;render()}
+  $('repInst').oninput=e=>{instruction=e.target.value}
+  $('repDone').onchange=e=>{includeDoneTasks=e.target.checked;render()}
+  $('repSaveNote').onchange=e=>{autoSaveNote=e.target.checked}
+  $('repBark').onchange=e=>{pushBark=e.target.checked}
+ }
+ render()
+}
+function reportScheduleModal(){
+ const draftSched=JSON.parse(JSON.stringify(reportSchedules))
+ function renderCard(key,label,timeHtml){
+  const cfg=draftSched[key]
+  return `<div class="schedCard ${cfg.enabled?'on':''}">
+   <div class="row between wrap">
+    <label class="row" style="color:inherit;font-weight:600"><input type="checkbox" data-sen="${key}" ${cfg.enabled?'checked':''}> ${label}自动生成</label>
+    <div class="row" style="gap:6px">${timeHtml}<button type="button" class="outline btnSm" data-run="${key}">立即试跑</button></div>
+   </div>
+   <div>
+    <small>汇总分类（可多选，留空为全部分类）：</small>
+    <div class="chipGroup">
+     <button type="button" class="chipBtn ${!cfg.types.length?'active':''}" data-st="${key}" data-val="__all">全部</button>
+     ${itemTypes.map(t=>`<button type="button" class="chipBtn ${cfg.types.includes(t)?'active':''}" data-st="${key}" data-val="${esc(t)}">${esc(t)}</button>`).join('')}
+    </div>
+   </div>
+   <div class="row wrap" style="font-size:12.5px">
+    <label class="row" style="color:inherit"><input type="checkbox" data-opt="${key}:includeDoneTasks" ${cfg.includeDoneTasks?'checked':''}> 含已完成待办</label>
+    <label class="row" style="color:inherit"><input type="checkbox" data-opt="${key}:autoSaveNote" ${cfg.autoSaveNote?'checked':''}> 自动存为笔记</label>
+    <label class="row" style="color:inherit"><input type="checkbox" data-opt="${key}:pushBark" ${cfg.pushBark?'checked':''}> 推送到手机 (Bark)</label>
+   </div>
+  </div>`
+ }
+ function render(){
+  pop('周期自动报告计划',`
+   <p class="muted" style="margin-bottom:8px">托盘常驻时按计划自动调用 LLM 汇总，若关机错过将在下次开机补跑。</p>
+   ${renderCard('daily','日报',`<input type="time" data-time="daily" value="${esc(draftSched.daily.time)}" style="width:auto;padding:4px 8px">`)}
+   ${renderCard('weekly','周报',`<select data-wd="weekly" style="width:auto;padding:4px 8px">${['星期一','星期二','星期三','星期四','星期五','星期六','星期日'].map(w=>`<option ${draftSched.weekly.weekday===w?'selected':''}>${w}</option>`).join('')}</select><input type="time" data-time="weekly" value="${esc(draftSched.weekly.time)}" style="width:auto;padding:4px 8px">`)}
+   ${renderCard('monthly','月报',`<select data-md="monthly" style="width:auto;padding:4px 8px"><option value="last" ${draftSched.monthly.monthDay==='last'?'selected':''}>每月最后一天</option><option value="first" ${draftSched.monthly.monthDay==='first'?'selected':''}>每月 1 日（汇总上月）</option></select><input type="time" data-time="monthly" value="${esc(draftSched.monthly.time)}" style="width:auto;padding:4px 8px">`)}`,()=>{
+    reportSchedules=draftSched;save();say('已保存周期自动报告计划')
+   },'保存计划')
+  m.classList.add('preferences')
+  m.querySelectorAll('[data-sen]').forEach(el=>el.onchange=()=>{draftSched[el.dataset.sen].enabled=el.checked;render()})
+  m.querySelectorAll('[data-time]').forEach(el=>el.onchange=()=>{draftSched[el.dataset.time].time=el.value})
+  m.querySelectorAll('[data-wd]').forEach(el=>el.onchange=()=>{draftSched.weekly.weekday=el.value})
+  m.querySelectorAll('[data-md]').forEach(el=>el.onchange=()=>{draftSched.monthly.monthDay=el.value})
+  m.querySelectorAll('[data-opt]').forEach(el=>el.onchange=()=>{const [k,f]=el.dataset.opt.split(':');draftSched[k][f]=el.checked})
+  m.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{
+   const k=b.dataset.st,v=b.dataset.val
+   if(v==='__all')draftSched[k].types=[]
+   else draftSched[k].types=draftSched[k].types.includes(v)?draftSched[k].types.filter(x=>x!==v):[...draftSched[k].types,v]
+   render()
+  })
+  m.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>{
+   const k=b.dataset.run,cfg=draftSched[k],[from,to]=periodDefaultRange(k)
+   reportSchedules=draftSched
+   m.close()
+   generateReport({period:k,mode:'auto',from,to,types:cfg.types,includeDoneTasks:cfg.includeDoneTasks,autoSaveNote:cfg.autoSaveNote,pushBark:cfg.pushBark})
+  })
+ }
+ render()
 }
 async function copyText(text,msg='已复制'){
  if(await writeClipboard(text))say(msg)
@@ -970,12 +1364,12 @@ function simulatedFailure(){
  if(demo()&&scenario.value=='fail'){scenario.value='normal';return true}
  return false
 }
-function create(body,note,src,starred=false){
+function create(body,note,src,starred=false,type=''){
  const n=nextItemId()
- data.unshift(item(n,'',body,note,src,[],'',0));data[0].time=Date.now();if(starred)data[0].star=true;save()
+ data.unshift(item(n,'',body,note,src,[],type,0));data[0].time=Date.now();if(starred)data[0].star=true;save()
  if(memory){data.shift();draw();return false}
  for(const r of automation.rules)if(r.enabled&&r.event==='新增记录')executeRule(r,[data[0]])
- say('✓　已保存到收件箱');clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',1500)
+ say('✓　已保存到收件箱'+(type?' · '+type:''));clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',1500)
  return true
 }
 function clearDraft(){draft=why=original=''}
@@ -987,12 +1381,12 @@ function quick(){
  pop('快速记录',`
  <textarea autofocus id="body" rows="4" aria-label="正文" placeholder="此刻想到了什么？">${esc(draft)}</textarea>
  <input id="why" aria-label="为什么记录" placeholder="为什么记录？（可选）" value="${esc(why)}">
- <div class="row between wrap" style="margin-top:12px"><div class="row wrap"><label><input type="checkbox" id="src" ${keepSource&&source?'checked':''}> 来源 · ${original}</label><label><input type="checkbox" id="quickStar"> 重点关注</label></div>
+ <div class="row between wrap" style="margin-top:12px"><div class="row wrap"><label><input type="checkbox" id="src" ${keepSource&&source?'checked':''}> 来源 · ${original}</label><label><input type="checkbox" id="quickStar"> 重点关注</label><select id="quickType" aria-label="分类" style="padding:4px 8px;font-size:12.5px"><option value="">不指定分类</option>${itemTypes.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select></div>
  <small>${restored?'已恢复草稿 · ':''}Esc 收起并暂存</small></div>
  <div id="warning" role="alert"></div>`,()=>{
    const text=$('body').value
    if(!text.trim())return false
-   if(simulatedFailure()||!create(text,$('why').value,$('src').checked?original:'未记录',$('quickStar').checked)){
+   if(simulatedFailure()||!create(text,$('why').value,$('src').checked?original:'未记录',$('quickStar').checked,$('quickType').value)){
      $('warning').textContent='未保存，存储空间不足或不可写。草稿已保留，请重试。'
      $('submit').textContent='重试保存';return false
    }

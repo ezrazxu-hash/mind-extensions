@@ -3,6 +3,7 @@ pub mod backup;
 pub mod library;
 pub mod llm;
 pub mod organize;
+pub mod reports;
 mod search;
 use chrono::{SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension};

@@ -12,6 +12,82 @@ fn home() -> PathBuf {
     PathBuf::from(env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA")).join("Shinian")
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReportScheduleItem {
+    pub enabled: bool,
+    pub time: String,
+    pub weekday: u32,
+    pub month_day: String,
+    pub types: Vec<String>,
+    pub include_done_tasks: bool,
+    pub auto_save_note: bool,
+    pub push_bark: bool,
+}
+impl Default for ReportScheduleItem {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            time: "18:30".into(),
+            weekday: 5,
+            month_day: "last".into(),
+            types: vec!["日常任务".into()],
+            include_done_tasks: true,
+            auto_save_note: false,
+            push_bark: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReportSchedules {
+    pub daily: ReportScheduleItem,
+    pub weekly: ReportScheduleItem,
+    pub monthly: ReportScheduleItem,
+}
+impl Default for ReportSchedules {
+    fn default() -> Self {
+        Self {
+            daily: ReportScheduleItem {
+                enabled: false,
+                time: "18:30".into(),
+                weekday: 5,
+                month_day: "last".into(),
+                types: vec!["日常任务".into()],
+                include_done_tasks: true,
+                auto_save_note: false,
+                push_bark: false,
+            },
+            weekly: ReportScheduleItem {
+                enabled: false,
+                time: "17:30".into(),
+                weekday: 5,
+                month_day: "last".into(),
+                types: vec!["日常任务".into(), "问题".into()],
+                include_done_tasks: true,
+                auto_save_note: true,
+                push_bark: false,
+            },
+            monthly: ReportScheduleItem {
+                enabled: false,
+                time: "18:00".into(),
+                weekday: 5,
+                month_day: "last".into(),
+                types: vec![
+                    "日常任务".into(),
+                    "知识".into(),
+                    "参考".into(),
+                    "想法".into(),
+                ],
+                include_done_tasks: true,
+                auto_save_note: true,
+                push_bark: false,
+            },
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -36,6 +112,7 @@ pub struct Settings {
     pub llm_model: String,
     pub llm_api_key: String,
     pub llm_auto_title: bool,
+    pub report_schedules: ReportSchedules,
     pub backup_enabled: bool,
     pub backup_backend: String,
     pub backup_local_dir: String,
@@ -76,6 +153,7 @@ impl Default for Settings {
             llm_model: String::new(),
             llm_api_key: String::new(),
             llm_auto_title: false,
+            report_schedules: ReportSchedules::default(),
             backup_enabled: false,
             backup_backend: "s3".into(),
             backup_local_dir: String::new(),
@@ -165,6 +243,8 @@ impl Settings {
                         .map_err(|_| UNAVAILABLE)?;
                     db.execute_batch(include_str!("llm.sql"))
                         .map_err(|_| UNAVAILABLE)?;
+                    db.execute_batch(include_str!("reports.sql"))
+                        .map_err(|_| UNAVAILABLE)?;
                     db.execute("INSERT INTO library VALUES(?)", [uuid()])
                         .map_err(|_| UNAVAILABLE)?;
                 }
@@ -208,7 +288,7 @@ fn open(path: &Path) -> Result<(Connection, String)> {
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|_| UNAVAILABLE)?;
-    if matches!(version, 1 | 2 | 3 | 4) {
+    if matches!(version, 1 | 2 | 3 | 4 | 5) {
         db.backup(
             "main",
             path.join(format!("backup-v{version}-{}.db", uuid())),
@@ -227,12 +307,16 @@ fn open(path: &Path) -> Result<(Connection, String)> {
             db.execute_batch(include_str!("recurrence.sql"))
                 .map_err(|_| UNAVAILABLE)?;
         }
-        db.execute_batch(include_str!("llm.sql"))
+        if version <= 4 {
+            db.execute_batch(include_str!("llm.sql"))
+                .map_err(|_| UNAVAILABLE)?;
+        }
+        db.execute_batch(include_str!("reports.sql"))
             .map_err(|_| UNAVAILABLE)?;
     }
     let id = db
         .query_row(
-            "SELECT id FROM library,pragma_user_version WHERE user_version=5",
+            "SELECT id FROM library,pragma_user_version WHERE user_version=6",
             [],
             |r| r.get(0),
         )

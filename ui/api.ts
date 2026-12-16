@@ -170,6 +170,7 @@ export function reason(r: Summary) {
 
 export const reusableTypes = ['Prompt', '代码', '模板', '知识'] as const
 export const itemTypes = [
+  '日常任务',
   '想法',
   '问题',
   '知识',
@@ -206,6 +207,57 @@ export type LlmActionResult = {
   ok: boolean
   title?: string
   summary?: string
+  error?: string
+}
+export type ReportPeriod = 'daily' | 'weekly' | 'monthly' | 'custom'
+export const reportPeriods: Record<ReportPeriod, string> = {
+  daily: '日报',
+  weekly: '周报',
+  monthly: '月报',
+  custom: '自定义',
+}
+export type ReportScheduleItem = {
+  enabled: boolean
+  time: string
+  weekday: number
+  month_day: 'last' | 'first' | string
+  types: string[]
+  include_done_tasks: boolean
+  auto_save_note: boolean
+  push_bark: boolean
+}
+export type ReportSchedules = {
+  daily: ReportScheduleItem
+  weekly: ReportScheduleItem
+  monthly: ReportScheduleItem
+}
+export type AiReport = {
+  id: string
+  period: ReportPeriod
+  mode: 'auto' | 'manual'
+  title: string
+  date_from: string
+  date_to: string
+  types: string[]
+  tag: string
+  include_done_tasks: boolean
+  instruction: string
+  source_ids: string[]
+  done_task_count: number
+  content: string
+  created_at: string
+}
+export type ReportSourceSummary = {
+  id: string
+  title: string
+  type: string
+  created_at: string
+}
+export type ReportGenerateResult = {
+  ok: boolean
+  report?: AiReport
+  saved_note_id?: string | null
+  pushed_bark?: boolean
   error?: string
 }
 export const llmProviders = [

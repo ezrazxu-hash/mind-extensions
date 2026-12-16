@@ -10,7 +10,7 @@
    ```powershell
    cmd /c "一键编译.cmd --no-pause"
    ```
-3. **启动程序**：编译成功后自动启动最新的可执行文件：
+3. **启动程序（脱离终端会话）**：编译成功后通过 `Win32_Process.Create` 独立启动最新的可执行文件（避免 `Start-Process` 随命令会话结束被回收），并确认进程存活：
    ```powershell
-   Start-Process -FilePath 'D:\Projects\mind-extensions\release\拾念.exe' -WorkingDirectory 'D:\Projects\mind-extensions\release'
+   Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '"D:\Projects\mind-extensions\release\拾念.exe"'; CurrentDirectory = 'D:\Projects\mind-extensions\release' }
    ```

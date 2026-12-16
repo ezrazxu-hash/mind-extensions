@@ -512,6 +512,162 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             _ => unreachable!(),
         }
     }
+    if window.label() == "main" && matches!(op.as_str(), "report_generate" | "report_push_bark") {
+        if op == "report_push_bark" {
+            let id = data["id"].as_str().ok_or(INVALID)?.to_owned();
+            let (bark_url, bark_group, title, body) = {
+                let s = state.lock().unwrap();
+                let c = &s.config;
+                if !c.bark_enabled || c.bark_url.trim().is_empty() {
+                    return Err("BARK_INVALID_URL");
+                }
+                let db = c.open()?;
+                let rep = reports::get_report(&db, &id)?;
+                let preview: String = rep
+                    .content
+                    .replace('#', "")
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    .chars()
+                    .take(260)
+                    .collect();
+                (c.bark_url.clone(), c.bark_group.clone(), rep.title, preview)
+            };
+            tauri::async_runtime::spawn_blocking(move || {
+                reminders::bark(&bark_url, &bark_group, &title, &body)
+            })
+            .await
+            .map_err(|_| "BARK_FAILED")??;
+            return Ok(json!({ "ok": true }));
+        }
+
+        let period = data["period"].as_str().unwrap_or("weekly").to_owned();
+        if !matches!(period.as_str(), "daily" | "weekly" | "monthly" | "custom") {
+            return Err(INVALID);
+        }
+        let mode = if data["mode"].as_str() == Some("auto") {
+            "auto".to_owned()
+        } else {
+            "manual".to_owned()
+        };
+        let date_from = data["date_from"].as_str().ok_or(INVALID)?.to_owned();
+        let date_to = data["date_to"].as_str().ok_or(INVALID)?.to_owned();
+        let types: Vec<String> = data["types"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .filter(|s| !s.trim().is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let tag = data["tag"].as_str().unwrap_or("").trim().to_owned();
+        let include_done_tasks = data["include_done_tasks"].as_bool().unwrap_or(true);
+        let instruction = data["instruction"].as_str().unwrap_or("").trim().to_owned();
+        let auto_save_note = data["auto_save_note"].as_bool().unwrap_or(false);
+        let push_bark = data["push_bark"].as_bool().unwrap_or(false);
+        let replace_id = data["replace_id"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned);
+
+        let (cfg, endpoint, ctx) = {
+            let s = state.lock().unwrap();
+            let c = &s.config;
+            let endpoint = c.llm_endpoint()?;
+            let db = c.open()?;
+            let ctx = reports::collect_sources(
+                &db,
+                &date_from,
+                &date_to,
+                &types,
+                &tag,
+                include_done_tasks,
+            )?;
+            (c.clone(), endpoint, ctx)
+        };
+
+        let gen_period = period.clone();
+        let gen_from = date_from.clone();
+        let gen_to = date_to.clone();
+        let gen_types = types.clone();
+        let gen_tag = tag.clone();
+        let gen_inst = instruction.clone();
+        let source_ids: Vec<String> = ctx.items.iter().map(|i| i.id.clone()).collect();
+        let done_task_count = ctx.done_tasks.len();
+
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            reports::generate_report_markdown(
+                &endpoint, &gen_period, &gen_from, &gen_to, &gen_types, &gen_tag, &ctx, &gen_inst,
+            )
+        })
+        .await
+        .map_err(|_| "LLM_FAILED")?;
+
+        return match result {
+            Ok(content) => {
+                let rep = reports::AiReport {
+                    id: replace_id.unwrap_or_else(uuid),
+                    period: period.clone(),
+                    mode,
+                    title: reports::build_report_title(&period, &date_from, &date_to, &types),
+                    date_from,
+                    date_to,
+                    types,
+                    tag,
+                    include_done_tasks,
+                    instruction,
+                    source_ids,
+                    done_task_count,
+                    content,
+                    created_at: chrono::Utc::now()
+                        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                };
+                let mut db = cfg.open()?;
+                reports::save_report(&db, &rep)?;
+                let mut saved_note_id: Option<String> = None;
+                if auto_save_note {
+                    if let Ok(note_res) = reports::save_report_as_note(&mut db, &rep) {
+                        saved_note_id = note_res["id"].as_str().map(str::to_owned);
+                    }
+                }
+                let mut pushed_bark = false;
+                if push_bark && cfg.bark_enabled && !cfg.bark_url.trim().is_empty() {
+                    let url = cfg.bark_url.clone();
+                    let group = cfg.bark_group.clone();
+                    let title = rep.title.clone();
+                    let preview: String = rep
+                        .content
+                        .replace('#', "")
+                        .lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                        .chars()
+                        .take(260)
+                        .collect();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        let _ = reminders::bark(&url, &group, &title, &preview);
+                    })
+                    .await;
+                    pushed_bark = true;
+                }
+                let _ = app.emit_to("main", "refresh", ());
+                let _ = app.emit_to("main", "reports_updated", ());
+                Ok(json!({
+                    "ok": true,
+                    "report": rep,
+                    "saved_note_id": saved_note_id,
+                    "pushed_bark": pushed_bark
+                }))
+            }
+            Err(err) => Ok(json!({ "ok": false, "error": err })),
+        };
+    }
     let mut s = state.lock().unwrap();
     if window.label() == "quick" {
         let mut notify_saved = false;
@@ -683,6 +839,79 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             llm::clear_ai_summary(&db, id)?;
             let _ = app.emit_to("main", "refresh", ());
             return Ok(Value::Null);
+        }
+        "report_list" => {
+            let db = c.open()?;
+            let period = data["period"].as_str();
+            let list = reports::list_reports(&db, period)?;
+            return Ok(json!({
+                "reports": list,
+                "schedules": c.report_schedules
+            }));
+        }
+        "report_sources" => {
+            let db = c.open()?;
+            let ids: Vec<String> = data["ids"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            return Ok(json!(reports::source_summaries(&db, &ids)?));
+        }
+        "report_preview" => {
+            let db = c.open()?;
+            let date_from = data["date_from"].as_str().ok_or(INVALID)?;
+            let date_to = data["date_to"].as_str().ok_or(INVALID)?;
+            let types: Vec<String> = data["types"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let tag = data["tag"].as_str().unwrap_or("");
+            let include_done_tasks = data["include_done_tasks"].as_bool().unwrap_or(true);
+            let ctx = reports::collect_sources(
+                &db,
+                date_from,
+                date_to,
+                &types,
+                tag,
+                include_done_tasks,
+            )?;
+            return Ok(json!({
+                "item_count": ctx.items.len(),
+                "done_task_count": ctx.done_tasks.len()
+            }));
+        }
+        "report_delete" => {
+            let id = data["id"].as_str().ok_or(INVALID)?;
+            let db = c.open()?;
+            reports::delete_report(&db, id)?;
+            let _ = app.emit_to("main", "reports_updated", ());
+            return Ok(Value::Null);
+        }
+        "report_save_note" => {
+            let id = data["id"].as_str().ok_or(INVALID)?;
+            let mut db = c.open()?;
+            let rep = reports::get_report(&db, id)?;
+            let created = reports::save_report_as_note(&mut db, &rep)?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(created);
+        }
+        "report_schedules_save" => {
+            let schedules: shinian::library::ReportSchedules =
+                serde_json::from_value(data).map_err(|_| INVALID)?;
+            let mut next = c.clone();
+            next.report_schedules = schedules;
+            next.save()?;
+            s.config = next;
+            llm_worker::wake();
+            return Ok(json!({ "ok": true }));
         }
         "backup_pick_dir" => {
             drop(s);

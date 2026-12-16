@@ -24,6 +24,7 @@ import {
   X,
   SlidersHorizontal,
   Download,
+  FileText,
 } from 'lucide-vue-next'
 import {
   call,
@@ -64,6 +65,7 @@ const Agenda = defineAsyncComponent(() => import('./Agenda.vue'))
 const Exchange = defineAsyncComponent(() => import('./Exchange.vue'))
 const Retrieve = defineAsyncComponent(() => import('./Retrieve.vue'))
 const PromptDialog = defineAsyncComponent(() => import('./PromptDialog.vue'))
+const Reports = defineAsyncComponent(() => import('./Reports.vue'))
 
 type Bootstrap = {
   info: Info
@@ -80,6 +82,7 @@ const nav = [
   ['reminders', '提醒', Bell],
   ['tasks', '待办', ListChecks],
   ['round', '周期回顾', History],
+  ['reports', 'AI 报告', FileText],
   ['archived', '归档', Archive],
   ['trash', '回收站', Trash2],
 ] as const
@@ -131,6 +134,8 @@ const reminderDefaults = ref(false)
 const defaultReminderMethod = computed(() => defaultMethodOf(info.value?.config))
 const agenda = computed(() => !searching.value && ['tasks', 'reminders'].includes(view.value))
 const managing = computed(() => !searching.value && view.value === 'tags')
+const reporting = computed(() => !searching.value && view.value === 'reports')
+const reportRefreshTick = ref(0)
 const currentTag = computed(() => tags.value.find((t) => t.id === view.value))
 const planPage = computed(() =>
   !searching.value && Object.hasOwn(planNames, view.value) ? (view.value as PlanKind) : undefined,
@@ -404,7 +409,7 @@ async function load(
     tags.value = overview.tags
     dueCount.value = overview.due
     reviewDue.value = overview.reviewDue
-    if (managing.value) {
+    if (managing.value || reporting.value) {
       rows.value = []
       item.value = undefined
       cursor.value = undefined
@@ -736,6 +741,9 @@ onMounted(async () => {
   w.listen<string>('navigate', (e) => navigate(e.payload))
   w.listen('close', () => navigate('hide'))
   w.listen('refresh', () => load())
+  w.listen('reports_updated', () => {
+    reportRefreshTick.value++
+  })
   window.addEventListener('focus', () => {
     if (!panel.value) load()
   })
@@ -915,7 +923,27 @@ onMounted(async () => {
     </button>
   </header>
   <Tags v-if="managing" :tags="tags" @browse="navigate" @changed="load()" />
-  <section ref="list" v-show="!managing">
+  <Reports
+    v-if="reporting"
+    :tags="tags"
+    :ready="!!info?.ready"
+    :config="info?.config"
+    :refreshTick="reportRefreshTick"
+    @notify="(m, a, l) => notify(m, a, l)"
+    @openItem="
+      async (itemId) => {
+        await navigate('all')
+        await load(false, itemId)
+      }
+    "
+    @openSettings="
+      (tab) => {
+        settingsTab = tab
+        panel = 'settings'
+      }
+    "
+  />
+  <section ref="list" v-show="!managing && !reporting">
     <div v-if="hasProgramFilter" class="row listHeading inboxHeading">
       <h2>{{ heading }}</h2>
       <small v-if="info?.ready && !failure" aria-live="polite">{{ programCount }} 条</small>
@@ -1116,7 +1144,7 @@ onMounted(async () => {
       <button v-if="cursor" :disabled="loading" @click="load(true)">加载更多</button>
     </template>
   </section>
-  <article v-if="!managing && item && !failure" :key="item.id">
+  <article v-if="!managing && !reporting && item && !failure" :key="item.id">
     <div class="row tools wrap">
       <button class="mobile" @click="navigate('backToList')"><ArrowLeft /></button>
       <span class="pill">{{ stages[item.status] }}</span>
@@ -1310,7 +1338,7 @@ onMounted(async () => {
       </footer>
     </template>
   </article>
-  <article v-else-if="!managing">
+  <article v-else-if="!managing && !reporting">
     <div class="empty">
       {{
         reviewing
