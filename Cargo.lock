@@ -4084,6 +4084,7 @@ dependencies = [
  "hmac",
  "image",
  "kuchikiki",
+ "native-tls",
  "pbkdf2",
  "pdf-extract",
  "rand 0.8.6",

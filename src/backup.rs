@@ -318,7 +318,10 @@ impl S3Storage {
             }
         };
         let prefix = cfg.s3_prefix.trim().trim_matches('/').to_owned();
+        let tls = native_tls::TlsConnector::new()
+            .map_err(|e| format!("初始化 TLS 失败: {e}"))?;
         let agent = ureq::AgentBuilder::new()
+            .tls_connector(std::sync::Arc::new(tls))
             .timeout_connect(Duration::from_secs(15))
             .timeout_read(Duration::from_secs(60))
             .timeout_write(Duration::from_secs(60))
@@ -521,9 +524,13 @@ fn infer_region_from_host(host: &str) -> Option<String> {
         }
     }
     if let Some(rest) = clean.strip_suffix(".myqcloud.com") {
-        let seg = rest.rsplit('.').next().unwrap_or("");
-        if let Some(region) = seg.strip_prefix("cos.") {
-            return Some(region.to_owned());
+        let parts: Vec<&str> = rest.split('.').collect();
+        if let Some(pos) = parts.iter().rposition(|p| *p == "cos") {
+            if let Some(r) = parts.get(pos + 1) {
+                if !r.is_empty() {
+                    return Some((*r).to_owned());
+                }
+            }
         }
     }
     if let Some(rest) = clean.strip_suffix(".amazonaws.com") {
@@ -1273,6 +1280,19 @@ mod tests {
         assert_eq!(
             r2_url,
             "https://acc123.r2.cloudflarestorage.com/my-bucket/shinian/blobs/abc"
+        );
+
+        let mut cos_cfg = cfg.clone();
+        cos_cfg.s3_endpoint = "https://cos.ap-shanghai.myqcloud.com".into();
+        cos_cfg.s3_bucket = "my-bucket-1250000000".into();
+        let cos = S3Storage::new(&cos_cfg).unwrap();
+        assert_eq!(cos.region, "ap-shanghai");
+        let (cos_host, cos_uri, cos_url) = cos.request_target("manifest.json");
+        assert_eq!(cos_host, "my-bucket-1250000000.cos.ap-shanghai.myqcloud.com");
+        assert_eq!(cos_uri, "/shinian/manifest.json");
+        assert_eq!(
+            cos_url,
+            "https://my-bucket-1250000000.cos.ap-shanghai.myqcloud.com/shinian/manifest.json"
         );
     }
 
