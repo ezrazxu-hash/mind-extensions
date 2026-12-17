@@ -374,7 +374,7 @@ fn scheduled_review_returns_when_due_and_can_be_ended() {
     )
     .unwrap();
     assert_eq!(queue("review"), json!([id]));
-    assert_eq!(queue("overview"), json!({"tags":[],"due":0,"reviewDue":1}));
+    assert_eq!(queue("overview"), json!({"tags":[],"due":0,"upcoming":0,"reviewDue":1}));
     assert_eq!(queue("upcoming"), json!([]));
     review("review", 3, Value::Null).unwrap();
     assert_eq!(queue("overview")["reviewDue"], 0);
@@ -523,4 +523,69 @@ fn reuse_prompts_filtering_and_sorting() {
     let searched = list(db, "reuse", &json!({"query": "prompt 并发"})).unwrap();
     assert_eq!(searched["items"].as_array().unwrap().len(), 1);
     assert_eq!(searched["items"][0]["id"], p1);
+}
+
+#[test]
+fn task_reminders_and_unified_feed() {
+    let mut cfg = library();
+    cfg.reminder_method = "popup".into();
+    let mut db = cfg.open().unwrap();
+    let id = add(&mut db);
+    let key = id.as_str().unwrap();
+
+    run(&db, "task_create", &json!({"id": id, "description": "梳理登录流程"})).unwrap();
+    let detail = get(&db, key, false).unwrap();
+    let task_id = detail["tasks"][0]["id"].as_str().unwrap().to_owned();
+
+    // Schedule both an item reminder and a task reminder.
+    run(
+        &db,
+        "schedule",
+        &json!({"id": id, "due": "2099-01-01T10:00:00Z", "method": "default", "repeat": "none"}),
+    )
+    .unwrap();
+    run(
+        &db,
+        "task_schedule",
+        &json!({"id": task_id, "due": "2099-01-01T09:00:00Z", "method": "popup", "repeat": "daily"}),
+    )
+    .unwrap();
+
+    let ov = run(&db, "overview", &Value::Null).unwrap();
+    assert_eq!(ov["due"], 0);
+    assert_eq!(ov["upcoming"], 2);
+
+    let feed = run(&db, "reminders_feed", &Value::Null).unwrap();
+    let arr = feed.as_array().unwrap();
+    assert_eq!(arr.len(), 2);
+    assert_eq!(arr[0]["kind"], "task");
+    assert_eq!(arr[0]["title"], "梳理登录流程");
+    assert_eq!(arr[1]["kind"], "item");
+
+    // Make the task reminder due and verify scan() picks it up.
+    db.execute(
+        "UPDATE task SET alarm_due='2020-01-01T00:00:00Z' WHERE id=?",
+        [&task_id],
+    )
+    .unwrap();
+    let delivery = scan(&db, &cfg).unwrap();
+    assert_eq!(delivery.total, 1);
+    assert_eq!(delivery.popup, 1);
+
+    let ov2 = run(&db, "overview", &Value::Null).unwrap();
+    assert_eq!(ov2["due"], 1);
+    assert_eq!(ov2["upcoming"], 1);
+
+    // Completing the task via task_done_alarm finishes the task and clears due count.
+    run(
+        &db,
+        "task_done_alarm",
+        &json!({"id": task_id, "finish_task": true}),
+    )
+    .unwrap();
+    let ov3 = run(&db, "overview", &Value::Null).unwrap();
+    assert_eq!(ov3["due"], 0);
+    assert_eq!(ov3["upcoming"], 1);
+    let after = get(&db, key, false).unwrap();
+    assert_eq!(after["tasks"][0]["state"], "done");
 }

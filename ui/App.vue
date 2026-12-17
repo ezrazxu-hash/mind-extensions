@@ -32,7 +32,6 @@ import {
   day,
   defaultMethodOf,
   hasReminder,
-  methodName,
   repeatName,
   reusableTypes,
   itemTypes,
@@ -53,11 +52,15 @@ import {
   type Info,
   type LlmActionResult,
   type BackupStatus,
+  type ReminderEntry,
 } from './api'
 import Brand from './Brand.vue'
 import Assets from './Assets.vue'
+import type { TaskAlarmTarget } from './TaskAlarmModal.vue'
 const Settings = defineAsyncComponent(() => import('./Settings.vue'))
 const ReminderDefaults = defineAsyncComponent(() => import('./ReminderDefaults.vue'))
+const ReminderCenter = defineAsyncComponent(() => import('./ReminderCenter.vue'))
+const TaskAlarmModal = defineAsyncComponent(() => import('./TaskAlarmModal.vue'))
 const ReviewPlan = defineAsyncComponent(() => import('./ReviewPlan.vue'))
 const Tags = defineAsyncComponent(() => import('./Tags.vue'))
 const Plan = defineAsyncComponent(() => import('./Plan.vue'))
@@ -69,7 +72,7 @@ const Reports = defineAsyncComponent(() => import('./Reports.vue'))
 
 type Bootstrap = {
   info: Info
-  overview?: { tags: Tag[]; due: number; reviewDue: number }
+  overview?: { tags: Tag[]; due: number; upcoming?: number; reviewDue: number }
   page?: Page
   detail?: Detail | null
 }
@@ -79,7 +82,6 @@ const nav = [
   ['all', '全部内容', Layers],
   ['reuse', '快捷复用', List],
   ['starred', '重点关注', Star],
-  ['reminders', '提醒', Bell],
   ['tasks', '待办', ListChecks],
   ['round', '周期回顾', History],
   ['reports', 'AI 报告', FileText],
@@ -131,8 +133,12 @@ const tags = ref<Tag[]>([]),
   exchange = ref(false)
 const plan = ref<{ item?: Summary; kind: PlanKind }>()
 const reminderDefaults = ref(false)
+const reminderDrawerOpen = ref(false),
+  reminderDrawerTab = ref<'due' | 'upcoming'>('due'),
+  reminderRefreshTick = ref(0),
+  taskAlarmTarget = ref<TaskAlarmTarget>()
 const defaultReminderMethod = computed(() => defaultMethodOf(info.value?.config))
-const agenda = computed(() => !searching.value && ['tasks', 'reminders'].includes(view.value))
+const agenda = computed(() => !searching.value && view.value === 'tasks')
 const managing = computed(() => !searching.value && view.value === 'tags')
 const reporting = computed(() => !searching.value && view.value === 'reports')
 const reportRefreshTick = ref(0)
@@ -142,6 +148,7 @@ const planPage = computed(() =>
 )
 const reviewDue = ref(0),
   dueCount = ref(0),
+  upcomingCount = ref(0),
   invited = ref(false)
 const reviewing = computed(() => !searching.value && view.value === 'round')
 const later = ref(false),
@@ -161,11 +168,62 @@ function openPlan(kind: PlanKind, r?: Summary) {
   plan.value = { kind, item: r }
 }
 function planned(id: string) {
+  const wasReminder = plan.value?.kind === 'reminders'
   notify(
-    plan.value?.kind === 'tasks' ? '已创建待办' : plan.value?.kind === 'reminders' ? '已设置提醒' : '已加入重点关注',
+    plan.value?.kind === 'tasks' ? '已创建待办' : wasReminder ? '已设置提醒' : '已加入重点关注',
   )
   plan.value = undefined
+  if (wasReminder) {
+    reminderDrawerTab.value = 'upcoming'
+    reminderRefreshTick.value++
+  }
   load(false, id)
+}
+function openReminderDrawer(tab: 'due' | 'upcoming' = 'due') {
+  if (!info.value?.ready) return
+  reminderDrawerTab.value = tab
+  reminderDrawerOpen.value = true
+  reminderRefreshTick.value++
+}
+function toggleReminderDrawer() {
+  if (reminderDrawerOpen.value) reminderDrawerOpen.value = false
+  else openReminderDrawer('due')
+}
+async function editItemReminderById(itemId: string) {
+  try {
+    const detail = await call<Detail>('get', { id: itemId, trash: false })
+    openPlan('reminders', detail)
+  } catch (e) {
+    notify(error(e))
+  }
+}
+function editTaskReminderFromEntry(e: ReminderEntry) {
+  taskAlarmTarget.value = {
+    id: e.id,
+    description: e.title,
+    reminder: { due: e.due, state: e.state, method: e.method, repeat: e.repeat },
+  }
+}
+function taskAlarmSaved(msg: string) {
+  taskAlarmTarget.value = undefined
+  reminderRefreshTick.value++
+  notify(msg)
+  load()
+}
+async function jumpFromReminder(e: ReminderEntry) {
+  reminderDrawerOpen.value = false
+  if (e.kind === 'task') {
+    await navigate('tasks')
+    await load(false, e.item_id)
+    return
+  }
+  if (!rows.value.some((r) => r.id === e.item_id)) {
+    await navigate('all')
+    await load(false, e.item_id)
+  } else {
+    const found = rows.value.find((r) => r.id === e.item_id)
+    if (found) await choose(found)
+  }
 }
 async function reminderDefaultsSaved() {
   reminderDefaults.value = false
@@ -404,11 +462,13 @@ async function load(
   failure.value = ''
   const position = id ? Math.max(0, index()) : 0
   try {
-    const overview = await call<{ tags: Tag[]; due: number; reviewDue: number }>('overview')
+    const overview = await call<{ tags: Tag[]; due: number; upcoming?: number; reviewDue: number }>('overview')
     if (token !== sequence) return
     tags.value = overview.tags
     dueCount.value = overview.due
+    upcomingCount.value = overview.upcoming ?? 0
     reviewDue.value = overview.reviewDue
+    if (reminderDrawerOpen.value) reminderRefreshTick.value++
     if (managing.value || reporting.value) {
       rows.value = []
       item.value = undefined
@@ -678,6 +738,10 @@ async function navigate(name: string) {
     openRetrieve()
     return
   }
+  if (name === 'reminders') {
+    openReminderDrawer('due')
+    return
+  }
   if (name === 'exit') {
     const state = await call<Info>('info')
     if (state.draft && !confirm('退出会丢弃浮窗草稿。确定丢弃？取消可返回浮窗保存。')) return call('quick')
@@ -759,6 +823,10 @@ onMounted(async () => {
       search.value?.focus()
       return
     }
+    if (e.key === 'Escape' && reminderDrawerOpen.value) {
+      reminderDrawerOpen.value = false
+      return
+    }
     if (e.key === 'Escape' && (searching.value || filtersOpen.value)) {
       exitSearch(true)
       return
@@ -778,6 +846,7 @@ onMounted(async () => {
     if (boot.info.ready && boot.overview && boot.page) {
       tags.value = boot.overview.tags
       dueCount.value = boot.overview.due
+      upcomingCount.value = boot.overview.upcoming ?? 0
       reviewDue.value = boot.overview.reviewDue
       if (boot.page.programs) programs.value = boot.page.programs
       rows.value = boot.page.items
@@ -851,8 +920,7 @@ onMounted(async () => {
         @click="navigate(key)"
       >
         <component :is="icon" />
-        {{ name }} <small v-if="key === 'reminders' && dueCount">{{ dueCount }} 到期</small
-        ><small v-if="key === 'round' && reviewDue">{{ reviewDue }} 到期</small
+        {{ name }} <small v-if="key === 'round' && reviewDue">{{ reviewDue }} 到期</small
         ><small v-else-if="key === 'round' && invited">今天回顾</small>
       </button>
       <button @click="navigate('tags')" :class="{ active: managing }" :disabled="!info?.ready">
@@ -907,6 +975,20 @@ onMounted(async () => {
       <kbd v-if="!query && !searching && !filtersOpen">Ctrl K</kbd>
     </div>
     <small v-if="info?.warning">{{ error(info.warning) }}</small>
+    <button
+      type="button"
+      class="outline bellBtn"
+      :class="{ hasDue: dueCount > 0, active: reminderDrawerOpen }"
+      :disabled="!info?.ready || !!edit"
+      :aria-expanded="reminderDrawerOpen"
+      :title="dueCount ? `提醒中心 · ${dueCount} 条已到期` : upcomingCount ? `提醒中心 · ${upcomingCount} 条未到期` : '提醒中心'"
+      aria-label="提醒中心"
+      @click="toggleReminderDrawer"
+    >
+      <Bell />
+      <span v-if="dueCount" class="bellDot">{{ dueCount > 99 ? '99+' : dueCount }}</span>
+      <span v-else-if="upcomingCount" class="bellDot upcoming">{{ upcomingCount > 99 ? '99+' : upcomingCount }}</span>
+    </button>
     <button
       id="retrieveBtn"
       class="outline"
@@ -1027,10 +1109,6 @@ onMounted(async () => {
         <Plus />{{ planNames[planPage] }}
       </button>
     </div>
-    <button v-if="!searching && view === 'reminders'" @click="reminderDefaults = true">
-      <Gear />默认提醒方式 · {{ methodName('default', defaultReminderMethod)
-      }}{{ info?.config.bark_enabled && info?.config.bark_url ? ' + Bark' : '' }}
-    </button>
     <div v-if="reviewing" class="reviewHead">
       <div class="switcher">
         <button :class="{ active: !later }" @click="reviewTab(false)">本轮 · {{ round.length }}</button>
@@ -1090,6 +1168,7 @@ onMounted(async () => {
       @choose="choose"
       @run="run"
       @schedule="openPlan('reminders', $event)"
+      @scheduleTask="taskAlarmTarget = $event"
     />
     <template v-else>
       <template v-for="(r, i) in rows" :key="r.id">
@@ -1288,6 +1367,7 @@ onMounted(async () => {
             :defaultMethod="defaultReminderMethod"
             @run="run"
             @schedule="openPlan('reminders', $event)"
+            @scheduleTask="taskAlarmTarget = $event"
           />
         </details>
         <ReviewPlan
@@ -1430,6 +1510,27 @@ onMounted(async () => {
     :defaultMethod="defaultReminderMethod"
     @close="plan = undefined"
     @saved="planned"
+  />
+  <ReminderCenter
+    :open="reminderDrawerOpen"
+    :initialTab="reminderDrawerTab"
+    :defaultMethod="defaultReminderMethod"
+    :barkActive="!!(info?.config.bark_enabled && info?.config.bark_url)"
+    :refreshTick="reminderRefreshTick"
+    @close="reminderDrawerOpen = false"
+    @changed="(msg) => { if (msg) notify(msg); load() }"
+    @openDefaults="reminderDefaults = true"
+    @newReminder="openPlan('reminders')"
+    @editItemReminder="editItemReminderById"
+    @editTaskReminder="editTaskReminderFromEntry"
+    @jump="jumpFromReminder"
+  />
+  <TaskAlarmModal
+    v-if="taskAlarmTarget"
+    :task="taskAlarmTarget"
+    :defaultMethod="defaultReminderMethod"
+    @close="taskAlarmTarget = undefined"
+    @saved="taskAlarmSaved"
   />
   <ReminderDefaults v-if="reminderDefaults" @close="reminderDefaults = false" @saved="reminderDefaultsSaved" />
   <Exchange v-if="exchange" @close="exchange = false" @changed="load()" @attach="attach()" @export="exportItems()" />

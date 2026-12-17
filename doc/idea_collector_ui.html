@@ -7,7 +7,7 @@ button,input,textarea,select{font:inherit;color:inherit;border-radius:8px}button
 button:hover{background:#edf3f1}button:disabled{opacity:.45;cursor:default}button.primary{background:var(--g);color:white}button.primary:hover{background:#085349}svg{width:18px;height:18px;flex:none}input,select,textarea,.outline{background:white;border:1px solid #d8e1de;padding:8px 11px;min-width:0}input,textarea{width:100%}textarea{resize:vertical}label{display:block;margin:14px 0 5px;color:var(--m)}:focus-visible{outline:2px solid #249887;outline-offset:1px}
 aside,section,article{min-width:0;overflow:auto}aside{grid-row:1/3;background:#f2f7f4;display:flex;flex-direction:column;padding:0 14px 12px}aside,section{border-right:1px solid var(--line)}.brand,.row,header,footer{display:flex;align-items:center;gap:10px}.brand{height:72px;flex:none;font-size:21px;font-weight:700;padding-left:10px;letter-spacing:2px}.brand svg{width:33px;height:33px}.brand small{letter-spacing:0;font-weight:400}
 aside button{width:100%;justify-content:start;padding:9px 13px;gap:13px;margin:1px 0;overflow-wrap:anywhere}aside button.active,.active{background:#d9eee5;color:#096557;font-weight:600}.cap,small,.muted,time{font-size:12px;color:var(--m)}.cap{margin:21px 12px 8px;letter-spacing:1px}.dot{width:9px;height:9px;border-radius:50%;margin:0 5px;flex:none}.scape{margin:auto -14px 12px;width:calc(100% + 28px);height:auto;min-height:64px}
-header{grid-column:2/4;padding:0 24px;border-bottom:1px solid var(--line)}.search{background:#f5f8f7;border:1px solid #d8e1de;display:flex;align-items:center;gap:6px;height:38px;padding:0 6px 0 12px;border-radius:10px;color:var(--m);width:min(48%,520px);margin-right:auto;transition:background .15s,border-color .15s,box-shadow .15s}.search:hover{background:#f9fbfa;border-color:#c2d4ce}.search.active{background:white;border-color:#9ec8bb}.search:focus-within{background:white;border-color:var(--g);box-shadow:0 0 0 3px #116c6018}.search>svg{width:16px;height:16px;color:#6c7e7a}.search:focus-within>svg,.search.active>svg{color:var(--g)}.search input{background:none;border:0;outline:none;padding:0;height:100%;font-size:13.5px;color:#1c302e}.search input::placeholder{color:#869793}.search input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}.search kbd{margin-left:2px;font-size:11px;padding:1px 6px;line-height:18px;border-color:#dde5e2;color:#738581}.searchClear,.searchFilterBtn{height:26px;padding:0 6px;border-radius:7px;color:var(--m);gap:4px;flex:none}.searchClear[hidden],.search kbd[hidden]{display:none}.searchClear svg,.searchFilterBtn svg{width:14px;height:14px}.searchClear:hover,.searchFilterBtn:hover{background:#e9f1ee;color:#1c302e}.searchFilterBtn.active{background:var(--wash);color:var(--g)}.searchFilterBadge{font-size:11px;font-weight:600;line-height:1}.searchHeading{padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:8px}.searchHeading .listHeading{padding-bottom:8px}.searchHeadingTitle{gap:8px;align-items:baseline}.searchScope{font-size:11.5px;color:var(--m);background:#f2f6f4;border-radius:6px;padding:2px 8px;white-space:nowrap}.searchFilters{padding:0 9px;gap:6px;flex-wrap:wrap}.searchFilters select{flex:1;min-width:84px;height:28px;padding:2px 7px;font-size:12.5px;border-radius:7px;background:#f8faf9;border-color:#dde6e3;cursor:pointer}.searchFilters select:hover{border-color:var(--g)}.searchFilters select.filtered{background:var(--wash);border-color:transparent;color:var(--g);font-weight:600}.searchResetBtn{height:28px;padding:0 9px;font-size:12px;color:var(--g);border-radius:7px;flex:none}.searchResetBtn:hover{background:var(--wash)}kbd{font:12px 'Segoe UI',sans-serif;border:1px solid #dce4e1;padding:1px 6px;border-radius:5px;white-space:nowrap;background:white;color:var(--m)}
+header{grid-column:2/4;padding:0 20px;border-bottom:1px solid var(--line);gap:8px;overflow:hidden}header>button{height:36px;padding:0 12px;font-size:13px;border-radius:9px;white-space:nowrap;flex:none;gap:6px}header>button svg{width:16px;height:16px}header #local{white-space:nowrap;flex:none;font-size:12px;color:#7e908c}.search{background:#f5f8f7;border:1px solid #d8e1de;display:flex;align-items:center;gap:6px;height:36px;padding:0 6px 0 12px;border-radius:10px;color:var(--m);flex:1;min-width:170px;max-width:440px;margin-right:auto;transition:background .15s,border-color .15s,box-shadow .15s}.search:hover{background:#f9fbfa;border-color:#c2d4ce}.search.active{background:white;border-color:#9ec8bb}.search:focus-within{background:white;border-color:var(--g);box-shadow:0 0 0 3px #116c6018}.search>svg{width:16px;height:16px;color:#6c7e7a}.search:focus-within>svg,.search.active>svg{color:var(--g)}.search input{background:none;border:0;outline:none;padding:0;height:100%;font-size:13.5px;color:#1c302e}.search input::placeholder{color:#869793}.search input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}.search kbd{margin-left:2px;font-size:11px;padding:1px 6px;line-height:18px;border-color:#dde5e2;color:#738581}.searchClear,.searchFilterBtn{height:26px;padding:0 6px;border-radius:7px;color:var(--m);gap:4px;flex:none}.searchClear[hidden],.search kbd[hidden]{display:none}.searchClear svg,.searchFilterBtn svg{width:14px;height:14px}.searchClear:hover,.searchFilterBtn:hover{background:#e9f1ee;color:#1c302e}.searchFilterBtn.active{background:var(--wash);color:var(--g)}.searchFilterBadge{font-size:11px;font-weight:600;line-height:1}.searchHeading{padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:8px}.searchHeading .listHeading{padding-bottom:8px}.searchHeadingTitle{gap:8px;align-items:baseline}.searchScope{font-size:11.5px;color:var(--m);background:#f2f6f4;border-radius:6px;padding:2px 8px;white-space:nowrap}.searchFilters{padding:0 9px;gap:6px;flex-wrap:wrap}.searchFilters select{flex:1;min-width:84px;height:28px;padding:2px 7px;font-size:12.5px;border-radius:7px;background:#f8faf9;border-color:#dde6e3;cursor:pointer}.searchFilters select:hover{border-color:var(--g)}.searchFilters select.filtered{background:var(--wash);border-color:transparent;color:var(--g);font-weight:600}.searchResetBtn{height:28px;padding:0 9px;font-size:12px;color:var(--g);border-radius:7px;flex:none}.searchResetBtn:hover{background:var(--wash)}kbd{font:12px 'Segoe UI',sans-serif;border:1px solid #dce4e1;padding:1px 6px;border-radius:5px;white-space:nowrap;background:white;color:var(--m)}
 section{padding:18px 13px}.between{justify-content:space-between}.wrap,footer{flex-wrap:wrap}h2,h3,h1,p{margin:0}h2{font-size:19px}h1{font-size:clamp(23px,2vw,32px);line-height:1.45;margin:20px 0 14px;letter-spacing:-.5px}.listHeading{padding:0 9px 10px}.item{display:block;text-align:left;width:100%;padding:15px;border-radius:10px;margin:3px 0}.item.chosen{background:#e8f5f0;box-shadow:inset 0 0 0 1px #b6ded0}.item b,.line{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.item b{font-size:15px}.line{color:#576966;margin:5px 0 10px;font-size:13px}.item .row{gap:6px}.item svg{width:15px;height:15px}.gold{color:#b8790c}.gold svg{fill:#f9c45d}.right{margin-left:auto}
 article{padding:19px clamp(22px,3.6vw,78px) 45px;overflow-wrap:anywhere}.tools{padding-bottom:16px;border-bottom:1px solid var(--line);gap:2px}.tools button{color:#50615d}.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;border-radius:6px;padding:3px 9px;background:var(--wash);color:var(--g)}.tag{background:#f1f3f6;color:#485870}.meta{color:var(--m);font-size:13px;margin-bottom:18px}.body{white-space:pre-wrap;font-size:16px;line-height:1.95;margin:27px 0}.note{padding:18px 21px;background:#f3f8f5;border-radius:10px;margin-bottom:25px;white-space:pre-wrap;line-height:1.9}.note b{color:var(--g);margin-bottom:7px}footer{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}.empty{text-align:center;margin:16vh 0;color:var(--m)}.empty p{margin-bottom:20px}
 dialog{color:inherit;border:0;border-radius:16px;width:min(540px,94vw);padding:25px;box-shadow:0 20px 75px #10282123}dialog::backdrop{background:#19353050;backdrop-filter:blur(3px)}dialog h2{margin-bottom:12px}dialog footer{justify-content:end}dialog button.full{width:100%;justify-content:start}dialog p{margin:10px 0}#toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#153d36;color:white;border-radius:10px;padding:11px 20px;z-index:20}#toast:empty,.mobile{display:none}#toast button{color:#bcfce8;padding:0 6px}#toast button:hover{background:#14574b}.filters select{max-width:100%;font-size:13px;flex:auto}.filters{margin:8px}.task{text-align:left;justify-content:start;width:100%}input[type=checkbox]{width:auto}pre{overflow:auto;background:#f2f5f4;padding:12px}
@@ -153,7 +153,7 @@ body.managing #list,body.managing #detail,#manager[hidden]{display:none!importan
 #retrieveDialog footer{margin-top:8px;padding-top:8px;justify-content:space-between;flex:none}#retrieveDialog .rqEmpty{padding:28px 10px;text-align:center;color:var(--m)}
 #rqError{color:#ad3934;font-size:12px;margin-top:6px;flex:none}#rqError:empty{display:none}#rqManual{font-size:13px}
 #retrieveBtn{white-space:nowrap}#retrieveBtn kbd{margin-left:2px}#retrieveDialog kbd{display:inline}
-@media(max-width:1100px){#retrieveBtn kbd{display:none}header{gap:6px;padding:0 12px}}
+@media(max-width:1180px){#retrieveBtn kbd,header #local{display:none}header{gap:6px;padding:0 14px}}
 @media(max-width:640px){#retrieveDialog{padding:12px;height:90dvh}.rqLayout{grid-template-columns:1fr;grid-template-rows:160px 1fr}#rqResults{border-right:0;border-bottom:1px solid var(--line)}#retrieveBtn{font-size:0;gap:0}#retrieveBtn svg{width:18px}#retrieveBtn kbd{display:none}.reuseHeading .filters{flex-wrap:wrap}}
 /* Real UI additions: AI summary, Markdown preview, Assets tabs, Settings tabs, Plan picker, Agenda, Exchange */
 .aiSummary{margin:16px 0 6px;padding:14px 18px;border-radius:10px;background:linear-gradient(135deg,#f0f8f4 0%,#f8fbfa 100%);border:1px solid #d4e8df;border-left:3px solid var(--g)}
@@ -275,6 +275,85 @@ small.ok{color:#2f7d4f}
 .todoProgress{margin:2px 0 4px}
 .todoProgress progress{width:100%;height:6px;accent-color:var(--g);display:block;margin-top:5px}
 .todoFilterRow{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+/* Reminder Center Drawer & Header Bell (Redesigned Plan B) */
+.bellBtn{position:relative;width:36px;height:36px;padding:0!important;justify-content:center;border-radius:9px;color:#3c524e;transition:background .15s,border-color .15s,color .15s}
+.bellBtn svg{width:17px;height:17px}
+.bellBtn:hover{background:#f1f6f4;border-color:#bdd3cb;color:var(--g)}
+.bellBtn.hasDue{border-color:#efc7c4;background:#fff7f6;color:#c23b33}
+.bellBtn.hasDue:hover{background:#fdeceb;border-color:#dfa29d}
+.bellBtn.active{border-color:var(--g);background:var(--wash);color:var(--g)}
+.bellDot{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;background:#d9483b;color:white;border:2px solid white;box-shadow:0 1px 3px rgba(180,52,47,.28)}
+.bellDot.upcoming{background:#187d6e;box-shadow:0 1px 3px rgba(17,108,96,.22)}
+.alarmBackdrop{position:fixed;inset:0;background:rgba(15,32,29,.24);backdrop-filter:blur(2px);z-index:40;animation:rmFade .16s ease}
+.alarmDrawer{position:fixed;top:0;right:0;bottom:0;width:min(408px,94vw);background:#f5f8f7;border-left:1px solid #dce5e2;box-shadow:-16px 0 42px rgba(16,40,33,.14);z-index:41;display:flex;flex-direction:column;animation:rmSlide .18s cubic-bezier(.2,.8,.2,1)}
+@keyframes rmFade{from{opacity:0}to{opacity:1}}
+@keyframes rmSlide{from{transform:translateX(24px);opacity:.6}to{transform:none;opacity:1}}
+.alarmDrawer[hidden],.alarmBackdrop[hidden]{display:none!important}
+.rmHead{padding:18px 18px 14px;background:white;border-bottom:1px solid #e4ece9;flex:none}
+.rmTitleRow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rmTitleGroup{display:flex;align-items:center;gap:9px;min-width:0}
+.rmTitleIcon{width:32px;height:32px;border-radius:9px;background:#eaf5f0;color:var(--g);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.rmTitleIcon svg{width:16px;height:16px}
+.rmTitleGroup h2{font-size:16px;font-weight:650;line-height:1.25;color:#182b29;margin:0}
+.rmSub{display:block;font-size:12px;color:#738682;margin-top:1px}
+.rmHeadBtns{display:flex;align-items:center;gap:6px;flex:none}
+.rmNewBtn{height:30px;padding:0 11px;font-size:12.5px;font-weight:600;border-radius:8px;background:var(--g);color:white;gap:4px}
+.rmNewBtn:hover{background:#0b574d}
+.rmNewBtn svg{width:14px;height:14px}
+.rmCloseBtn{width:30px;height:30px;padding:0;border-radius:8px;color:#6c7f7b;font-size:15px}
+.rmCloseBtn:hover{background:#edf3f1;color:#1c302e}
+.rmTabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;margin-top:14px;background:#eef3f1;border-radius:10px}
+.rmTabs button{height:32px;padding:0 10px;border-radius:8px;font-size:13px;font-weight:500;color:#526662;gap:6px;transition:background .15s,color .15s,box-shadow .15s}
+.rmTabs button:hover:not(.active){color:#1c302e;background:rgba(255,255,255,.55)}
+.rmTabs button.active{background:white;color:#115e53;font-weight:600;box-shadow:0 1px 3px rgba(16,40,33,.08)}
+.rmTabCnt{font-size:11px;font-weight:600;padding:1px 6px;border-radius:999px;line-height:1.3;background:#dfe8e5;color:#4a605b}
+.rmTabCnt.due{background:#fde5e3;color:#c23b33}
+.rmTabs button.active .rmTabCnt:not(.due){background:#e5f3ee;color:var(--g)}
+.rmBody{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.rmSecLabel{font-size:11.5px;font-weight:600;color:#6b7e7a;letter-spacing:.4px;padding:6px 4px 0;display:flex;align-items:center;justify-content:space-between}
+.rmCard{background:white;border:1px solid #e3ebe8;border-radius:12px;padding:13px 14px 11px;box-shadow:0 1px 2px rgba(16,40,33,.03);transition:border-color .15s,box-shadow .15s}
+.rmCard:hover{border-color:#c4d8d1;box-shadow:0 4px 12px rgba(16,40,33,.06)}
+.rmCard.due{border-color:#efd0cd;background:linear-gradient(180deg,#fffaf9 0%,#ffffff 38%)}
+.rmCard.due:hover{border-color:#e2b2ad}
+.rmCardTop{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.rmTimeWrap{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;font-weight:600;color:#273e3b}
+.rmDot{width:7px;height:7px;border-radius:50%;flex:none;background:#198272}
+.rmCard.due .rmDot{background:#d9483b;box-shadow:0 0 0 3px rgba(217,72,59,.15)}
+.rmCard.done .rmDot,.rmCard.inactive .rmDot{background:#9eb0ac}
+.rmRelBadge{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;white-space:nowrap}
+.rmRelBadge.due{background:#fdeae8;color:#c23b33}
+.rmRelBadge.scheduled{background:#e7f4ef;color:#116c60}
+.rmRelBadge.muted{background:#eef2f1;color:#6a7d79}
+.rmTags{display:flex;align-items:center;gap:5px;flex:none}
+.rmKind{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;white-space:nowrap}
+.rmKind.todo{background:#e6f4ee;color:#0f685b}
+.rmKind.item{background:#eef1f6;color:#4a5d75}
+.rmRepeat{font-size:11px;padding:2px 6px;border-radius:6px;background:#f3f6f5;color:#5a6e6a;white-space:nowrap}
+.rmMainBtn{display:block;width:100%;text-align:left;padding:4px 6px;margin:0 -6px;border-radius:8px;background:none!important}
+.rmMainBtn:hover{background:#f3f8f6!important}
+.rmCardTitle{display:block;font-size:14px;font-weight:600;line-height:1.45;color:#1a2e2c;word-break:break-word}
+.rmCardSub{display:block;font-size:12px;color:#718480;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rmCardFoot{display:flex;align-items:center;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid #eef3f1}
+.rmCardFoot button{height:28px;padding:0 10px;font-size:12px;font-weight:500;border-radius:7px;white-space:nowrap}
+.rmActPrimary{background:#e6f4ee;color:#0e6558;font-weight:600!important}
+.rmActPrimary:hover{background:#d3ebe1!important}
+.rmActGhost{color:#4d625e;background:#f4f7f6}
+.rmActGhost:hover{background:#e6efec!important;color:#1c302e}
+.rmActCancel{margin-left:auto;color:#829490;padding:0 7px!important}
+.rmActCancel:hover{background:#fdeceb!important;color:#b83832}
+.rmMethodTip{font-size:11.5px;color:#839591;margin-top:6px;display:flex;align-items:center;gap:5px}
+.rmEmpty{margin:auto;padding:40px 20px;text-align:center;color:#6d807c;display:flex;flex-direction:column;align-items:center;gap:10px}
+.rmEmptyIcon{width:48px;height:48px;border-radius:14px;background:#e8f3ee;color:var(--g);display:flex;align-items:center;justify-content:center}
+.rmEmptyIcon svg{width:22px;height:22px}
+.rmEmpty p{margin:0;font-size:13.5px;color:#4f6460}
+.rmEmpty button{height:32px;padding:0 14px;font-size:12.5px;border-radius:8px;margin-top:4px}
+.rmFoot{padding:11px 16px;background:white;border-top:1px solid #e4ece9;display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
+.rmFootInfo{font-size:12px;color:#627571;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rmFootBtn{height:28px;padding:0 10px;font-size:12px;font-weight:500;color:var(--g);border-radius:7px;flex:none}
+.rmFootBtn:hover{background:var(--wash)}
+.todoAlarmBadge{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;padding:1px 7px;border-radius:6px;line-height:1.5;white-space:nowrap;background:#edf6f2;color:#146858;cursor:pointer}
+.todoAlarmBadge svg{width:12px;height:12px}
+.todoAlarmBadge.due{background:#fdeceb;color:#b4342f;font-weight:600}
 .todoFilterRow button{padding:3px 9px;font-size:12px;border-radius:999px;border:1px solid #d4e0dc;background:white;color:#455a56}
 .todoFilterRow button.active{background:var(--wash);border-color:var(--g);color:var(--g);font-weight:600}
 .todoCard{display:flex;align-items:flex-start;gap:9px;padding:10px 10px;border-radius:10px;border:1px solid transparent;margin:3px 0;background:white;transition:background .15s,border-color .15s}
@@ -314,8 +393,8 @@ small.ok{color:#2f7d4f}
 <div class="cap side">工作台</div><div id="nav"></div><button id="tagManager" onclick="manageTags()">标签管理</button><div id="tags"></div>
 <svg class="scape" viewBox="0 0 240 112" aria-hidden="true"><circle cx="159" cy="41" r="19" fill="#f3d6a1"/><path fill="#dcece4" d="M0 78Q28 70 65 44T159 59T240 33V112H0"/><path fill="#c6dfd5" d="M0 45Q50 60 81 79T185 66T240 47V112H0"/><path fill="#a2cbbf" d="M0 69Q35 57 106 89T240 75V112H0"/><path fill="#79afa1" d="M0 78Q40 76 87 99T240 86V112H0"/><path stroke="#628f84" fill="none" d="M65 24l6 3 6-5m10 10 4 2 5-4"/></svg>
 <button onclick="exchangeModal()" id="archiveBox"></button><button onclick="settings()" id="setup"></button></aside>
-<header><div class="search" id="find"><input aria-label="搜索全部内容" id="q" type="search" placeholder="搜索全部内容…" autocomplete="off"><button type="button" id="searchClear" class="searchClear" title="清空搜索 (Esc)" aria-label="清空搜索" onclick="clearSearch(false)" hidden></button><button type="button" id="searchFilterBtn" class="searchFilterBtn" title="筛选条件（来源 / 时间 / 状态）" aria-label="筛选条件" aria-pressed="false" onclick="toggleSearchFilters()"></button><kbd id="searchKbd">Ctrl K</kbd></div><button class="outline" onclick="location.hash='shortcuts'" aria-label="快捷键体验">快捷键</button><small id="local">本地原型</small><button class="outline" id="retrieveBtn" onclick="quickRetrieve()" title="快速调用 Ctrl + Alt + K" aria-label="快速调用">快速调用 <kbd>Ctrl Alt K</kbd></button><button class="outline" id="flash" onclick="tray()">闪存</button><button class="primary" id="add" onclick="quick()">快速记录</button></header>
-<main id="manager" class="tagPage" hidden></main><section id="list"></section><article id="detail"></article><dialog id="modal"></dialog><div role="status" id="toast"></div>
+<header><div class="search" id="find"><input aria-label="搜索全部内容" id="q" type="search" placeholder="搜索全部内容…" autocomplete="off"><button type="button" id="searchClear" class="searchClear" title="清空搜索 (Esc)" aria-label="清空搜索" onclick="clearSearch(false)" hidden></button><button type="button" id="searchFilterBtn" class="searchFilterBtn" title="筛选条件（来源 / 时间 / 状态）" aria-label="筛选条件" aria-pressed="false" onclick="toggleSearchFilters()"></button><kbd id="searchKbd">Ctrl K</kbd></div><button class="outline" onclick="location.hash='shortcuts'" aria-label="快捷键体验">快捷键</button><small id="local">本地原型</small><button type="button" class="outline bellBtn" id="alarmBellBtn" onclick="toggleAlarmDrawer()" title="提醒中心" aria-label="提醒中心"></button><button class="outline" id="retrieveBtn" onclick="quickRetrieve()" title="快速调用 Ctrl + Alt + K" aria-label="快速调用">快速调用 <kbd>Ctrl Alt K</kbd></button><button class="outline" id="flash" onclick="tray()">闪存</button><button class="primary" id="add" onclick="quick()">快速记录</button></header>
+<main id="manager" class="tagPage" hidden></main><section id="list"></section><article id="detail"></article><dialog id="modal"></dialog><div role="status" id="toast"></div><div id="alarmBackdrop" class="alarmBackdrop" hidden onclick="closeAlarmDrawer()"></div><div id="alarmDrawer" class="alarmDrawer" hidden role="dialog" aria-label="提醒中心"></div>
 <style>
 #stage{display:none}
 body.demo{display:block}
@@ -431,7 +510,11 @@ function todoObj(text,opts={}){
   createdAt:opts.createdAt||Date.now(),
   completedAt:status==='done'?(opts.completedAt||Date.now()):null,
   stoppedAt:status==='stopped'?(opts.stoppedAt||Date.now()):null,
-  stopReason:status==='stopped'?(opts.stopReason||''):''
+  stopReason:status==='stopped'?(opts.stopReason||''):'',
+  alarm:opts.alarm||null,
+  alarmRepeat:opts.alarmRepeat||'none',
+  alarmMethod:opts.alarmMethod||'default',
+  alarmState:opts.alarm?(opts.alarmState||'scheduled'):''
  }
 }
 function normalizeTask(t,fallbackTime=now){
@@ -454,11 +537,14 @@ data[0].star=data[3].star=true
 data[0].summary='核心疑问：上下文压缩后 Agent 仍引入已排除的全局状态，需通过对照压缩前后上下文来定位问题发生在压缩阶段还是引用阶段。'
 data[0].context={project:'mind-extensions',session_ref:'codex-2026-04-12',location:'src/auth/session.ts'}
 data[1].tasks=[
- todoObj('梳理两个项目的登录流程',{dueDate:fmtDay(now),createdAt:now-2*3600000}),
+ todoObj('梳理两个项目的登录流程',{dueDate:fmtDay(now),createdAt:now-2*3600000,alarm:now-20*60000,alarmMethod:'popup',alarmRepeat:'none',alarmState:'due'}),
  todoObj('对比两个项目的 Cookie 作用域',{dueDate:fmtDay(now+day),createdAt:now-3600000}),
  todoObj('评估自建 SSO 网关的迁移成本',{status:'stopped',dueDate:fmtDay(now+3*day),createdAt:now-day,stoppedAt:now-1800000,stopReason:'团队决定优先复用现有 Token，暂停网关改造'})
 ]
+data[0].alarm=now-35*60000;data[0].alarmMethod='default';data[0].alarmRepeat='none';data[0].alarmState='due'
 data[2].alarm=now+day;data[2].alarmMethod='default';data[2].alarmRepeat='weekly';data[2].alarmState='scheduled'
+data[3].alarm=now+3*3600000;data[3].alarmMethod='popup';data[3].alarmRepeat='none';data[3].alarmState='scheduled'
+data[4].alarm=now-2*3600000;data[4].alarmMethod='system';data[4].alarmRepeat='daily';data[4].alarmState='due'
 data[3].format='markdown';data[3].sourceUrl='https://example.com/design-notes/progressive-disclosure'
 data[5].file=true
 data[5].assets=[
@@ -480,7 +566,7 @@ const demoDailyTasks=[
  [14,'完成 LLM 闪存异步补标题与重试队列联调','1. 跑通 SQLite llm_job 持久化队列，重启自动恢复 running 状态任务。\n2. 增加 10 家常用提供商预设，填写 API Key 即可使用。\n3. 22 项 Rust 单测与集成测试全部通过。','后续可观察 DeepSeek 与本地 Ollama 的平均耗时。','VS Code',['开发'],'日常任务',42,[
   todoObj('完成 llm.sql 表迁移与乐观锁防覆盖',{status:'done',dueDate:fmtDay(now),createdAt:now-3*3600000,completedAt:now-50*60000}),
   todoObj('补充详情页 AI 重拟标题与 AI 总结卡片',{status:'done',dueDate:fmtDay(now),createdAt:now-4*3600000,completedAt:now-25*60000}),
-  todoObj('整理 DeepSeek 与 Ollama 响应耗时对比表',{dueDate:fmtDay(now+2*day),createdAt:now-20*60000})
+  todoObj('整理 DeepSeek 与 Ollama 响应耗时对比表',{dueDate:fmtDay(now+2*day),createdAt:now-20*60000,alarm:now+5*3600000,alarmMethod:'default',alarmRepeat:'none',alarmState:'scheduled'})
  ]],
  [15,'排查 WebView2 弹窗焦点恢复偶发异常','部分 Windows 终端下快速记录浮窗关闭后未还原原窗口焦点，已通过记录前台 HWND 并在 hide 后延时恢复解决。','需要关注高 DPI 多屏下的定位偏移。','VS Code',['开发','架构设计'],'日常任务',1560,[
   todoObj('复现并修复焦点恢复问题',{status:'done',dueDate:fmtDay(now-day),createdAt:now-2*day,completedAt:now-day}),
@@ -556,7 +642,7 @@ let reportFilter='all',reportId=aiReports[0].id,reportGenerating=false
 const planNames={重点关注:'添加重点关注',提醒:'新建提醒',待办:'新建待办'}
 let source=true,view='收件箱',id=1,rows=[],tags=[],filter={},draft='',why='',timer,memory=false,back,searchActive=false,searchFiltersOpen=false
 let mdPreview=false,assetTab='body',assetSelected='',aiBusy=null
-let todoView='day',todoDay=fmtDay(now),todoFilter='all'
+let todoView='day',todoDay=fmtDay(now),todoFilter='all',alarmTab='due',alarmDrawerOpen=false
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;agentPrefs=saved.agentPrefs||agentPrefs;libraryPrefs=saved.libraryPrefs||libraryPrefs;shortcutPrefs=saved.shortcutPrefs||shortcutPrefs;llmPrefs=saved.llmPrefs||llmPrefs;reportSchedules=saved.reportSchedules||reportSchedules;aiReports=saved.aiReports||aiReports;tags=saved.tags||[]}}catch{memory=true}
 data.forEach(x=>{x.tasks=(x.tasks||[]).map(t=>normalizeTask(t,x.time))})
 function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,reviewPrefs,reminderMethod,barkPrefs,agentPrefs,libraryPrefs,shortcutPrefs,llmPrefs,reportSchedules,aiReports}));memory=false}catch{memory=true}draw()}
@@ -686,10 +772,12 @@ function quickAddTodo(e){
 function renderTodoCard(e,inline=false){
  const t=e.t,st=e.st,badge=formatDueBadge(t),today=localDay(0)
  const overdue=isTaskOverdue(t,today)
+ const tAlarmSt=todoAlarmStateOf(t)
+ const hasTodoAlarm=tAlarmSt==='due'||tAlarmSt==='scheduled'
  const checkSymbol=st==='done'?'✓':st==='stopped'?'—':''
  const checkTitle=st==='done'?'取消勾选（重新打开）':st==='stopped'?'点击恢复继续':'勾选完成'
  const actionsHtml=st==='active'
-  ?`${overdue?`<button type="button" onclick="postponeTodoToday(${e.x.id},${e.idx})">顺延到今天</button>`:''}<button type="button" onclick="editTodoModal(${e.x.id},${e.idx})">改截止日</button><button type="button" class="stopBtn" onclick="stopTodoModal(${e.x.id},${e.idx})">提前停止</button><button type="button" class="danger right" onclick="removeItem(${e.x.id},'task',${e.idx})">删除</button>`
+  ?`${overdue?`<button type="button" onclick="postponeTodoToday(${e.x.id},${e.idx})">顺延到今天</button>`:''}<button type="button" onclick="todoAlarmModal(${e.x.id},${e.idx})">${hasTodoAlarm?'调提醒':'设提醒'}</button><button type="button" onclick="editTodoModal(${e.x.id},${e.idx})">改截止日</button><button type="button" class="stopBtn" onclick="stopTodoModal(${e.x.id},${e.idx})">提前停止</button><button type="button" class="danger right" onclick="removeItem(${e.x.id},'task',${e.idx})">删除</button>`
   :st==='done'
   ?`<button type="button" onclick="toggleTodoCheck(${e.x.id},${e.idx})">重开</button><button type="button" onclick="editTodoModal(${e.x.id},${e.idx})">编辑</button><button type="button" class="danger right" onclick="removeItem(${e.x.id},'task',${e.idx})">删除</button>`
   :`<button type="button" onclick="resumeTodo(${e.x.id},${e.idx})">恢复继续</button><button type="button" onclick="editTodoModal(${e.x.id},${e.idx})">改截止日</button><button type="button" class="danger right" onclick="removeItem(${e.x.id},'task',${e.idx})">删除</button>`
@@ -700,6 +788,7 @@ function renderTodoCard(e,inline=false){
    ${inline?`<span class="todoTitle">${esc(e.text)}</span>`:`<button type="button" class="todoTitleBtn" onclick="pick(${e.x.id})"><span class="todoTitle">${esc(e.text)}</span></button>`}
    <div class="todoMeta">
     <span class="dueBadge ${badge.cls}">${esc(badge.label)}</span>
+    ${hasTodoAlarm?`<button type="button" class="todoAlarmBadge ${tAlarmSt==='due'?'due':''}" onclick="todoAlarmModal(${e.x.id},${e.idx})" title="点击调整或移除待办提醒">${icon('提醒')}${tAlarmSt==='due'?'提醒已到期 · ':''}${esc(date(t.alarm))}${repeatLabel(t.alarmRepeat)?' · '+esc(repeatLabel(t.alarmRepeat)):''}</button>`:''}
     ${!inline?`<small class="line" style="margin:0">来源 · ${esc(title(e.x))}</small>`:''}
    </div>
    ${st==='stopped'&&t.stopReason?`<div class="todoStopNote">停止原因：${esc(t.stopReason)}</div>`:''}
@@ -798,7 +887,210 @@ const alarmStateOf=x=>{
  if(x.alarmState==='inactive'||x.alarmState==='done')return x.alarmState
  return x.alarm<=Date.now()?'due':'scheduled'
 }
-const hasActiveAlarm=x=>{const st=alarmStateOf(x);return st==='scheduled'||st==='due'}
+const todoAlarmStateOf=t=>{
+ if(!t||typeof t!=='object'||!t.alarm)return ''
+ const st=taskState(t)
+ if(st==='done'||st==='stopped')return ''
+ if(t.alarmState==='inactive'||t.alarmState==='done')return t.alarmState
+ return t.alarm<=Date.now()?'due':'scheduled'
+}
+const hasActiveAlarm=x=>{
+ const st=alarmStateOf(x)
+ if(st==='scheduled'||st==='due')return true
+ return (x.tasks||[]).some(t=>{const ts=todoAlarmStateOf(t);return ts==='scheduled'||ts==='due'})
+}
+function allReminderEntries(){
+ const out=[]
+ for(const x of data){
+  if(x.deletedAt)continue
+  const ist=alarmStateOf(x)
+  if(ist)out.push({kind:'item',x,idx:-1,st:ist,alarm:x.alarm,repeat:x.alarmRepeat||'none',method:x.alarmMethod||'default',label:title(x),sub:''})
+  ;(x.tasks||[]).forEach((t,idx)=>{
+   const tst=todoAlarmStateOf(t)
+   if(tst)out.push({kind:'todo',x,idx,t,st:tst,alarm:t.alarm,repeat:t.alarmRepeat||'none',method:t.alarmMethod||'default',label:taskText(t),sub:title(x)})
+  })
+ }
+ return out
+}
+function openAlarmDrawer(tab){
+ if(tab)alarmTab=tab
+ alarmDrawerOpen=true
+ renderAlarmDrawer()
+ renderAlarmBell()
+}
+function closeAlarmDrawer(){
+ if(!alarmDrawerOpen)return
+ alarmDrawerOpen=false
+ renderAlarmDrawer()
+ renderAlarmBell()
+}
+function toggleAlarmDrawer(){
+ if(alarmDrawerOpen)closeAlarmDrawer()
+ else openAlarmDrawer('due')
+}
+function setAlarmTab(t){
+ alarmTab=t
+ renderAlarmDrawer()
+}
+function formatAlarmRelative(ts,st){
+ const diffMin=Math.round(Math.abs(ts-Date.now())/60000)
+ const span=diffMin<60?`${Math.max(1,diffMin)} 分钟`:diffMin<1440?`${Math.round(diffMin/60)} 小时`:`${Math.round(diffMin/1440)} 天`
+ if(st==='due')return `<span class="rmRelBadge due">已超 ${span}</span>`
+ if(st==='scheduled')return `<span class="rmRelBadge scheduled">${span}后</span>`
+ if(st==='inactive')return `<span class="rmRelBadge muted">待启用</span>`
+ return `<span class="rmRelBadge muted">已处理</span>`
+}
+function jumpToReminder(kind,itemId){
+ closeAlarmDrawer()
+ if(kind==='todo'){
+  const x=data.find(v=>v.id===itemId)
+  if(x){
+   todoView='all'
+   go('待办',itemId)
+  }
+  return
+ }
+ if(!rows.some(v=>v.id===itemId))go('全部内容',itemId)
+ else pick(itemId)
+}
+function todoAlarmModal(n,idx){
+ const x=data.find(v=>v.id===n);if(!x||!x.tasks[idx])return
+ const t=x.tasks[idx]=normalizeTask(x.tasks[idx],x.time)
+ const d=t.alarm&&t.alarm>Date.now()?t.alarm:Date.now()+3600000
+ const curMethod=t.alarmMethod||'default',curRepeat=t.alarmRepeat||'none'
+ pop(t.alarm?(t.alarm<=Date.now()?'稍后提醒（待办）':'调整待办提醒'):'为待办设置提醒',`
+  <p><b>${esc(t.text)}</b></p>
+  <label for="todoWhen">本地提醒时间</label>
+  <input type="datetime-local" id="todoWhen" required value="${localInput(d)}">
+  <div class="row wrap" style="margin-top:8px">
+   <button type="button" class="outline" onclick="$('todoWhen').value=localInput(Date.now()+600000)">10 分钟后</button>
+   <button type="button" class="outline" onclick="$('todoWhen').value=localInput(Date.now()+3600000)">1 小时后</button>
+   <button type="button" class="outline" onclick="$('todoWhen').value=localInput(Date.now()+86400000)">24 小时后</button>
+  </div>
+  <label for="todoRepeat">循环提醒</label>
+  <select id="todoRepeat">${Object.entries(reminderRepeats).map(([k,v])=>`<option value="${k}" ${curRepeat===k?'selected':''}>${esc(v)}</option>`).join('')}</select>
+  <label for="todoMethod">提醒方式</label>
+  <select id="todoMethod"><option value="default" ${curMethod==='default'?'selected':''}>跟随默认 · ${esc(resolveMethod('default'))}</option>${Object.entries(reminderMethods).map(([k,v])=>`<option value="${k}" ${curMethod===k?'selected':''}>${esc(v)}</option>`).join('')}</select>
+  ${t.alarm?`<div class="row" style="margin-top:12px"><button type="button" class="outline danger" onclick="m.close();removeTodoAlarm(${n},${idx})">移除该待办的提醒</button></div>`:''}`,()=>{
+   const ts=+new Date($('todoWhen').value)
+   if(!(ts>Date.now())){alert('请选择未来时间');return false}
+   t.alarm=ts;t.alarmMethod=$('todoMethod').value;t.alarmRepeat=$('todoRepeat').value;t.alarmState='scheduled';delete t.notified
+   save();say('已设置待办提醒')
+  },'保存提醒')
+}
+function removeTodoAlarm(n,idx){
+ const x=data.find(v=>v.id===n);if(!x||!x.tasks[idx])return
+ const t=x.tasks[idx]=normalizeTask(x.tasks[idx],x.time)
+ t.alarm=null;t.alarmState='';t.alarmRepeat='none';delete t.notified
+ save();say('已移除待办提醒')
+}
+function doneTodoAlarm(n,idx,finishTodo=true){
+ const x=data.find(v=>v.id===n);if(!x||!x.tasks[idx])return
+ const t=x.tasks[idx]=normalizeTask(x.tasks[idx],x.time)
+ if(!finishTodo&&t.alarm&&t.alarmRepeat&&t.alarmRepeat!=='none'){
+  t.alarm=nextAlarmTime(t.alarm,t.alarmRepeat);t.alarmState='scheduled';delete t.notified
+  save();say('已完成本次，下次提醒 · '+date(t.alarm))
+  return
+ }
+ if(finishTodo){
+  t.status='done';t.completedAt=Date.now();t.alarmState='done';delete t.notified
+  save();say('已完成待办并关闭提醒')
+ }else{
+  t.alarmState='done';delete t.notified
+  save();say('已关闭该待办提醒')
+ }
+}
+function renderAlarmBell(){
+ const btn=$('alarmBellBtn');if(!btn)return
+ const entries=allReminderEntries()
+ const dueCnt=entries.filter(e=>e.st==='due').length
+ const upCnt=entries.filter(e=>e.st==='scheduled').length
+ btn.classList.toggle('hasDue',dueCnt>0)
+ btn.classList.toggle('active',alarmDrawerOpen)
+ btn.setAttribute('aria-expanded',String(alarmDrawerOpen))
+ btn.title=dueCnt?`提醒中心 · ${dueCnt} 条已到期`:upCnt?`提醒中心 · ${upCnt} 条未到期`:'提醒中心'
+ btn.innerHTML=icon('提醒')+(dueCnt?`<span class="bellDot">${dueCnt>99?'99+':dueCnt}</span>`:upCnt?`<span class="bellDot upcoming">${upCnt>99?'99+':upCnt}</span>`:'')
+}
+function renderAlarmDrawer(){
+ const drawer=$('alarmDrawer'),backdrop=$('alarmBackdrop')
+ if(!drawer||!backdrop)return
+ drawer.hidden=!alarmDrawerOpen
+ backdrop.hidden=!alarmDrawerOpen
+ if(!alarmDrawerOpen)return
+ const entries=allReminderEntries()
+ const dueList=entries.filter(e=>e.st==='due').sort((a,b)=>a.alarm-b.alarm)
+ const scheduledList=entries.filter(e=>e.st==='scheduled').sort((a,b)=>a.alarm-b.alarm)
+ const inactiveList=entries.filter(e=>e.st==='inactive').sort((a,b)=>a.alarm-b.alarm)
+ const doneList=entries.filter(e=>e.st==='done').sort((a,b)=>b.alarm-a.alarm)
+ const renderCard=e=>{
+  const isTodo=e.kind==='todo'
+  const editFn=isTodo?`todoAlarmModal(${e.x.id},${e.idx})`:`alarm(${e.x.id})`
+  const cancelFn=isTodo?`removeTodoAlarm(${e.x.id},${e.idx})`:`removeItem(${e.x.id},'alarm')`
+  const primaryAct=e.st==='due'
+   ?(isTodo
+    ?`<button type="button" class="rmActPrimary" onclick="doneTodoAlarm(${e.x.id},${e.idx},true)">✓ 完成待办</button>${repeatLabel(e.repeat)?`<button type="button" class="rmActGhost" onclick="doneTodoAlarm(${e.x.id},${e.idx},false)">仅完成本次</button>`:''}`
+    :`<button type="button" class="rmActPrimary" onclick="doneAlarm(${e.x.id})">${repeatLabel(e.repeat)?'✓ 完成本次':'✓ 已知晓'}</button>`)
+   :''
+  return `<div class="rmCard ${e.st}">
+   <div class="rmCardTop">
+    <div class="rmTimeWrap"><i class="rmDot"></i><span>${esc(date(e.alarm))}</span>${formatAlarmRelative(e.alarm,e.st)}</div>
+    <div class="rmTags">${repeatLabel(e.repeat)?`<span class="rmRepeat">${esc(repeatLabel(e.repeat))}</span>`:''}<span class="rmKind ${e.kind}">${isTodo?'待办':'笔记'}</span></div>
+   </div>
+   <button type="button" class="rmMainBtn" onclick="jumpToReminder('${e.kind}',${e.x.id})">
+    <span class="rmCardTitle">${esc(e.label)}</span>
+    ${isTodo&&e.sub&&e.sub!==e.label?`<span class="rmCardSub">来自：${esc(e.sub)}</span>`:''}
+   </button>
+   <div class="rmMethodTip">${esc(resolveMethod(e.method))}${barkPrefs.enabled&&barkPrefs.url?' · Bark':''}</div>
+   <div class="rmCardFoot">
+    ${primaryAct}
+    <button type="button" class="rmActGhost" onclick="${editFn}">${e.st==='due'?'稍后提醒':e.st==='scheduled'?'调时间':'重新设置'}</button>
+    <button type="button" class="rmActCancel" onclick="${cancelFn}">取消</button>
+   </div>
+  </div>`
+ }
+ let bodyHtml=''
+ if(alarmTab==='due'){
+  if(!dueList.length){
+   bodyHtml=`<div class="rmEmpty"><div class="rmEmptyIcon">${icon('提醒')}</div><p>都处理完啦，当前没有已到期的提醒</p>${scheduledList.length?`<button type="button" class="outline" onclick="setAlarmTab('upcoming')">查看 ${scheduledList.length} 条未到期提醒</button>`:`<button type="button" class="outline" onclick="planNew('提醒')">新建一条提醒</button>`}</div>`
+  }else{
+   bodyHtml=dueList.map(renderCard).join('')
+  }
+ }else{
+  const sections=[
+   {title:'待触发',items:scheduledList},
+   {title:'待重新启用',items:inactiveList},
+   {title:'已处理',items:doneList}
+  ].filter(s=>s.items.length)
+  if(!sections.length){
+   bodyHtml=`<div class="rmEmpty"><div class="rmEmptyIcon">${icon('提醒')}</div><p>还没有未到期的提醒计划</p><button type="button" class="outline" onclick="planNew('提醒')">新建一条提醒</button></div>`
+  }else{
+   bodyHtml=sections.map(s=>(sections.length>1?`<div class="rmSecLabel"><span>${s.title}</span><span>${s.items.length}</span></div>`:'')+s.items.map(renderCard).join('')).join('')
+  }
+ }
+ const subText=dueList.length?`${dueList.length} 条已到期 · ${scheduledList.length} 条待触发`:scheduledList.length?`暂无到期 · ${scheduledList.length} 条待触发`:'所有提醒均已清空'
+ drawer.innerHTML=`
+  <div class="rmHead">
+   <div class="rmTitleRow">
+    <div class="rmTitleGroup">
+     <span class="rmTitleIcon">${icon('提醒')}</span>
+     <div><h2>提醒中心</h2><span class="rmSub">${subText}</span></div>
+    </div>
+    <div class="rmHeadBtns">
+     <button type="button" class="rmNewBtn" onclick="planNew('提醒')">${icon('加')}新建</button>
+     <button type="button" class="rmCloseBtn" onclick="closeAlarmDrawer()" aria-label="关闭提醒中心" title="关闭 (Esc)">✕</button>
+    </div>
+   </div>
+   <div class="rmTabs" role="tablist" aria-label="提醒状态切换">
+    <button type="button" role="tab" aria-selected="${alarmTab==='due'}" class="${alarmTab==='due'?'active':''}" onclick="setAlarmTab('due')">已到期${dueList.length?`<span class="rmTabCnt due">${dueList.length}</span>`:''}</button>
+    <button type="button" role="tab" aria-selected="${alarmTab==='upcoming'}" class="${alarmTab==='upcoming'?'active':''}" onclick="setAlarmTab('upcoming')">未到期${scheduledList.length?`<span class="rmTabCnt">${scheduledList.length}</span>`:''}</button>
+   </div>
+  </div>
+  <div class="rmBody">${bodyHtml}</div>
+  <div class="rmFoot">
+   <span class="rmFootInfo">默认方式：${esc(resolveMethod('default'))}${barkPrefs.enabled&&barkPrefs.url?' + Bark':''}</span>
+   <button type="button" class="rmFootBtn" onclick="reminderDefaults()">提醒设置 ›</button>
+  </div>`
+}
 const isAiBusy=(n,kind)=>!!aiBusy&&aiBusy.id===n&&(!kind||aiBusy.kind===kind)
 function renderMarkdown(src){
  const lines=esc(src).split('\n')
@@ -895,7 +1187,7 @@ function nextAlarmTime(ts,repeat){
 }
 function say(s,action=''){clearTimeout(timer);$('toast').innerHTML=esc(s)+action;timer=setTimeout(()=>$('toast').textContent='',3500)}
 const title=x=>x.title||x.body.trim().split('\n')[0],current=()=>data.find(x=>x.id===id),date=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),state=x=>x.arch?'归档':x.status
-function go(v,n){view=v;id=n;filter={};q.value='';searchActive=false;searchFiltersOpen=false;back=null;planning=false;mdPreview=false;assetTab='body';assetSelected='';if(v==='周期回顾')startRound();document.body.classList.toggle('read',!!n);draw();$('list').scrollTop=0;$('detail').scrollTop=0}
+function go(v,n){if(v==='提醒'){openAlarmDrawer(alarmTab);if(n)pick(n);return}view=v;id=n;filter={};q.value='';searchActive=false;searchFiltersOpen=false;back=null;planning=false;mdPreview=false;assetTab='body';assetSelected='';if(v==='周期回顾')startRound();document.body.classList.toggle('read',!!n);draw();$('list').scrollTop=0;$('detail').scrollTop=0}
 function pick(n){planning=false;if(id!==n){mdPreview=false;assetTab='body';assetSelected=''}id=n;document.body.classList.add('read');draw();$('detail').scrollTop=0}
 function choose(k,opts){return '<select class="'+(filter[k]?'filtered':'')+'" aria-label="按'+k+'筛选" onchange="setSearchFilter(\''+k+'\',this.value)"><option value="">'+(k==='时间'?'不限时间':'全部'+k)+'</option>'+opts.map(o=>'<option '+(filter[k]===o?'selected':'')+'>'+esc(o)+'</option>').join('')+'</select>'}
 function setProgram(value){
@@ -1065,10 +1357,11 @@ function draw(){
 $('local').textContent=memory?'仅本次会话':'本地原型'
 tags=[...new Set([...tags,...data.flatMap(x=>x.tags)])]
 const reviewDue=data.filter(x=>!x.arch&&!x.deletedAt&&x.next_review&&x.next_review<=localDay()).length
-const alarmDue=data.filter(x=>!x.deletedAt&&alarmStateOf(x)==='due').length
 const todoTodayDue=allTodoEntries().filter(e=>e.st==='active'&&e.due&&e.due<=localDay(0)).length
 syncSearchUI()
-$('nav').innerHTML=['收件箱','全部内容','快捷复用','重点关注','提醒','待办','周期回顾','AI 报告','归档','回收站'].map(v=>'<button class="'+(!searchActive&&v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='提醒'&&alarmDue?'<small>'+alarmDue+' 到期</small>':'')+(v==='待办'&&todoTodayDue?'<small>'+todoTodayDue+' 待办</small>':'')+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+(v==='AI 报告'?'<small class="right">'+aiReports.length+'</small>':'')+'</button>').join('')
+renderAlarmBell()
+renderAlarmDrawer()
+$('nav').innerHTML=['收件箱','全部内容','快捷复用','重点关注','待办','周期回顾','AI 报告','归档','回收站'].map(v=>'<button class="'+(!searchActive&&v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='待办'&&todoTodayDue?'<small>'+todoTodayDue+' 待办</small>':'')+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+(v==='AI 报告'?'<small class="right">'+aiReports.length+'</small>':'')+'</button>').join('')
 $('tags').innerHTML=tags.map((t,i)=>'<button class="'+(!searchActive&&view=='#'+t?'active':'')+'" onclick="go(\'#\'+tags['+i+'])"><i class="dot" style="background:'+['#519889','#8785c7','#dca057','#628eb7'][i%4]+'"></i>'+esc(t)+'<small class="right">'+data.filter(x=>!x.arch&&!x.deletedAt&&x.tags.includes(t)).length+'</small></button>').join('')
 const managing=!searchActive&&view==='标签管理'
 document.body.classList.toggle('managing',managing)
@@ -1092,8 +1385,7 @@ if(review){
 }
 if(!s&&view==='快捷复用')rows.sort(assetSort)
 if(!s&&view==="回收站")rows.sort((a,b)=>b.deletedAt-a.deletedAt)
-if(alarms)rows.sort((a,b)=>a.alarm-b.alarm)
-let heading=s?'':review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():tasks?renderTodoHead():alarms?`<div class="row between listHeading"><h2>提醒</h2><button class="primary" onclick="planNew('提醒')">${icon('加')}新建提醒</button></div><button class="reminderDefaultsBtn" onclick="reminderDefaults()">${icon('设置')}默认提醒方式 · ${esc(resolveMethod('default'))}${barkPrefs.enabled&&barkPrefs.url?' + Bark':''}</button>`:planNames[view]?`<div class="row between listHeading"><h2>${esc(view)}</h2><button class="primary" onclick="planNew('${view}')">${icon('加')}${planNames[view]}</button></div>`:''
+let heading=s?'':review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():tasks?renderTodoHead():planNames[view]?`<div class="row between listHeading"><h2>${esc(view)}</h2><button class="primary" onclick="planNew('${view}')">${icon('加')}${planNames[view]}</button></div>`:''
 if(!s&&view==='快捷复用')heading=reuseHeading()
 if(!s&&view==='收件箱'){
  const programs=new Set(rows.map(x=>x.src))
@@ -1106,7 +1398,7 @@ if(!s&&view==='收件箱'){
 if(!rows.some(x=>x.id==id))id=rows[0]?.id
 let prev=''
 const searchHead=`<div class="searchHeading"><div class="row between listHeading"><div class="row searchHeadingTitle"><h2>搜索结果</h2><small>${rows.length} 条</small></div><span class="searchScope">全部 · 含归档</span></div><div class="row searchFilters">${choose('来源',[...new Set(data.filter(x=>!x.deletedAt).map(x=>x.src))])}${choose('时间',['今天','最近七天'])}${choose('状态',['未整理','已整理','孵化','归档'])}${searchFilterCount()?'<button type="button" class="searchResetBtn" onclick="resetSearchFilters()">重置</button>':''}</div></div>`
-const listBody=(!rows.length&&!s&&filter.程序)?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:tasks?renderTodoList(rows):(alarms&&rows.length?renderAgendaList(false,false,rows):rows.map(x=>{
+const listBody=(!rows.length&&!s&&filter.程序)?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:tasks?renderTodoList(rows):rows.map(x=>{
 let d=new Date(x.deletedAt||x.time),delta=Math.round((new Date().setHours(0,0,0,0)-new Date(x.deletedAt||x.time).setHours(0,0,0,0))/day),group=review?'本轮记录':delta==0?'今天':delta==1?'昨天':'更早',head=review||group==prev?'':'<div class="cap">'+group+'</div>';prev=group
 return (!s&&view==='快捷复用'?'':head)+`<div class="entry card ${!s&&view==='快捷复用'?'reuseEntry':''}">
  <button class="item ${x.id==id?'chosen':''}" onclick="pick(${x.id})">
@@ -1117,7 +1409,7 @@ return (!s&&view==='快捷复用'?'':head)+`<div class="entry card ${!s&&view===
  <time class="right">${delta>1?date(+d).split(' ')[0]:d.toTimeString().slice(0,5)}</time></small></button>
  ${x.deletedAt?'':starButton(x)+(!s&&view==='快捷复用'?`<button class="copyFast" onclick="copyAsset(${x.id})" title="复制内容">${icon('复制')}复制</button>`:'<div class="quickActions">'+miniButtons(x,false)+'</div>')}
  ${moreButton(x,x.deletedAt?'purge':'record')}</div>`
-}).join(''))
+}).join('')
 $('list').innerHTML=(s?searchHead:(heading||'<div class="row between listHeading"><h2>'+esc(view)+'</h2><small>'+rows.length+' 条</small></div>'))+
 (listBody||(review?reviewEmpty():!s&&view==='快捷复用'?`<div class="empty"><p>没有匹配的可复用内容</p><button class="primary" onclick="newPrompt()">＋ 新建 Prompt</button><button onclick="filter={};draw()">清除筛选</button></div>`:s?`<div class="empty"><p>没有符合条件的记录</p><button class="outline" onclick="clearSearch(false)">清空搜索</button></div>`:planNames[view]?`<div class="empty"><p>点击上方「${planNames[view]}」直接新建，或从已有记录中选择。</p></div>`:`<div class="empty"><p>这里还没有记录</p><button class="outline" onclick="go('全部内容')">浏览全部内容</button></div>`))
 let x=current()
@@ -1537,7 +1829,7 @@ function planNew(kind){
     if(kind==='提醒'){
      const ts=+new Date($('planWhen').value);if(!(ts>Date.now())){alert('请选择未来时间');return false}
      existing.alarm=ts;existing.alarmMethod=$('planMethod').value;existing.alarmRepeat=$('planRepeat').value;existing.alarmState='scheduled';delete existing.notified
-     save();go('提醒',existing.id);say('已设置提醒');return
+     alarmTab='upcoming';save();go('提醒',existing.id);say('已设置提醒');return
     }
    }
    const desc=$('planDesc').value.trim();if(!desc)return false
@@ -1549,7 +1841,7 @@ function planNew(kind){
     const x=item(n,desc,$('planBody')?.value.trim()||desc,'','手动输入',[],'日常任务',0);x.time=Date.now();x.tasks=[todoObj(desc,{dueDate:due,createdAt:x.time})];data.unshift(x);if(due)todoDay=due;save();go('待办',n);say('已创建待办')
    }else if(kind==='提醒'){
     const ts=+new Date($('planWhen').value);if(!(ts>Date.now())){alert('请选择未来时间');return false}
-    const x=item(n,desc,desc,'','手动输入',[],'',0);x.time=Date.now();x.alarm=ts;x.alarmMethod=$('planMethod').value;x.alarmRepeat=$('planRepeat').value;x.alarmState='scheduled';data.unshift(x);save();go('提醒',n);say('已设置提醒')
+    const x=item(n,desc,desc,'','手动输入',[],'',0);x.time=Date.now();x.alarm=ts;x.alarmMethod=$('planMethod').value;x.alarmRepeat=$('planRepeat').value;x.alarmState='scheduled';data.unshift(x);alarmTab='upcoming';save();go('提醒',n);say('已设置提醒')
    }
   },'确认'+titleText)
   $('planModeNew').onclick=()=>{mode='new';pickedId=null;renderPlan()}
@@ -1997,7 +2289,8 @@ function alarm(n=id){
  }
  syncAlarm()
 }
-setInterval(()=>{if(m.open||actions.open)return;let x=data.find(x=>!x.deletedAt&&alarmStateOf(x)==='due'&&x.notified!=x.alarm);if(x){x.notified=x.alarm;save();say('有一条提醒到期','<button onclick="go(\'提醒\','+x.id+')">查看</button>')}},5000)
+setInterval(()=>{if(m.open||actions.open)return;const hit=allReminderEntries().find(e=>e.st==='due'&&(e.kind==='todo'?e.t.notified!=e.alarm:e.x.notified!=e.alarm));if(hit){if(hit.kind==='todo')hit.t.notified=hit.alarm;else hit.x.notified=hit.alarm;save();say('有一条提醒到期','<button onclick="openAlarmDrawer(\'due\')">查看</button>')}},5000)
+addEventListener('keydown',e=>{if(e.key==='Escape'&&alarmDrawerOpen&&!m.open){e.preventDefault();closeAlarmDrawer()}})
 const defaults=()=>({name:'新记录自动归类',event:'新增记录',time:'18:00',src:'',keyword:'',action:'添加标签',tag:'待整理',enabled:false})
 let automation={model:{provider:'兼容 API',base:'',name:'',fields:false},rules:[{...defaults(),name:'收集架构问题',keyword:'架构',tag:'架构设计'}],log:[]}
 try{const saved=JSON.parse(localStorage.getItem('idea-rules-1'));if(saved)automation=saved}catch{}

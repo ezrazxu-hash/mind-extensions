@@ -253,15 +253,30 @@ fn restore(db: &Connection, root: &Path, old: &str, checks: &Value, copy: bool) 
         if !matches!(state, "pending" | "doing" | "done") {
             return Err(INVALID);
         }
+        let task_rem = t.get("reminder").filter(|r| !r.is_null());
+        let (alarm_due, alarm_state, alarm_repeat) = if let Some(r) = task_rem {
+            let due = required(r, "due")?;
+            chrono::DateTime::parse_from_rfc3339(due).map_err(|_| INVALID)?;
+            let repeat = match r["repeat"].as_str() {
+                Some(v @ ("none" | "daily" | "weekdays" | "weekly" | "monthly")) => v,
+                _ => "none",
+            };
+            (Some(due), Some("inactive"), repeat)
+        } else {
+            (None, None, "none")
+        };
         db.execute(
-            "INSERT INTO task VALUES(?,?,?,?,?,?)",
+            "INSERT INTO task(id,item_id,description,state,created,completed,alarm_due,alarm_state,alarm_method,alarm_repeat) VALUES(?,?,?,?,?,?,?,?,'default',?)",
             params![
                 task,
                 id,
                 required(t, "description")?,
                 state,
                 required(t, "created")?,
-                t["completed"].as_str()
+                t["completed"].as_str(),
+                alarm_due,
+                alarm_state,
+                alarm_repeat
             ],
         )
         .map_err(db_error)?;

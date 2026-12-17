@@ -245,6 +245,8 @@ impl Settings {
                         .map_err(|_| UNAVAILABLE)?;
                     db.execute_batch(include_str!("reports.sql"))
                         .map_err(|_| UNAVAILABLE)?;
+                    db.execute_batch(include_str!("task_reminders.sql"))
+                        .map_err(|_| UNAVAILABLE)?;
                     db.execute("INSERT INTO library VALUES(?)", [uuid()])
                         .map_err(|_| UNAVAILABLE)?;
                 }
@@ -288,7 +290,7 @@ fn open(path: &Path) -> Result<(Connection, String)> {
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|_| UNAVAILABLE)?;
-    if matches!(version, 1 | 2 | 3 | 4 | 5) {
+    if matches!(version, 1 | 2 | 3 | 4 | 5 | 6) {
         db.backup(
             "main",
             path.join(format!("backup-v{version}-{}.db", uuid())),
@@ -311,12 +313,16 @@ fn open(path: &Path) -> Result<(Connection, String)> {
             db.execute_batch(include_str!("llm.sql"))
                 .map_err(|_| UNAVAILABLE)?;
         }
-        db.execute_batch(include_str!("reports.sql"))
+        if version <= 5 {
+            db.execute_batch(include_str!("reports.sql"))
+                .map_err(|_| UNAVAILABLE)?;
+        }
+        db.execute_batch(include_str!("task_reminders.sql"))
             .map_err(|_| UNAVAILABLE)?;
     }
     let id = db
         .query_row(
-            "SELECT id FROM library,pragma_user_version WHERE user_version=6",
+            "SELECT id FROM library,pragma_user_version WHERE user_version=7",
             [],
             |r| r.get(0),
         )

@@ -15,7 +15,14 @@ export type Summary = {
   next_review?: string | null
   starred?: boolean
   tags: string[]
-  tasks: { id: string; description: string; state: string; created: string }[]
+  tasks: {
+    id: string
+    description: string
+    state: string
+    created: string
+    completed?: string | null
+    reminder?: { due: string; state: string; method: string; repeat?: string } | null
+  }[]
   reminder?: { due: string; state: string; method: string; repeat?: string }
   preview: string
   snippet?: { field: string; text: string }
@@ -77,7 +84,21 @@ export type Info = {
   failed: { time: string; code: string; data: { request_id: string; content: string } }[]
 }
 export const source = (i: Summary) => i.source.app || (i.created_by === 'agent' ? 'Agent' : '未记录')
-export const hasReminder = (r: Summary) => r.reminder?.state === 'scheduled' || r.reminder?.state === 'due'
+export type ReminderEntry = {
+  kind: 'item' | 'task'
+  id: string
+  item_id: string
+  title: string
+  source_title: string
+  due: string
+  state: 'due' | 'scheduled' | 'inactive' | 'done' | string
+  method: string
+  repeat?: string
+}
+export const hasReminder = (r: Summary) =>
+  r.reminder?.state === 'scheduled' ||
+  r.reminder?.state === 'due' ||
+  (r.tasks || []).some((t) => t.state !== 'done' && (t.reminder?.state === 'scheduled' || t.reminder?.state === 'due'))
 export const day = (s: string) => new Date(s).toLocaleDateString()
 export const changeItem = ({ id, revision }: Summary, action: string, data = {}) =>
   call('change', { id, revision, action, ...data })
