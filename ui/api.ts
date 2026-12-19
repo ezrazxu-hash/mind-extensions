@@ -349,7 +349,7 @@ export type BackupSnapshot = {
   encrypted: boolean
   sha256: string
 }
-export type BackupManifest = {
+type BackupManifest = {
   version: number
   library_id: string
   encrypted: boolean
@@ -437,3 +437,23 @@ export const ossPresets = [
     pathStyle: true,
   },
 ] as const
+
+export const toDatetimeLocal = (date: Date) =>
+  new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+
+export function formatShortDateTime(iso: string) {
+  const d = new Date(iso)
+  return Number.isFinite(+d)
+    ? d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : iso
+}
+
+export async function testDesktopNotification(method: string): Promise<string> {
+  await call('test_notification', { method })
+  return method === 'system'
+    ? '已请求发送测试通知。如果看不到，请检查 Windows 通知和勿扰设置。'
+    : '已发送测试浮窗。'
+}
+
+export const isLlmConfigError = (e: unknown) =>
+  ['LLM_NO_KEY', 'LLM_INVALID_URL', 'LLM_NO_MODEL'].includes(String(e))

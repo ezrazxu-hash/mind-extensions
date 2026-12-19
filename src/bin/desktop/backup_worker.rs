@@ -2,7 +2,7 @@ use super::*;
 use shinian::backup::{self, BackupConfig, BackupResult, SnapshotMeta};
 use serde::Serialize;
 use std::{
-    sync::{Condvar, Mutex, OnceLock},
+    sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -18,14 +18,10 @@ pub struct BackupStatus {
 }
 
 static STATUS: OnceLock<Mutex<BackupStatus>> = OnceLock::new();
-static SIGNAL: OnceLock<(Mutex<bool>, Condvar)> = OnceLock::new();
+static SIGNAL: WakeSignal = WakeSignal::new();
 
 fn status_lock() -> &'static Mutex<BackupStatus> {
     STATUS.get_or_init(|| Mutex::new(BackupStatus::default()))
-}
-
-fn signal() -> &'static (Mutex<bool>, Condvar) {
-    SIGNAL.get_or_init(|| (Mutex::new(false), Condvar::new()))
 }
 
 pub fn status() -> BackupStatus {
@@ -33,67 +29,51 @@ pub fn status() -> BackupStatus {
 }
 
 pub fn wake() {
-    let (lock, cvar) = signal();
-    if let Ok(mut pending) = lock.lock() {
-        *pending = true;
-        cvar.notify_one();
-    }
+    SIGNAL.wake();
 }
 
 fn wait_interval(secs: u64) {
-    let (lock, cvar) = signal();
-    if let Ok(mut pending) = lock.lock() {
-        if !*pending {
-            let (guard, _) = cvar
-                .wait_timeout(pending, Duration::from_secs(secs))
-                .unwrap_or_else(|e| e.into_inner());
-            pending = guard;
-        }
-        *pending = false;
-    }
+    SIGNAL.wait(secs);
 }
 
-fn emit_status(app: &AppHandle) {
-    let st = status();
+fn update_status(app: &AppHandle, f: impl FnOnce(&mut BackupStatus)) {
+    let st = {
+        let mut guard = status_lock().lock().unwrap();
+        f(&mut guard);
+        guard.clone()
+    };
     let _ = app.emit_to("main", "backup_status", st);
 }
 
 pub fn set_running(app: &AppHandle, running: bool) {
-    {
-        let mut st = status_lock().lock().unwrap();
+    update_status(app, |st| {
         st.running = running;
         if running {
             st.last_error = None;
         }
-    }
-    emit_status(app);
+    });
 }
 
 pub fn mark_backed_up(app: &AppHandle, res: &BackupResult) {
-    {
-        let mut st = status_lock().lock().unwrap();
+    update_status(app, |st| {
         st.running = false;
         st.last_backup_at = Some(res.snapshot.created_at.clone());
         st.last_snapshot_id = Some(res.snapshot.id.clone());
         st.last_fingerprint = Some(res.fingerprint.clone());
         st.last_error = None;
         st.remote_newer = None;
-    }
-    emit_status(app);
+    });
 }
 
 pub fn mark_error(app: &AppHandle, err: String) {
-    {
-        let mut st = status_lock().lock().unwrap();
+    update_status(app, |st| {
         st.running = false;
         st.last_error = Some(err);
-    }
-    emit_status(app);
+    });
 }
 
 pub fn mark_restored(app: &AppHandle, snapshot_id: &str, fingerprint: Option<String>) {
-    {
-        let mut st = status_lock().lock().unwrap();
+    update_status(app, |st| {
         st.running = false;
         st.last_snapshot_id = Some(snapshot_id.to_owned());
         if let Some(fp) = fingerprint {
@@ -101,16 +81,11 @@ pub fn mark_restored(app: &AppHandle, snapshot_id: &str, fingerprint: Option<Str
         }
         st.last_error = None;
         st.remote_newer = None;
-    }
-    emit_status(app);
+    });
 }
 
 pub fn dismiss_remote_newer(app: &AppHandle) {
-    {
-        let mut st = status_lock().lock().unwrap();
-        st.remote_newer = None;
-    }
-    emit_status(app);
+    update_status(app, |st| st.remote_newer = None);
 }
 
 fn check_remote_newer(app: &AppHandle, c: &Settings, cfg: &BackupConfig) {
@@ -132,18 +107,12 @@ fn check_remote_newer(app: &AppHandle, c: &Settings, cfg: &BackupConfig) {
             .ok()
         })
         .unwrap_or_default();
-    let local_device = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "Windows".into());
+    let local_device = backup::device_name();
     let from_other_device = !latest.device.is_empty() && latest.device != local_device;
     let newer_than_local =
         local_latest_updated.is_empty() || latest.created_at > local_latest_updated;
     if from_other_device && newer_than_local {
-        {
-            let mut st = status_lock().lock().unwrap();
-            st.remote_newer = Some(latest.clone());
-        }
-        emit_status(app);
+        update_status(app, |st| st.remote_newer = Some(latest.clone()));
     }
 }
 

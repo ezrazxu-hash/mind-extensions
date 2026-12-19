@@ -12,8 +12,37 @@ use serde_json::{json, Value};
 use shinian::{library::Settings, *};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    Mutex, Once,
+    Condvar, Mutex, Once, OnceLock,
 };
+
+pub(crate) struct WakeSignal(OnceLock<(Mutex<bool>, Condvar)>);
+impl WakeSignal {
+    pub(crate) const fn new() -> Self {
+        Self(OnceLock::new())
+    }
+    fn inner(&self) -> &(Mutex<bool>, Condvar) {
+        self.0.get_or_init(|| (Mutex::new(false), Condvar::new()))
+    }
+    pub(crate) fn wake(&self) {
+        let (lock, cvar) = self.inner();
+        if let Ok(mut pending) = lock.lock() {
+            *pending = true;
+            cvar.notify_one();
+        }
+    }
+    pub(crate) fn wait(&self, secs: u64) {
+        let (lock, cvar) = self.inner();
+        if let Ok(mut pending) = lock.lock() {
+            if !*pending {
+                let (guard, _) = cvar
+                    .wait_timeout(pending, std::time::Duration::from_secs(secs))
+                    .unwrap_or_else(|e| e.into_inner());
+                pending = guard;
+            }
+            *pending = false;
+        }
+    }
+}
 use tauri::{
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -128,6 +157,21 @@ fn toggle_main(w: &WebviewWindow) {
         show(w);
     }
 }
+fn schedule_hide(w: WebviewWindow, version: &'static AtomicUsize, n: usize, ms: u64) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        if version.load(Ordering::Relaxed) == n {
+            let _ = w.hide();
+        }
+    });
+}
+fn hide_and_restore(w: &WebviewWindow, target: Target) {
+    let focused = w.is_focused().unwrap_or(false);
+    let _ = w.hide();
+    if focused {
+        target.restore();
+    }
+}
 fn toast(app: &AppHandle, msg: &str) {
     static VERSION: AtomicUsize = AtomicUsize::new(0);
     let n = VERSION.fetch_add(1, Ordering::Relaxed) + 1;
@@ -142,12 +186,7 @@ fn toast(app: &AppHandle, msg: &str) {
     } else {
         1600
     };
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(duration));
-        if VERSION.load(Ordering::Relaxed) == n {
-            let _ = w.hide();
-        }
-    });
+    schedule_hide(w, &VERSION, n, duration);
 }
 fn flash_badge(app: &AppHandle, anchor: Option<(i32, i32)>) {
     static VERSION: AtomicUsize = AtomicUsize::new(0);
@@ -156,12 +195,7 @@ fn flash_badge(app: &AppHandle, anchor: Option<(i32, i32)>) {
     let _ = native::position_near_point(&w, anchor);
     let _ = w.emit_to("flash_badge", "flash_ok", n);
     let _ = w.show();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(1180));
-        if VERSION.load(Ordering::Relaxed) == n {
-            let _ = w.hide();
-        }
-    });
+    schedule_hide(w, &VERSION, n, 1180);
 }
 fn trigger(app: &AppHandle, action: &str) {
     let app = app.clone();
@@ -318,30 +352,25 @@ fn shortcuts(app: &AppHandle, c: &Settings) -> Result<()> {
     }
     let keys = app.global_shortcut();
     keys.unregister_all().map_err(|_| "SHORTCUT")?;
-    let first = keys.on_shortcut(flash, |a, _, e| {
-        if e.state == ShortcutState::Pressed {
-            trigger(a, "selection")
-        }
-    });
-    let second = keys.on_shortcut(quick, |a, _, e| {
-        if e.state == ShortcutState::Pressed {
-            trigger(a, "quick")
-        }
-    });
-    let third = keys.on_shortcut(main, |a, _, e| {
-        if e.state == ShortcutState::Pressed {
-            toggle_main(&window(a, "main"));
-        }
-    });
-    let fourth = keys.on_shortcut(retrieve, |a, _, e| {
-        if e.state == ShortcutState::Pressed {
-            trigger(a, "retrieve")
-        }
-    });
-    first.map_err(|_| "FLASH_KEY")?;
-    second.map_err(|_| "QUICK_KEY")?;
-    third.map_err(|_| "MAIN_KEY")?;
-    fourth.map_err(|_| "RETRIEVE_KEY")
+    let bindings: [(Shortcut, &'static str, &'static str); 4] = [
+        (flash, "selection", "FLASH_KEY"),
+        (quick, "quick", "QUICK_KEY"),
+        (main, "main", "MAIN_KEY"),
+        (retrieve, "retrieve", "RETRIEVE_KEY"),
+    ];
+    for (shortcut, action, err) in bindings {
+        keys.on_shortcut(shortcut, move |a, _, e| {
+            if e.state == ShortcutState::Pressed {
+                if action == "main" {
+                    toggle_main(&window(a, "main"));
+                } else {
+                    trigger(a, action);
+                }
+            }
+        })
+        .map_err(|_| err)?;
+    }
+    Ok(())
 }
 fn copy(text: &str) -> Result<()> {
     Clipboard::new()
@@ -349,41 +378,71 @@ fn copy(text: &str) -> Result<()> {
         .map_err(|_| "CLIPBOARD")
 }
 
+fn str_array(v: &Value, skip_blank: bool) -> Vec<String> {
+    v.as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| item.as_str())
+                .filter(|s| !skip_blank || !s.trim().is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn info_json(s: &State, ready: bool) -> Value {
+    let cli = std::env::current_exe()
+        .unwrap()
+        .with_file_name("shinian.exe");
+    json!({
+        "config": &s.config,
+        "ready": ready,
+        "cli": cli.is_file().then_some(cli),
+        "warning": &s.warning,
+        "failed": &s.failed,
+        "draft": s.draft
+    })
+}
+
+fn get_item_with_image(db: &rusqlite::Connection, id: &str, trash: bool) -> Result<Value> {
+    let mut item = get(db, id, trash)?;
+    if item["format"] == "image" {
+        item["png"] = json!(STANDARD.encode(image_bytes(db, id)?));
+    }
+    Ok(item)
+}
+
+async fn run_blocking<T: Send + 'static>(
+    err: &'static str,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|_| err)
+}
+
 fn backup_cfg_from_data(data: &Value, c: &Settings) -> backup::BackupConfig {
     let mut cfg = backup::BackupConfig::from_settings(c);
     if let Some(obj) = data.as_object() {
+        macro_rules! set_str {
+            ($($k:literal => $f:ident),* $(,)?) => {
+                $(if let Some(v) = obj.get($k).and_then(Value::as_str) { cfg.$f = v.to_owned(); })*
+            };
+        }
+        set_str!(
+            "backup_backend" => backend,
+            "backup_local_dir" => local_dir,
+            "backup_s3_endpoint" => s3_endpoint,
+            "backup_s3_region" => s3_region,
+            "backup_s3_bucket" => s3_bucket,
+            "backup_s3_prefix" => s3_prefix,
+            "backup_s3_access_key" => s3_access_key,
+            "backup_s3_secret_key" => s3_secret_key,
+            "backup_password" => password,
+        );
         if let Some(v) = obj.get("backup_enabled").and_then(Value::as_bool) {
             cfg.enabled = v;
         }
-        if let Some(v) = obj.get("backup_backend").and_then(Value::as_str) {
-            cfg.backend = v.to_owned();
-        }
-        if let Some(v) = obj.get("backup_local_dir").and_then(Value::as_str) {
-            cfg.local_dir = v.to_owned();
-        }
-        if let Some(v) = obj.get("backup_s3_endpoint").and_then(Value::as_str) {
-            cfg.s3_endpoint = v.to_owned();
-        }
-        if let Some(v) = obj.get("backup_s3_region").and_then(Value::as_str) {
-            cfg.s3_region = v.to_owned();
-        }
-        if let Some(v) = obj.get("backup_s3_bucket").and_then(Value::as_str) {
-            cfg.s3_bucket = v.to_owned();
-        }
-        if let Some(v) = obj.get("backup_s3_prefix").and_then(Value::as_str) {
-            cfg.s3_prefix = v.to_owned();
-        }
-        if let Some(v) = obj.get("backup_s3_access_key").and_then(Value::as_str) {
-            cfg.s3_access_key = v.to_owned();
-        }
-        if let Some(v) = obj.get("backup_s3_secret_key").and_then(Value::as_str) {
-            cfg.s3_secret_key = v.to_owned();
-        }
         if let Some(v) = obj.get("backup_s3_path_style").and_then(Value::as_bool) {
             cfg.s3_path_style = v;
-        }
-        if let Some(v) = obj.get("backup_password").and_then(Value::as_str) {
-            cfg.password = v.to_owned();
         }
         if let Some(v) = obj.get("backup_interval_min").and_then(Value::as_u64) {
             cfg.interval_min = v as u32;
@@ -473,17 +532,11 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         };
         match op.as_str() {
             "backup_test" => {
-                let res =
-                    tauri::async_runtime::spawn_blocking(move || backup::test_connection(&cfg))
-                        .await
-                        .map_err(|_| "BACKUP_FAILED")?;
+                let res = run_blocking("BACKUP_FAILED", move || backup::test_connection(&cfg)).await?;
                 return Ok(serde_json::to_value(res).unwrap_or(Value::Null));
             }
             "backup_list" => {
-                let res =
-                    tauri::async_runtime::spawn_blocking(move || backup::list_snapshots(&cfg))
-                        .await
-                        .map_err(|_| "BACKUP_FAILED")?;
+                let res = run_blocking("BACKUP_FAILED", move || backup::list_snapshots(&cfg)).await?;
                 return match res {
                     Ok(manifest) => Ok(json!({ "ok": true, "manifest": manifest })),
                     Err(err) => Ok(json!({ "ok": false, "error": err })),
@@ -491,11 +544,10 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             }
             "backup_now" => {
                 backup_worker::set_running(app, true);
-                let res = tauri::async_runtime::spawn_blocking(move || {
+                let res = run_blocking("BACKUP_FAILED", move || {
                     backup::run_backup(&settings_copy, &cfg)
                 })
-                .await
-                .map_err(|_| "BACKUP_FAILED")?;
+                .await?;
                 return match res {
                     Ok(r) => {
                         backup_worker::mark_backed_up(app, &r);
@@ -513,11 +565,10 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 }
                 let snap_id = data["snapshot_id"].as_str().map(str::to_owned);
                 backup_worker::set_running(app, true);
-                let res = tauri::async_runtime::spawn_blocking(move || {
+                let res = run_blocking("BACKUP_FAILED", move || {
                     backup::restore_snapshot(&settings_copy, &cfg, snap_id.as_deref())
                 })
-                .await
-                .map_err(|_| "BACKUP_FAILED")?;
+                .await?;
                 return match res {
                     Ok(r) => {
                         let mut next = state.lock().unwrap().config.clone();
@@ -552,24 +603,17 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 }
                 let db = c.open()?;
                 let rep = reports::get_report(&db, &id)?;
-                let preview: String = rep
-                    .content
-                    .replace('#', "")
-                    .lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-                    .chars()
-                    .take(260)
-                    .collect();
-                (c.bark_url.clone(), c.bark_group.clone(), rep.title, preview)
+                (
+                    c.bark_url.clone(),
+                    c.bark_group.clone(),
+                    rep.title,
+                    reports::bark_preview(&rep.content),
+                )
             };
-            tauri::async_runtime::spawn_blocking(move || {
+            run_blocking("BARK_FAILED", move || {
                 reminders::bark(&bark_url, &bark_group, &title, &body)
             })
-            .await
-            .map_err(|_| "BARK_FAILED")??;
+            .await??;
             return Ok(json!({ "ok": true }));
         }
 
@@ -584,15 +628,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         };
         let date_from = data["date_from"].as_str().ok_or(INVALID)?.to_owned();
         let date_to = data["date_to"].as_str().ok_or(INVALID)?.to_owned();
-        let types: Vec<String> = data["types"]
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .filter(|s| !s.trim().is_empty())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let types = str_array(&data["types"], true);
         let tag = data["tag"].as_str().unwrap_or("").trim().to_owned();
         let include_done_tasks = data["include_done_tasks"].as_bool().unwrap_or(true);
         let instruction = data["instruction"].as_str().unwrap_or("").trim().to_owned();
@@ -628,13 +664,12 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         let source_ids: Vec<String> = ctx.items.iter().map(|i| i.id.clone()).collect();
         let done_task_count = ctx.done_tasks.len();
 
-        let result = tauri::async_runtime::spawn_blocking(move || {
+        let result = run_blocking("LLM_FAILED", move || {
             reports::generate_report_markdown(
                 &endpoint, &gen_period, &gen_from, &gen_to, &gen_types, &gen_tag, &ctx, &gen_inst,
             )
         })
-        .await
-        .map_err(|_| "LLM_FAILED")?;
+        .await?;
 
         return match result {
             Ok(content) => {
@@ -652,8 +687,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     source_ids,
                     done_task_count,
                     content,
-                    created_at: chrono::Utc::now()
-                        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                    created_at: shinian::now(),
                 };
                 let mut db = cfg.open()?;
                 reports::save_report(&db, &rep)?;
@@ -668,17 +702,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     let url = cfg.bark_url.clone();
                     let group = cfg.bark_group.clone();
                     let title = rep.title.clone();
-                    let preview: String = rep
-                        .content
-                        .replace('#', "")
-                        .lines()
-                        .map(str::trim)
-                        .filter(|l| !l.is_empty())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                        .chars()
-                        .take(260)
-                        .collect();
+                    let preview = reports::bark_preview(&rep.content);
                     let _ = tauri::async_runtime::spawn_blocking(move || {
                         let _ = reminders::bark(&url, &group, &title, &preview);
                     })
@@ -721,11 +745,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         if notify_saved {
             toast(app, "已保存到收件箱");
         }
-        let focused = window.is_focused().unwrap_or(false);
-        let _ = window.hide();
-        if focused {
-            target.restore()
-        }
+        hide_and_restore(&window, target);
         return Ok(Value::Null);
     }
     if window.label() == "retrieve" {
@@ -733,11 +753,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             "hide" => {
                 let target = s.target;
                 drop(s);
-                let focused = window.is_focused().unwrap_or(false);
-                let _ = window.hide();
-                if focused {
-                    target.restore();
-                }
+                hide_and_restore(&window, target);
                 return Ok(Value::Null);
             }
             "paste" | "copy_only" => {
@@ -880,28 +896,14 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         }
         "report_sources" => {
             let db = c.open()?;
-            let ids: Vec<String> = data["ids"]
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let ids = str_array(&data["ids"], false);
             return Ok(json!(reports::source_summaries(&db, &ids)?));
         }
         "report_preview" => {
             let db = c.open()?;
             let date_from = data["date_from"].as_str().ok_or(INVALID)?;
             let date_to = data["date_to"].as_str().ok_or(INVALID)?;
-            let types: Vec<String> = data["types"]
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let types = str_array(&data["types"], false);
             let tag = data["tag"].as_str().unwrap_or("");
             let include_done_tasks = data["include_done_tasks"].as_bool().unwrap_or(true);
             let ctx = reports::collect_sources(
@@ -962,19 +964,8 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             backup_worker::start(app.clone());
         }
         "bootstrap" => {
-            let cli = std::env::current_exe()
-                .unwrap()
-                .with_file_name("shinian.exe");
             let db = c.open().ok();
-            let ready = db.is_some();
-            let info_json = json!({
-                "config": c,
-                "ready": ready,
-                "cli": cli.is_file().then_some(cli),
-                "warning": s.warning,
-                "failed": s.failed,
-                "draft": s.draft
-            });
+            let info = info_json(&s, db.is_some());
             if let Some(db) = db {
                 let overview = organize::run(&db, "overview", &Value::Null)?;
                 let mut page = list(&db, "inbox", &json!({}))?;
@@ -984,31 +975,20 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     .and_then(|arr| arr.first())
                     .and_then(|item| item["id"].as_str())
                 {
-                    let mut item = get(&db, first_id, false)?;
-                    if item["format"] == "image" {
-                        item["png"] = json!(STANDARD.encode(image_bytes(&db, first_id)?));
-                    }
-                    Some(item)
+                    Some(get_item_with_image(&db, first_id, false)?)
                 } else {
                     None
                 };
                 return Ok(json!({
-                    "info": info_json,
+                    "info": info,
                     "overview": overview,
                     "page": page,
                     "detail": detail
                 }));
             }
-            return Ok(json!({ "info": info_json }));
+            return Ok(json!({ "info": info }));
         }
-        "info" => {
-            let cli = std::env::current_exe()
-                .unwrap()
-                .with_file_name("shinian.exe");
-            return Ok(
-                json!({"config":c,"ready":c.open().is_ok(),"cli":cli.is_file().then_some(cli),"warning":s.warning,"failed":s.failed,"draft":s.draft}),
-            );
-        }
+        "info" => return Ok(info_json(&s, c.open().is_ok())),
         "select" => {
             if s.draft || !s.failed.is_empty() {
                 return Err("UNSAVED");
@@ -1178,11 +1158,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 "sources" => return Ok(json!(sources(&db)?)),
                 "get" => {
                     let id = data["id"].as_str().ok_or(INVALID)?;
-                    let mut item = get(&db, id, data["trash"] == true)?;
-                    if item["format"] == "image" {
-                        item["png"] = json!(STANDARD.encode(image_bytes(&db, id)?));
-                    }
-                    return Ok(item);
+                    return get_item_with_image(&db, id, data["trash"] == true);
                 }
                 "copy_image" => {
                     clipboard::copy_image(&image_bytes(&db, data["id"].as_str().ok_or(INVALID)?)?)?

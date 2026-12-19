@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { call, defaultMethodOf, error, methods, type Info } from './api'
+import { call, defaultMethodOf, error, methods, testDesktopNotification, type Info } from './api'
 
 const emit = defineEmits<{ close: []; saved: [] }>()
 const dialog = ref<HTMLDialogElement>()
@@ -38,11 +38,7 @@ async function test() {
   if (selected.value === 'app') return
   message.value = ''
   try {
-    await call('test_notification', { method: selected.value })
-    message.value =
-      selected.value === 'system'
-        ? '已请求发送测试通知。如果看不到，请检查 Windows 通知和勿扰设置。'
-        : '已发送测试浮窗。'
+    message.value = await testDesktopNotification(selected.value)
   } catch (e) {
     message.value = error(e)
   }

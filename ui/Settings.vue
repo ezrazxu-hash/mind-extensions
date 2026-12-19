@@ -6,14 +6,13 @@ import {
   ExternalLink,
   FolderSync,
   RotateCcw,
-  Eye,
-  EyeOff,
   Zap,
   RefreshCw,
   CloudUpload,
   History,
   Lock,
 } from 'lucide-vue-next'
+import SecretInput from './SecretInput.vue'
 import {
   call,
   defaultMethodOf,
@@ -56,18 +55,21 @@ const dialog = ref<HTMLDialogElement>(),
   message = ref(''),
   busy = ref(false),
   conflicts = ref<Record<ShortcutKey, string>>({ main: '', flash: '', quick: '', retrieve: '' }),
-  showKey = ref(false),
   showLlmAdvanced = ref(false),
   testingLlm = ref(false),
   llmTest = ref<{ ok: boolean; text: string } | null>(null),
   llmStatus = ref<LlmStatus | null>(null),
   ossPreset = ref<string>('aliyun'),
-  showS3Secret = ref(false),
-  showBackupPass = ref(false),
   backupBusy = ref<'test' | 'backup' | 'list' | 'restore' | ''>(''),
   backupFeedback = ref<{ ok: boolean; text: string } | null>(null),
   backupStatus = ref<BackupStatus | null>(null),
   snapshots = ref<BackupSnapshot[]>([])
+const BACKUP_DEFAULTS = {
+  backup_backend: 's3' as const,
+  backup_s3_prefix: 'shinian',
+  backup_interval_min: 30,
+  backup_keep: 20,
+}
 const currentOssPreset = computed(
   () => ossPresets.find((p) => p.id === ossPreset.value) ?? ossPresets[0],
 )
@@ -111,18 +113,18 @@ function backupPayload(extra: Record<string, unknown> = {}) {
   const c = info.value!.config
   return {
     backup_enabled: !!c.backup_enabled,
-    backup_backend: c.backup_backend || 's3',
+    backup_backend: c.backup_backend || BACKUP_DEFAULTS.backup_backend,
     backup_local_dir: c.backup_local_dir || '',
     backup_s3_endpoint: c.backup_s3_endpoint || '',
     backup_s3_region: c.backup_s3_region || '',
     backup_s3_bucket: c.backup_s3_bucket || '',
-    backup_s3_prefix: c.backup_s3_prefix || 'shinian',
+    backup_s3_prefix: c.backup_s3_prefix || BACKUP_DEFAULTS.backup_s3_prefix,
     backup_s3_access_key: c.backup_s3_access_key || '',
     backup_s3_secret_key: c.backup_s3_secret_key || '',
     backup_s3_path_style: !!c.backup_s3_path_style,
     backup_password: c.backup_password || '',
-    backup_interval_min: Number(c.backup_interval_min ?? 30),
-    backup_keep: Number(c.backup_keep ?? 20),
+    backup_interval_min: Number(c.backup_interval_min ?? BACKUP_DEFAULTS.backup_interval_min),
+    backup_keep: Number(c.backup_keep ?? BACKUP_DEFAULTS.backup_keep),
     ...extra,
   }
 }
@@ -144,11 +146,26 @@ async function pickBackupDir() {
     if (e !== 'CANCEL') backupFeedback.value = { ok: false, text: error(e) }
   }
 }
-async function testBackup() {
-  if (!info.value || backupBusy.value) return
-  backupBusy.value = 'test'
-  backupFeedback.value = null
+async function runBackupAction(
+  kind: 'test' | 'backup' | 'list' | 'restore',
+  fn: () => Promise<void>,
+  silent = false,
+) {
+  if (!info.value || (backupBusy.value && !silent)) return
+  if (!silent) {
+    backupBusy.value = kind
+    backupFeedback.value = null
+  }
   try {
+    await fn()
+  } catch (e) {
+    if (!silent) backupFeedback.value = { ok: false, text: error(e) }
+  } finally {
+    if (!silent) backupBusy.value = ''
+  }
+}
+function testBackup() {
+  return runBackupAction('test', async () => {
     const res = await call<BackupTestResult>('backup_test', backupPayload())
     if (res.ok) {
       const extra = res.snapshot_count
@@ -158,17 +175,10 @@ async function testBackup() {
     } else {
       backupFeedback.value = { ok: false, text: error(res.error || '连接失败') }
     }
-  } catch (e) {
-    backupFeedback.value = { ok: false, text: error(e) }
-  } finally {
-    backupBusy.value = ''
-  }
+  })
 }
-async function runBackupNow() {
-  if (!info.value || backupBusy.value) return
-  backupBusy.value = 'backup'
-  backupFeedback.value = null
-  try {
+function runBackupNow() {
+  return runBackupAction('backup', async () => {
     const res = await call<BackupRunResult>('backup_now', backupPayload())
     if (res.ok && res.result) {
       const r = res.result
@@ -181,38 +191,29 @@ async function runBackupNow() {
     } else {
       backupFeedback.value = { ok: false, text: error(res.error || 'BACKUP_FAILED') }
     }
-  } catch (e) {
-    backupFeedback.value = { ok: false, text: error(e) }
-  } finally {
-    backupBusy.value = ''
-  }
+  })
 }
-async function loadSnapshots(silent = false) {
-  if (!info.value || (backupBusy.value && !silent)) return
-  if (!silent) {
-    backupBusy.value = 'list'
-    backupFeedback.value = null
-  }
-  try {
-    const res = await call<BackupListResult>('backup_list', backupPayload())
-    if (res.ok && res.manifest) {
-      snapshots.value = res.manifest.snapshots || []
-      if (!silent) {
-        backupFeedback.value = {
-          ok: true,
-          text: snapshots.value.length
-            ? `已读取 ${snapshots.value.length} 个历史快照`
-            : '远端尚无历史快照',
+function loadSnapshots(silent = false) {
+  return runBackupAction(
+    'list',
+    async () => {
+      const res = await call<BackupListResult>('backup_list', backupPayload())
+      if (res.ok && res.manifest) {
+        snapshots.value = res.manifest.snapshots || []
+        if (!silent) {
+          backupFeedback.value = {
+            ok: true,
+            text: snapshots.value.length
+              ? `已读取 ${snapshots.value.length} 个历史快照`
+              : '远端尚无历史快照',
+          }
         }
+      } else if (!silent) {
+        backupFeedback.value = { ok: false, text: error(res.error || '读取快照列表失败') }
       }
-    } else if (!silent) {
-      backupFeedback.value = { ok: false, text: error(res.error || '读取快照列表失败') }
-    }
-  } catch (e) {
-    if (!silent) backupFeedback.value = { ok: false, text: error(e) }
-  } finally {
-    if (!silent) backupBusy.value = ''
-  }
+    },
+    silent,
+  )
 }
 async function restoreSnapshot(snap: BackupSnapshot) {
   if (!info.value || backupBusy.value) return
@@ -220,9 +221,7 @@ async function restoreSnapshot(snap: BackupSnapshot) {
     `确定将本地库恢复到 ${formatTime(snap.created_at)}（${snap.device} · ${snap.item_count} 条记录）？\n\n恢复前会自动在本地库目录留一份当前数据库的备份文件（items.before-restore-*.db），不会静默丢失现有数据。`,
   )
   if (!ok) return
-  backupBusy.value = 'restore'
-  backupFeedback.value = null
-  try {
+  await runBackupAction('restore', async () => {
     const res = await call<BackupRestoreResult>(
       'backup_restore',
       backupPayload({ snapshot_id: snap.id }),
@@ -237,11 +236,7 @@ async function restoreSnapshot(snap: BackupSnapshot) {
     } else {
       backupFeedback.value = { ok: false, text: error(res.error || 'BACKUP_FAILED') }
     }
-  } catch (e) {
-    backupFeedback.value = { ok: false, text: error(e) }
-  } finally {
-    backupBusy.value = ''
-  }
+  })
 }
 function formatBytes(n: number) {
   if (n < 1024) return `${n} B`
@@ -307,10 +302,10 @@ async function reload() {
   next.config.reminder_method = defaultMethodOf(next.config)
   if (!next.config.llm_provider) next.config.llm_provider = 'deepseek'
   if (next.config.llm_auto_title === undefined) next.config.llm_auto_title = false
-  if (!next.config.backup_backend) next.config.backup_backend = 's3'
-  if (!next.config.backup_s3_prefix) next.config.backup_s3_prefix = 'shinian'
-  if (next.config.backup_interval_min === undefined) next.config.backup_interval_min = 30
-  if (!next.config.backup_keep) next.config.backup_keep = 20
+  next.config.backup_backend ||= BACKUP_DEFAULTS.backup_backend
+  next.config.backup_s3_prefix ||= BACKUP_DEFAULTS.backup_s3_prefix
+  next.config.backup_interval_min ??= BACKUP_DEFAULTS.backup_interval_min
+  next.config.backup_keep ||= BACKUP_DEFAULTS.backup_keep
   info.value = next
   if (next.config.llm_provider === 'custom' || next.config.llm_base_url || next.config.llm_model) {
     showLlmAdvanced.value = true
@@ -530,16 +525,7 @@ function resetShortcuts() {
               </div>
               <div class="row">
                 <span class="field-label">SecretKey</span>
-                <input
-                  class="grow"
-                  :type="showS3Secret ? 'text' : 'password'"
-                  v-model="info.config.backup_s3_secret_key"
-                  placeholder="粘贴 Secret Access Key"
-                  autocomplete="off"
-                />
-                <button type="button" class="btn-secondary btn-sm" @click="showS3Secret = !showS3Secret">
-                  <EyeOff v-if="showS3Secret" /><Eye v-else />{{ showS3Secret ? '隐藏' : '显示' }}
-                </button>
+                <SecretInput v-model="info.config.backup_s3_secret_key" placeholder="粘贴 Secret Access Key" />
               </div>
             </div>
 
@@ -560,16 +546,10 @@ function resetShortcuts() {
 
             <div class="row">
               <span class="field-label">加密密码</span>
-              <input
-                class="grow"
-                :type="showBackupPass ? 'text' : 'password'"
+              <SecretInput
                 v-model="info.config.backup_password"
                 placeholder="可选：留空不加密；填写后本地 AES-256-GCM 加密上传"
-                autocomplete="off"
               />
-              <button type="button" class="btn-secondary btn-sm" @click="showBackupPass = !showBackupPass">
-                <EyeOff v-if="showBackupPass" /><Eye v-else />{{ showBackupPass ? '隐藏' : '显示' }}
-              </button>
             </div>
 
             <div class="row wrap actions-row">
@@ -708,16 +688,10 @@ function resetShortcuts() {
               </div>
               <div class="row">
                 <span class="field-label">API Key</span>
-                <input
-                  class="grow"
-                  :type="showKey ? 'text' : 'password'"
+                <SecretInput
                   v-model="info.config.llm_api_key"
                   :placeholder="currentProvider.needsKey ? '粘贴 API Key / Token' : '本地或免鉴权服务可留空'"
-                  autocomplete="off"
                 />
-                <button type="button" class="btn-secondary btn-sm" @click="showKey = !showKey">
-                  <EyeOff v-if="showKey" /><Eye v-else />{{ showKey ? '隐藏' : '显示' }}
-                </button>
               </div>
               <div class="row between llm-meta">
                 <small v-if="currentProvider.id !== 'custom'">

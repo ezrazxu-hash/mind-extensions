@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Bell, Plus, X, Check } from 'lucide-vue-next'
-import { call, error, methodName, repeatName, type ReminderEntry } from './api'
+import { call, error, formatShortDateTime as formatTime, methodName, repeatName, type ReminderEntry } from './api'
 
 const props = defineProps<{
   open: boolean
@@ -74,12 +74,6 @@ const subtitle = computed(() => {
   if (scheduledList.value.length) return `暂无到期 · ${scheduledList.value.length} 条待触发`
   return '所有提醒均已清空'
 })
-
-function formatTime(iso: string) {
-  const d = new Date(iso)
-  if (!Number.isFinite(+d)) return iso
-  return d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
 
 function relativeInfo(e: ReminderEntry): { text: string; cls: string } {
   if (e.state === 'inactive') return { text: '待启用', cls: 'muted' }

@@ -255,12 +255,7 @@ fn restore(db: &Connection, root: &Path, old: &str, checks: &Value, copy: bool) 
         }
         let task_rem = t.get("reminder").filter(|r| !r.is_null());
         let (alarm_due, alarm_state, alarm_repeat) = if let Some(r) = task_rem {
-            let due = required(r, "due")?;
-            chrono::DateTime::parse_from_rfc3339(due).map_err(|_| INVALID)?;
-            let repeat = match r["repeat"].as_str() {
-                Some(v @ ("none" | "daily" | "weekdays" | "weekly" | "monthly")) => v,
-                _ => "none",
-            };
+            let (due, repeat) = parse_reminder(r)?;
             (Some(due), Some("inactive"), repeat)
         } else {
             (None, None, "none")
@@ -282,12 +277,7 @@ fn restore(db: &Connection, root: &Path, old: &str, checks: &Value, copy: bool) 
         .map_err(db_error)?;
     }
     if let Some(r) = v.get("reminder") {
-        let due = required(r, "due")?;
-        chrono::DateTime::parse_from_rfc3339(due).map_err(|_| INVALID)?;
-        let repeat = match r["repeat"].as_str() {
-            Some(v @ ("none" | "daily" | "weekdays" | "weekly" | "monthly")) => v,
-            _ => "none",
-        };
+        let (due, repeat) = parse_reminder(r)?;
         db.execute(
             "INSERT INTO reminder(item_id,due,state,method,repeat) VALUES(?,?,?,?,?)",
             params![
@@ -379,4 +369,14 @@ pub fn import(db: &Connection, root: &Path, choices: Option<&Value>) -> Result<V
         report.push(json!({"id":id,"state":state}))
     }
     Ok(json!(report))
+}
+
+fn parse_reminder(r: &Value) -> Result<(&str, &str)> {
+    let due = required(r, "due")?;
+    chrono::DateTime::parse_from_rfc3339(due).map_err(|_| INVALID)?;
+    let repeat = match r["repeat"].as_str() {
+        Some(v @ ("none" | "daily" | "weekdays" | "weekly" | "monthly")) => v,
+        _ => "none",
+    };
+    Ok((due, repeat))
 }

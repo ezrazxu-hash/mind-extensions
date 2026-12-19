@@ -108,42 +108,37 @@ pub fn run(db: &Connection, op: &str, v: &Value) -> Result<Value> {
                 return Ok(json!({"tags":tags(db)?, "due":due, "upcoming":upcoming, "reviewDue":review_due}));
             }
             "reminders_feed" => {
-                let rows = query_rows(
-                    db,
+                let sql = format!(
                     "SELECT 'item' AS kind, i.id AS id, i.id AS item_id,
-                            coalesce(nullif(trim(i.body->>'$.title'),''), trim(i.body->>'$.content')) AS title,
-                            coalesce(nullif(trim(i.body->>'$.title'),''), trim(i.body->>'$.content')) AS source_title,
+                            {ITEM_TITLE_SQL} AS title,
+                            {ITEM_TITLE_SQL} AS source_title,
                             r.due, r.state, r.method, r.repeat
                      FROM reminder r JOIN item i ON r.item_id=i.id
                      WHERE i.deleted_at IS NULL AND r.due IS NOT NULL
                      UNION ALL
                      SELECT 'task' AS kind, t.id AS id, t.item_id AS item_id,
                             t.description AS title,
-                            coalesce(nullif(trim(i.body->>'$.title'),''), trim(i.body->>'$.content')) AS source_title,
+                            {ITEM_TITLE_SQL} AS source_title,
                             t.alarm_due AS due, t.alarm_state AS state, t.alarm_method AS method, t.alarm_repeat AS repeat
                      FROM task t JOIN item i ON t.item_id=i.id
                      WHERE i.deleted_at IS NULL AND t.state!='done' AND t.alarm_due IS NOT NULL AND t.alarm_state IS NOT NULL
-                     ORDER BY due ASC",
-                    |r| {
-                        let raw_title: String = r.get::<_, Option<String>>(3)?.unwrap_or_default();
-                        let raw_src: String = r.get::<_, Option<String>>(4)?.unwrap_or_default();
-                        let first_line = |s: &str| {
-                            let l = s.lines().next().unwrap_or("").trim();
-                            if l.is_empty() { "无标题".to_owned() } else { l.chars().take(120).collect() }
-                        };
-                        Ok(json!({
-                            "kind": r.get::<_, String>(0)?,
-                            "id": r.get::<_, String>(1)?,
-                            "item_id": r.get::<_, String>(2)?,
-                            "title": first_line(&raw_title),
-                            "source_title": first_line(&raw_src),
-                            "due": r.get::<_, String>(5)?,
-                            "state": r.get::<_, String>(6)?,
-                            "method": r.get::<_, String>(7)?,
-                            "repeat": r.get::<_, String>(8)?,
-                        }))
-                    },
-                )?;
+                     ORDER BY due ASC"
+                );
+                let rows = query_rows(db, &sql, |r| {
+                    let raw_title: String = r.get::<_, Option<String>>(3)?.unwrap_or_default();
+                    let raw_src: String = r.get::<_, Option<String>>(4)?.unwrap_or_default();
+                    Ok(json!({
+                        "kind": r.get::<_, String>(0)?,
+                        "id": r.get::<_, String>(1)?,
+                        "item_id": r.get::<_, String>(2)?,
+                        "title": first_line_trimmed(&raw_title, 120).unwrap_or_else(|| "无标题".to_owned()),
+                        "source_title": first_line_trimmed(&raw_src, 120).unwrap_or_else(|| "无标题".to_owned()),
+                        "due": r.get::<_, String>(5)?,
+                        "state": r.get::<_, String>(6)?,
+                        "method": r.get::<_, String>(7)?,
+                        "repeat": r.get::<_, String>(8)?,
+                    }))
+                })?;
                 return Ok(Value::Array(rows));
             }
             "tag_save" => {
@@ -174,18 +169,7 @@ pub fn run(db: &Connection, op: &str, v: &Value) -> Result<Value> {
                 params![state, (state == "done").then_some(time), state, id],
             ),
             "task_schedule" => {
-                let due = timestamp(required(v, "due")?)?;
-                if due <= time {
-                    return Err("PAST_DUE");
-                }
-                let method = v["method"].as_str().unwrap_or("default");
-                if !matches!(method, "default" | "app" | "popup" | "system") {
-                    return Err(INVALID);
-                }
-                let repeat = v["repeat"].as_str().unwrap_or("none");
-                if !matches!(repeat, "none" | "daily" | "weekdays" | "weekly" | "monthly") {
-                    return Err(INVALID);
-                }
+                let (due, method, repeat) = parse_schedule(v, &time)?;
                 db.execute(
                     "UPDATE task SET alarm_due=?,alarm_state='scheduled',alarm_method=?,alarm_repeat=?
                      WHERE id=? AND state!='done' AND item_id IN (SELECT id FROM item WHERE deleted_at IS NULL)",
@@ -197,50 +181,23 @@ pub fn run(db: &Connection, op: &str, v: &Value) -> Result<Value> {
                 [id],
             ),
             "task_done_alarm" => {
-                let finish_task = v["finish_task"].as_bool().unwrap_or(false);
-                if finish_task {
+                if v["finish_task"].as_bool().unwrap_or(false) {
                     db.execute(
                         "UPDATE task SET state='done',completed=?,alarm_state='done' WHERE id=?",
                         params![time, id],
                     )
                 } else {
-                    let current: Option<(Option<String>, String)> = db
-                        .query_row(
-                            "SELECT alarm_due, alarm_repeat FROM task WHERE id=?",
-                            [id],
-                            |r| Ok((r.get(0)?, r.get(1)?)),
-                        )
-                        .optional()
-                        .map_err(db_error)?;
-                    match current {
-                        None | Some((None, _)) => Ok(0),
-                        Some((Some(_), repeat)) if repeat == "none" => db.execute(
-                            "UPDATE task SET alarm_state='done' WHERE id=?",
-                            [id],
-                        ),
-                        Some((Some(due), repeat)) => {
-                            let next_due = next_occurrence(&due, &repeat)?;
-                            db.execute(
-                                "UPDATE task SET alarm_due=?, alarm_state='scheduled' WHERE id=?",
-                                [&next_due, id],
-                            )
-                        }
-                    }
+                    advance_or_finish(
+                        db,
+                        id,
+                        "SELECT alarm_due, alarm_repeat FROM task WHERE id=?",
+                        "UPDATE task SET alarm_state='done' WHERE id=?",
+                        "UPDATE task SET alarm_due=?, alarm_state='scheduled' WHERE id=?",
+                    )?
                 }
             }
             "schedule" => {
-                let due = timestamp(required(v, "due")?)?;
-                if due <= time {
-                    return Err("PAST_DUE");
-                }
-                let method = v["method"].as_str().unwrap_or("default");
-                if !matches!(method, "default" | "app" | "popup" | "system") {
-                    return Err(INVALID);
-                }
-                let repeat = v["repeat"].as_str().unwrap_or("none");
-                if !matches!(repeat, "none" | "daily" | "weekdays" | "weekly" | "monthly") {
-                    return Err(INVALID);
-                }
+                let (due, method, repeat) = parse_schedule(v, &time)?;
                 db.execute(
                     "INSERT INTO reminder(item_id,due,state,method,repeat) SELECT id,?,'scheduled',?,? FROM item
                  WHERE id=? AND deleted_at IS NULL
@@ -250,29 +207,13 @@ pub fn run(db: &Connection, op: &str, v: &Value) -> Result<Value> {
                 )
             }
             "cancel" => db.execute("DELETE FROM reminder WHERE item_id=?", [id]),
-            "done" => {
-                let current: Option<(String, String)> = db
-                    .query_row(
-                        "SELECT due, repeat FROM reminder WHERE item_id=?",
-                        [id],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()
-                    .map_err(db_error)?;
-                match current {
-                    None => Ok(0),
-                    Some((_, repeat)) if repeat == "none" => {
-                        db.execute("UPDATE reminder SET state='done' WHERE item_id=?", [id])
-                    }
-                    Some((due, repeat)) => {
-                        let next_due = next_occurrence(&due, &repeat)?;
-                        db.execute(
-                            "UPDATE reminder SET due=?, state='scheduled' WHERE item_id=?",
-                            [&next_due, id],
-                        )
-                    }
-                }
-            }
+            "done" => advance_or_finish(
+                db,
+                id,
+                "SELECT due, repeat FROM reminder WHERE item_id=?",
+                "UPDATE reminder SET state='done' WHERE item_id=?",
+                "UPDATE reminder SET due=?, state='scheduled' WHERE item_id=?",
+            )?,
             "review" => {
                 return ids(
                     db,
@@ -324,27 +265,14 @@ pub fn scan(db: &Connection, c: &library::Settings) -> Result<Delivery> {
             _ => {}
         }
     };
-    {
-        let mut stmt = db
-            .prepare(
-                "UPDATE reminder SET state='due' WHERE state='scheduled' AND due<=?
-             AND item_id IN (SELECT id FROM item WHERE deleted_at IS NULL) RETURNING method",
-            )
-            .map_err(db_error)?;
-        for method in stmt
-            .query_map([&now_ts], |r| r.get::<_, String>(0))
-            .map_err(db_error)?
-        {
-            record_method(&method.map_err(db_error)?);
-        }
-    }
-    {
-        let mut stmt = db
-            .prepare(
-                "UPDATE task SET alarm_state='due' WHERE alarm_state='scheduled' AND alarm_due<=?
-             AND state!='done' AND item_id IN (SELECT id FROM item WHERE deleted_at IS NULL) RETURNING alarm_method",
-            )
-            .map_err(db_error)?;
+    const DUE_QUERIES: [&str; 2] = [
+        "UPDATE reminder SET state='due' WHERE state='scheduled' AND due<=?
+         AND item_id IN (SELECT id FROM item WHERE deleted_at IS NULL) RETURNING method",
+        "UPDATE task SET alarm_state='due' WHERE alarm_state='scheduled' AND alarm_due<=?
+         AND state!='done' AND item_id IN (SELECT id FROM item WHERE deleted_at IS NULL) RETURNING alarm_method",
+    ];
+    for sql in DUE_QUERIES {
+        let mut stmt = db.prepare(sql).map_err(db_error)?;
         for method in stmt
             .query_map([&now_ts], |r| r.get::<_, String>(0))
             .map_err(db_error)?
@@ -365,18 +293,68 @@ pub fn scan(db: &Connection, c: &library::Settings) -> Result<Delivery> {
     Ok(delivery)
 }
 
+const ITEM_TITLE_SQL: &str =
+    "coalesce(nullif(trim(i.body->>'$.title'),''), trim(i.body->>'$.content'))";
+
+fn first_line_trimmed(s: &str, max_chars: usize) -> Option<String> {
+    let line = s.lines().next().unwrap_or("").trim();
+    if line.is_empty() {
+        None
+    } else {
+        Some(line.chars().take(max_chars).collect())
+    }
+}
+
+fn parse_schedule<'a>(v: &'a Value, time: &str) -> Result<(String, &'a str, &'a str)> {
+    let due = timestamp(required(v, "due")?)?;
+    if due.as_str() <= time {
+        return Err("PAST_DUE");
+    }
+    let method = v["method"].as_str().unwrap_or("default");
+    if !matches!(method, "default" | "app" | "popup" | "system") {
+        return Err(INVALID);
+    }
+    let repeat = v["repeat"].as_str().unwrap_or("none");
+    if !matches!(repeat, "none" | "daily" | "weekdays" | "weekly" | "monthly") {
+        return Err(INVALID);
+    }
+    Ok((due, method, repeat))
+}
+
+fn advance_or_finish(
+    db: &Connection,
+    id: &str,
+    select_sql: &str,
+    done_sql: &str,
+    next_sql: &str,
+) -> Result<rusqlite::Result<usize>> {
+    let current: Option<(Option<String>, String)> = db
+        .query_row(select_sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(db_error)?;
+    match current {
+        None | Some((None, _)) => Ok(Ok(0)),
+        Some((Some(_), repeat)) if repeat == "none" => Ok(db.execute(done_sql, [id])),
+        Some((Some(due), repeat)) => {
+            let next_due = next_occurrence(&due, &repeat)?;
+            Ok(db.execute(next_sql, [&next_due, id]))
+        }
+    }
+}
+
 pub fn due_titles(db: &Connection, limit: usize) -> Vec<String> {
-    let Ok(mut stmt) = db.prepare(
+    let sql = format!(
         "SELECT title FROM (
-             SELECT coalesce(nullif(trim(i.body->>'$.title'),''), trim(i.body->>'$.content')) AS title, r.due AS due
+             SELECT {ITEM_TITLE_SQL} AS title, r.due AS due
              FROM reminder r JOIN item i ON r.item_id=i.id
              WHERE r.state='due' AND i.deleted_at IS NULL
              UNION ALL
              SELECT t.description AS title, t.alarm_due AS due
              FROM task t JOIN item i ON t.item_id=i.id
              WHERE t.state!='done' AND t.alarm_state='due' AND i.deleted_at IS NULL
-         ) ORDER BY due DESC LIMIT ?",
-    ) else {
+         ) ORDER BY due DESC LIMIT ?"
+    );
+    let Ok(mut stmt) = db.prepare(&sql) else {
         return Vec::new();
     };
     let Ok(rows) = stmt.query_map([limit as i64], |r| r.get::<_, Option<String>>(0)) else {
@@ -384,13 +362,6 @@ pub fn due_titles(db: &Connection, limit: usize) -> Vec<String> {
     };
     rows.flatten()
         .flatten()
-        .filter_map(|s| {
-            let line = s.lines().next().unwrap_or("").trim();
-            if line.is_empty() {
-                None
-            } else {
-                Some(line.chars().take(60).collect::<String>())
-            }
-        })
+        .filter_map(|s| first_line_trimmed(&s, 60))
         .collect()
 }

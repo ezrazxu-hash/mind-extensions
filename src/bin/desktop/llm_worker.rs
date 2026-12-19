@@ -1,34 +1,25 @@
 use super::*;
 use std::{
     collections::HashMap,
-    sync::{Condvar, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
-static SIGNAL: OnceLock<(Mutex<bool>, Condvar)> = OnceLock::new();
-
-fn signal() -> &'static (Mutex<bool>, Condvar) {
-    SIGNAL.get_or_init(|| (Mutex::new(false), Condvar::new()))
-}
+static SIGNAL: WakeSignal = WakeSignal::new();
 
 pub fn wake() {
-    let (lock, cvar) = signal();
-    if let Ok(mut pending) = lock.lock() {
-        *pending = true;
-        cvar.notify_one();
-    }
+    SIGNAL.wake();
 }
 
-fn wait_for_work() {
-    let (lock, cvar) = signal();
-    if let Ok(mut pending) = lock.lock() {
-        if !*pending {
-            let (guard, _) = cvar
-                .wait_timeout(pending, Duration::from_secs(5))
-                .unwrap_or_else(|e| e.into_inner());
-            pending = guard;
+fn finish_job(c: &Settings, job: &llm::LlmJob, err: Option<&str>) {
+    if let Ok(db) = c.open() {
+        match err {
+            None => {
+                let _ = llm::complete_job(&db, &job.id);
+            }
+            Some(msg) => {
+                let _ = llm::fail_job(&db, &job.id, job.attempts, msg);
+            }
         }
-        *pending = false;
     }
 }
 
@@ -58,11 +49,11 @@ pub fn start(app: AppHandle) {
                     }
                 }
                 if !c.llm_enabled {
-                    wait_for_work();
+                    SIGNAL.wait(5);
                     continue;
                 }
                 let Ok(endpoint) = c.llm_endpoint() else {
-                    wait_for_work();
+                    SIGNAL.wait(5);
                     continue;
                 };
                 let job = if c.llm_auto_title {
@@ -77,28 +68,23 @@ pub fn start(app: AppHandle) {
                     if run_due_report(&app, &c, &endpoint, &mut report_cooldown) {
                         continue;
                     }
-                    wait_for_work();
+                    SIGNAL.wait(5);
                     continue;
                 };
 
                 if job.kind == "auto_title" {
                     let Some(item_id) = job.item_id.as_deref() else {
-                        if let Ok(db) = c.open() {
-                            let _ = llm::complete_job(&db, &job.id);
-                        }
+                        finish_job(&c, &job, None);
                         continue;
                     };
                     let base_rev = job.base_revision.unwrap_or(1);
-                    let fetched = match c.open() {
-                        Ok(db) => llm::read_item_for_title(&db, item_id),
-                        Err(e) => Err(e),
-                    };
+                    let fetched = c
+                        .open()
+                        .and_then(|db| llm::read_item_for_title(&db, item_id));
                     match fetched {
                         Ok(Some((content, source_app, current_rev, has_title))) => {
                             if has_title || current_rev != base_rev || content.trim().is_empty() {
-                                if let Ok(db) = c.open() {
-                                    let _ = llm::complete_job(&db, &job.id);
-                                }
+                                finish_job(&c, &job, None);
                                 continue;
                             }
                             match llm::generate_title(&endpoint, &content, source_app.as_deref()) {
@@ -113,26 +99,14 @@ pub fn start(app: AppHandle) {
                                         }
                                     }
                                 }
-                                Err(err) => {
-                                    if let Ok(db) = c.open() {
-                                        let _ = llm::fail_job(&db, &job.id, job.attempts, &err);
-                                    }
-                                }
+                                Err(err) => finish_job(&c, &job, Some(&err)),
                             }
                         }
-                        Ok(None) => {
-                            if let Ok(db) = c.open() {
-                                let _ = llm::complete_job(&db, &job.id);
-                            }
-                        }
-                        Err(err) => {
-                            if let Ok(db) = c.open() {
-                                let _ = llm::fail_job(&db, &job.id, job.attempts, err);
-                            }
-                        }
+                        Ok(None) => finish_job(&c, &job, None),
+                        Err(err) => finish_job(&c, &job, Some(err)),
                     }
-                } else if let Ok(db) = c.open() {
-                    let _ = llm::complete_job(&db, &job.id);
+                } else {
+                    finish_job(&c, &job, None);
                 }
             }
         });
@@ -215,8 +189,7 @@ fn run_due_report(
                 source_ids,
                 done_task_count,
                 content,
-                created_at: chrono::Utc::now()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                created_at: shinian::now(),
             };
             if let Ok(mut db) = c.open() {
                 if reports::save_report(&db, &rep).is_ok() {
@@ -228,17 +201,7 @@ fn run_due_report(
                         let url = c.bark_url.clone();
                         let group = c.bark_group.clone();
                         let title = rep.title.clone();
-                        let preview: String = rep
-                            .content
-                            .replace('#', "")
-                            .lines()
-                            .map(str::trim)
-                            .filter(|l| !l.is_empty())
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                            .chars()
-                            .take(260)
-                            .collect();
+                        let preview = reports::bark_preview(&rep.content);
                         std::thread::spawn(move || {
                             let _ = reminders::bark(&url, &group, &title, &preview);
                         });

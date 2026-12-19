@@ -37,7 +37,6 @@ pub struct SourceRecord {
     pub content: String,
     pub summary: String,
     pub note: String,
-    pub created_at: String,
     pub open_tasks: Vec<String>,
 }
 
@@ -97,6 +96,53 @@ fn type_matches(item_type: &str, allowed: &[String]) -> bool {
     })
 }
 
+fn tag_matches(tags_raw: Option<&str>, tag_filter: &str) -> bool {
+    if tag_filter.is_empty() {
+        return true;
+    }
+    let item_tags: Vec<String> = tags_raw
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default();
+    item_tags.iter().any(|t| t == tag_filter)
+}
+
+fn display_title(body: &Value, max_chars: usize) -> String {
+    body["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            body["content"]
+                .as_str()
+                .unwrap_or("无标题")
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or("无标题")
+                .chars()
+                .take(max_chars)
+                .collect()
+        })
+}
+
+pub fn bark_preview(content: &str) -> String {
+    let preview: String = content
+        .lines()
+        .map(|l| l.trim_start_matches('#').trim())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .chars()
+        .take(260)
+        .collect();
+    if preview.is_empty() {
+        "报告已生成，点击应用查看完整内容。".to_owned()
+    } else {
+        preview
+    }
+}
+
 pub fn collect_sources(
     db: &Connection,
     date_from: &str,
@@ -110,7 +156,7 @@ pub fn collect_sources(
 
     let mut stmt = db
         .prepare(
-            "SELECT id, body, created_at, tasks, tags
+            "SELECT id, body, tasks, tags
              FROM records
              WHERE deleted_at IS NULL AND created_at >= ?1 AND created_at <= ?2
              ORDER BY created_at DESC",
@@ -121,9 +167,8 @@ pub fn collect_sources(
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(2)?,
                 r.get::<_, Option<String>>(3)?,
-                r.get::<_, Option<String>>(4)?,
             ))
         })
         .map_err(|_| "READ_FAILED")?;
@@ -133,34 +178,14 @@ pub fn collect_sources(
     let mut seen_task_ids = std::collections::HashSet::new();
 
     for row in rows {
-        let (id, body_raw, created_at, tasks_raw, tags_raw) = row.map_err(|_| "READ_FAILED")?;
+        let (id, body_raw, tasks_raw, tags_raw) = row.map_err(|_| "READ_FAILED")?;
         let body: Value = serde_json::from_str(&body_raw).unwrap_or_else(|_| json!({}));
         let item_type = body["type"].as_str().unwrap_or("").trim().to_owned();
-        if !type_matches(&item_type, types) {
+        if !type_matches(&item_type, types) || !tag_matches(tags_raw.as_deref(), tag_filter) {
             continue;
         }
-        if !tag_filter.is_empty() {
-            let item_tags: Vec<String> = tags_raw
-                .as_deref()
-                .and_then(|s| serde_json::from_str(s).ok())
-                .unwrap_or_default();
-            if !item_tags.iter().any(|t| t == tag_filter) {
-                continue;
-            }
-        }
-        let title_str = body["title"].as_str().unwrap_or("").trim().to_owned();
         let content_str = body["content"].as_str().unwrap_or("").trim().to_owned();
-        let display_title = if !title_str.is_empty() {
-            title_str
-        } else {
-            content_str
-                .lines()
-                .next()
-                .unwrap_or("无标题")
-                .chars()
-                .take(40)
-                .collect()
-        };
+        let title = display_title(&body, 40);
         let mut open_tasks = Vec::new();
         if let Some(raw) = tasks_raw.as_deref() {
             if let Ok(arr) = serde_json::from_str::<Vec<Value>>(raw) {
@@ -172,7 +197,7 @@ pub fn collect_sources(
                     }
                     if t["state"].as_str() == Some("done") {
                         if include_done_tasks && seen_task_ids.insert(tid) {
-                            done_tasks.push((desc, display_title.clone()));
+                            done_tasks.push((desc, title.clone()));
                         }
                     } else {
                         open_tasks.push(desc);
@@ -182,12 +207,11 @@ pub fn collect_sources(
         }
         items.push(SourceRecord {
             id,
-            title: display_title,
+            title,
             item_type,
             content: content_str,
             summary: body["summary"].as_str().unwrap_or("").trim().to_owned(),
             note: body["note"].as_str().unwrap_or("").trim().to_owned(),
-            created_at,
             open_tasks,
         });
     }
@@ -222,35 +246,10 @@ pub fn collect_sources(
             }
             let body: Value = serde_json::from_str(&body_raw).unwrap_or_else(|_| json!({}));
             let item_type = body["type"].as_str().unwrap_or("").trim();
-            if !type_matches(item_type, types) {
+            if !type_matches(item_type, types) || !tag_matches(tags_raw.as_deref(), tag_filter) {
                 continue;
             }
-            if !tag_filter.is_empty() {
-                let item_tags: Vec<String> = tags_raw
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str(s).ok())
-                    .unwrap_or_default();
-                if !item_tags.iter().any(|t| t == tag_filter) {
-                    continue;
-                }
-            }
-            let title_str = body["title"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| s.trim().to_owned())
-                .unwrap_or_else(|| {
-                    body["content"]
-                        .as_str()
-                        .unwrap_or("无标题")
-                        .trim()
-                        .lines()
-                        .next()
-                        .unwrap_or("无标题")
-                        .chars()
-                        .take(40)
-                        .collect()
-                });
-            done_tasks.push((desc.trim().to_owned(), title_str));
+            done_tasks.push((desc.trim().to_owned(), display_title(&body, 40)));
         }
     }
 
@@ -275,15 +274,7 @@ pub fn build_report_title(period: &str, date_from: &str, date_to: &str, types: &
 }
 
 fn strip_think(raw: &str) -> String {
-    let mut text = raw.trim().to_owned();
-    while let (Some(start), Some(end)) = (text.find("<think>"), text.find("</think>")) {
-        if end > start {
-            text.replace_range(start..end + "</think>".len(), "");
-        } else {
-            break;
-        }
-    }
-    text.trim().to_owned()
+    crate::llm::strip_think(raw).trim().to_owned()
 }
 
 pub fn generate_report_markdown(
@@ -438,35 +429,27 @@ fn read_report_row(r: &rusqlite::Row) -> rusqlite::Result<AiReport> {
     })
 }
 
+const REPORT_COLS: &str =
+    "id,period,mode,title,date_from,date_to,types_json,tag,include_done_tasks,instruction,source_ids_json,done_task_count,content,created_at";
+
 pub fn list_reports(db: &Connection, period_filter: Option<&str>) -> Result<Vec<AiReport>> {
-    let sql = match period_filter {
-        Some("daily" | "weekly" | "monthly" | "custom") => {
-            "SELECT id,period,mode,title,date_from,date_to,types_json,tag,include_done_tasks,instruction,source_ids_json,done_task_count,content,created_at
-             FROM ai_report WHERE period=?1 ORDER BY created_at DESC, id DESC LIMIT 100"
-        }
-        _ => {
-            "SELECT id,period,mode,title,date_from,date_to,types_json,tag,include_done_tasks,instruction,source_ids_json,done_task_count,content,created_at
-             FROM ai_report ORDER BY created_at DESC, id DESC LIMIT 100"
-        }
-    };
-    let mut stmt = db.prepare(sql).map_err(|_| "READ_FAILED")?;
-    let rows = match period_filter {
-        Some(p @ ("daily" | "weekly" | "monthly" | "custom")) => stmt
-            .query_map([p], read_report_row)
-            .map_err(|_| "READ_FAILED")?
-            .collect::<rusqlite::Result<Vec<_>>>(),
-        _ => stmt
-            .query_map([], read_report_row)
-            .map_err(|_| "READ_FAILED")?
-            .collect::<rusqlite::Result<Vec<_>>>(),
-    };
+    let period = period_filter.filter(|p| matches!(*p, "daily" | "weekly" | "monthly" | "custom"));
+    let sql = format!(
+        "SELECT {REPORT_COLS} FROM ai_report
+         WHERE (?1 IS NULL OR period=?1)
+         ORDER BY created_at DESC, id DESC LIMIT 100"
+    );
+    let mut stmt = db.prepare(&sql).map_err(|_| "READ_FAILED")?;
+    let rows = stmt
+        .query_map([period], read_report_row)
+        .map_err(|_| "READ_FAILED")?
+        .collect::<rusqlite::Result<Vec<_>>>();
     rows.map_err(|_| "READ_FAILED")
 }
 
 pub fn get_report(db: &Connection, id: &str) -> Result<AiReport> {
     db.query_row(
-        "SELECT id,period,mode,title,date_from,date_to,types_json,tag,include_done_tasks,instruction,source_ids_json,done_task_count,content,created_at
-         FROM ai_report WHERE id=?1",
+        &format!("SELECT {REPORT_COLS} FROM ai_report WHERE id=?1"),
         [id],
         read_report_row,
     )
@@ -499,25 +482,9 @@ pub fn source_summaries(db: &Connection, ids: &[String]) -> Result<Vec<Value>> {
             .map_err(|_| "READ_FAILED")?
         {
             let body: Value = serde_json::from_str(&body_raw).unwrap_or_else(|_| json!({}));
-            let title = body["title"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| s.trim().to_owned())
-                .unwrap_or_else(|| {
-                    body["content"]
-                        .as_str()
-                        .unwrap_or("无标题")
-                        .trim()
-                        .lines()
-                        .next()
-                        .unwrap_or("无标题")
-                        .chars()
-                        .take(60)
-                        .collect()
-                });
             out.push(json!({
                 "id": iid,
-                "title": title,
+                "title": display_title(&body, 60),
                 "type": body["type"].as_str().unwrap_or(""),
                 "created_at": created_at
             }));
@@ -688,14 +655,7 @@ mod tests {
     use super::*;
 
     fn test_db() -> Connection {
-        let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(include_str!("schema.sql")).unwrap();
-        db.execute_batch(include_str!("organize.sql")).unwrap();
-        db.execute_batch(include_str!("reminders.sql")).unwrap();
-        db.execute_batch(include_str!("recurrence.sql")).unwrap();
-        db.execute_batch(include_str!("llm.sql")).unwrap();
-        db.execute_batch(include_str!("reports.sql")).unwrap();
-        db
+        crate::library::init_memory_db()
     }
 
     #[test]

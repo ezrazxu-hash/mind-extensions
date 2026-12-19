@@ -1,25 +1,21 @@
 use super::*;
 
 const SOURCE:&str="coalesce(nullif(body->>'$.source.app',''),case author when 'agent' then 'Agent' else '未记录' end)";
-pub fn inbox_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
+fn source_counts(db: &Connection, extra_where: &str) -> Result<Vec<(String, u64)>> {
     query_rows(
         db,
         &format!(
             "SELECT {SOURCE}, count(*) FROM records
-             WHERE deleted_at IS NULL AND status='inbox' GROUP BY 1 ORDER BY 1"
+             WHERE deleted_at IS NULL {extra_where} GROUP BY 1 ORDER BY 1"
         ),
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
 }
+pub fn inbox_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
+    source_counts(db, "AND status='inbox'")
+}
 pub fn all_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
-    query_rows(
-        db,
-        &format!(
-            "SELECT {SOURCE}, count(*) FROM records
-             WHERE deleted_at IS NULL GROUP BY 1 ORDER BY 1"
-        ),
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )
+    source_counts(db, "")
 }
 pub fn sources(db: &Connection) -> Result<Vec<String>> {
     query_rows(
@@ -143,24 +139,22 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
     let mut id = None;
     let mut cursor_star: Option<i64> = None;
     if let Some(c) = v.get("cursor") {
-        if view == "reuse" {
-            let (hash, s, t, i): (String, i64, String, String) =
-                serde_json::from_str(c.as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
-            if hash != binding {
-                return Err(INVALID);
-            }
-            cursor_star = Some(s);
-            time = Some(t);
-            id = Some(i);
+        let raw = c.as_str().ok_or(INVALID)?;
+        let (hash, s, t, i) = if view == "reuse" {
+            let (h, s, t, i): (String, i64, String, String) =
+                serde_json::from_str(raw).map_err(|_| INVALID)?;
+            (h, Some(s), t, i)
         } else {
-            let (hash, t, i): (String, String, String) =
-                serde_json::from_str(c.as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
-            if hash != binding {
-                return Err(INVALID);
-            }
-            time = Some(t);
-            id = Some(i);
+            let (h, t, i): (String, String, String) =
+                serde_json::from_str(raw).map_err(|_| INVALID)?;
+            (h, None, t, i)
+        };
+        if hash != binding {
+            return Err(INVALID);
         }
+        cursor_star = s;
+        time = Some(t);
+        id = Some(i);
     }
     let item_type = f["type"]
         .as_str()

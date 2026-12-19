@@ -49,40 +49,23 @@ pub struct ReportSchedules {
 impl Default for ReportSchedules {
     fn default() -> Self {
         Self {
-            daily: ReportScheduleItem {
-                enabled: false,
-                time: "18:30".into(),
-                weekday: 5,
-                month_day: "last".into(),
-                types: vec!["日常任务".into()],
-                include_done_tasks: true,
-                auto_save_note: false,
-                push_bark: false,
-            },
+            daily: ReportScheduleItem::default(),
             weekly: ReportScheduleItem {
-                enabled: false,
                 time: "17:30".into(),
-                weekday: 5,
-                month_day: "last".into(),
                 types: vec!["日常任务".into(), "问题".into()],
-                include_done_tasks: true,
                 auto_save_note: true,
-                push_bark: false,
+                ..Default::default()
             },
             monthly: ReportScheduleItem {
-                enabled: false,
                 time: "18:00".into(),
-                weekday: 5,
-                month_day: "last".into(),
                 types: vec![
                     "日常任务".into(),
                     "知识".into(),
                     "参考".into(),
                     "想法".into(),
                 ],
-                include_done_tasks: true,
                 auto_save_note: true,
-                push_bark: false,
+                ..Default::default()
             },
         }
     }
@@ -233,20 +216,9 @@ impl Settings {
             match mode {
                 "create" => {
                     let db = Connection::open(&file).map_err(|_| UNAVAILABLE)?;
-                    db.execute_batch(include_str!("schema.sql"))
-                        .map_err(|_| UNAVAILABLE)?;
-                    db.execute_batch(include_str!("organize.sql"))
-                        .map_err(|_| UNAVAILABLE)?;
-                    db.execute_batch(include_str!("reminders.sql"))
-                        .map_err(|_| UNAVAILABLE)?;
-                    db.execute_batch(include_str!("recurrence.sql"))
-                        .map_err(|_| UNAVAILABLE)?;
-                    db.execute_batch(include_str!("llm.sql"))
-                        .map_err(|_| UNAVAILABLE)?;
-                    db.execute_batch(include_str!("reports.sql"))
-                        .map_err(|_| UNAVAILABLE)?;
-                    db.execute_batch(include_str!("task_reminders.sql"))
-                        .map_err(|_| UNAVAILABLE)?;
+                    for (_, sql) in MIGRATIONS {
+                        db.execute_batch(sql).map_err(|_| UNAVAILABLE)?;
+                    }
                     db.execute("INSERT INTO library VALUES(?)", [uuid()])
                         .map_err(|_| UNAVAILABLE)?;
                 }
@@ -277,6 +249,25 @@ impl Settings {
         Ok(next)
     }
 }
+const MIGRATIONS: &[(i32, &str)] = &[
+    (0, include_str!("schema.sql")),
+    (1, include_str!("organize.sql")),
+    (2, include_str!("reminders.sql")),
+    (3, include_str!("recurrence.sql")),
+    (4, include_str!("llm.sql")),
+    (5, include_str!("reports.sql")),
+    (6, include_str!("task_reminders.sql")),
+];
+
+#[cfg(test)]
+pub(crate) fn init_memory_db() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    for (_, sql) in MIGRATIONS {
+        db.execute_batch(sql).unwrap();
+    }
+    db
+}
+
 fn open(path: &Path) -> Result<(Connection, String)> {
     let db = Connection::open_with_flags(path.join("items.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|_| UNAVAILABLE)?;
@@ -290,35 +281,18 @@ fn open(path: &Path) -> Result<(Connection, String)> {
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|_| UNAVAILABLE)?;
-    if matches!(version, 1 | 2 | 3 | 4 | 5 | 6) {
+    if (1..=6).contains(&version) {
         db.backup(
             "main",
             path.join(format!("backup-v{version}-{}.db", uuid())),
             None,
         )
         .map_err(|_| UNAVAILABLE)?;
-        if version == 1 {
-            db.execute_batch(include_str!("organize.sql"))
-                .map_err(|_| UNAVAILABLE)?;
+        for &(from_ver, sql) in &MIGRATIONS[1..] {
+            if version <= from_ver {
+                db.execute_batch(sql).map_err(|_| UNAVAILABLE)?;
+            }
         }
-        if version <= 2 {
-            db.execute_batch(include_str!("reminders.sql"))
-                .map_err(|_| UNAVAILABLE)?;
-        }
-        if version <= 3 {
-            db.execute_batch(include_str!("recurrence.sql"))
-                .map_err(|_| UNAVAILABLE)?;
-        }
-        if version <= 4 {
-            db.execute_batch(include_str!("llm.sql"))
-                .map_err(|_| UNAVAILABLE)?;
-        }
-        if version <= 5 {
-            db.execute_batch(include_str!("reports.sql"))
-                .map_err(|_| UNAVAILABLE)?;
-        }
-        db.execute_batch(include_str!("task_reminders.sql"))
-            .map_err(|_| UNAVAILABLE)?;
     }
     let id = db
         .query_row(

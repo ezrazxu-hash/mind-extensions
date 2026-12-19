@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-export type Theme = 'light' | 'dark'
+type Theme = 'light' | 'dark'
 
 const THEME_KEY = 'shinian-theme'
 const SIDEBAR_KEY = 'shinian-sidebar-collapsed'
@@ -15,9 +15,9 @@ function detectInitialTheme(): Theme {
 }
 
 export const theme = ref<Theme>(detectInitialTheme())
-export const sidebarCollapsed = ref<boolean>(false)
+const sidebarCollapsed = ref<boolean>(false)
 
-export function applyTheme(next: Theme, persist = true) {
+function applyTheme(next: Theme, persist = true) {
   theme.value = next
   document.documentElement.dataset.theme = next
   if (persist) {
@@ -31,7 +31,7 @@ export function toggleTheme() {
   applyTheme(theme.value === 'dark' ? 'light' : 'dark')
 }
 
-export function applySidebar(collapsed: boolean, persist = true) {
+function applySidebar(collapsed: boolean, persist = true) {
   sidebarCollapsed.value = collapsed
   document.body.classList.toggle('sidebar-collapsed', collapsed)
   if (persist) {

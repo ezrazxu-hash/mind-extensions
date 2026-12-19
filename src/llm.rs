@@ -230,9 +230,8 @@ pub fn chat_completion(
     Ok((content.to_owned(), elapsed_ms))
 }
 
-pub fn clean_title(raw: &str) -> Option<String> {
+pub(crate) fn strip_think(raw: &str) -> String {
     let mut text = raw.trim().to_owned();
-    // Strip <think>...</think> blocks if a reasoning model emits them.
     while let (Some(start), Some(end)) = (text.find("<think>"), text.find("</think>")) {
         if end > start {
             text.replace_range(start..end + "</think>".len(), "");
@@ -240,6 +239,31 @@ pub fn clean_title(raw: &str) -> Option<String> {
             break;
         }
     }
+    text
+}
+
+fn build_content_prompt(
+    content: &str,
+    source_app: Option<&str>,
+    max_chars: usize,
+) -> std::result::Result<String, String> {
+    let snippet: String = content.trim().chars().take(max_chars).collect();
+    if snippet.is_empty() {
+        return Err("正文为空".to_owned());
+    }
+    let mut user_prompt = String::new();
+    if let Some(app) = source_app.filter(|s| !s.trim().is_empty()) {
+        user_prompt.push_str("来源应用：");
+        user_prompt.push_str(app.trim());
+        user_prompt.push('\n');
+    }
+    user_prompt.push_str("正文内容：\n");
+    user_prompt.push_str(&snippet);
+    Ok(user_prompt)
+}
+
+pub fn clean_title(raw: &str) -> Option<String> {
+    let text = strip_think(raw);
     let first_line = text
         .lines()
         .map(str::trim)
@@ -271,34 +295,14 @@ pub fn generate_title(
     content: &str,
     source_app: Option<&str>,
 ) -> std::result::Result<String, String> {
-    let snippet: String = content.trim().chars().take(MAX_CONTENT_CHARS).collect();
-    if snippet.is_empty() {
-        return Err("正文为空".to_owned());
-    }
-    let mut user_prompt = String::new();
-    if let Some(app) = source_app.filter(|s| !s.trim().is_empty()) {
-        user_prompt.push_str("来源应用：");
-        user_prompt.push_str(app.trim());
-        user_prompt.push('\n');
-    }
-    user_prompt.push_str("正文内容：\n");
-    user_prompt.push_str(&snippet);
-
+    let user_prompt = build_content_prompt(content, source_app, MAX_CONTENT_CHARS)?;
     let system_prompt = "你是一个简洁的笔记标题助手。请根据用户提供的剪贴板摘录或想法片段，提炼一个简短、准确、便于日后检索的标题。\n要求：\n1. 仅输出标题本身，不要解释、不要加引号、不要加序号或「标题：」前缀。\n2. 与原文主要语言保持一致（中文内容控制在 8-22 字，英文控制在 3-10 词）。\n3. 突出核心主题或关键信息，避免泛泛的「笔记」「摘录」。";
-
     let (reply, _) = chat_completion(endpoint, system_prompt, &user_prompt, 80)?;
     clean_title(&reply).ok_or_else(|| "模型未返回有效标题".to_owned())
 }
 
 pub fn clean_summary(raw: &str) -> Option<String> {
-    let mut text = raw.trim().to_owned();
-    while let (Some(start), Some(end)) = (text.find("<think>"), text.find("</think>")) {
-        if end > start {
-            text.replace_range(start..end + "</think>".len(), "");
-        } else {
-            break;
-        }
-    }
+    let text = strip_think(raw);
     let cleaned = text
         .trim()
         .trim_start_matches("总结：")
@@ -317,25 +321,8 @@ pub fn generate_summary(
     content: &str,
     source_app: Option<&str>,
 ) -> std::result::Result<String, String> {
-    let snippet: String = content
-        .trim()
-        .chars()
-        .take(MAX_SUMMARY_CONTENT_CHARS)
-        .collect();
-    if snippet.is_empty() {
-        return Err("正文为空".to_owned());
-    }
-    let mut user_prompt = String::new();
-    if let Some(app) = source_app.filter(|s| !s.trim().is_empty()) {
-        user_prompt.push_str("来源应用：");
-        user_prompt.push_str(app.trim());
-        user_prompt.push('\n');
-    }
-    user_prompt.push_str("正文内容：\n");
-    user_prompt.push_str(&snippet);
-
+    let user_prompt = build_content_prompt(content, source_app, MAX_SUMMARY_CONTENT_CHARS)?;
     let system_prompt = "你是一个高效的阅读与笔记摘要助手。请提炼用户提供内容的核心观点与关键信息，输出一段简洁的导读总结。\n要求：\n1. 直接输出总结本身，不要寒暄、不要加「总结：」等前缀、不要使用 Markdown 标题符号。\n2. 篇幅短的内容用 1-2 句概括；较长的内容用 2-4 条简洁要点（每条以「· 」开头，换行分隔）。\n3. 与原文主要语言保持一致，保留关键结论、数字或专有名词。";
-
     let (reply, _) = chat_completion(endpoint, system_prompt, &user_prompt, 320)?;
     clean_summary(&reply).ok_or_else(|| "模型未返回有效总结".to_owned())
 }
@@ -477,30 +464,25 @@ pub fn apply_auto_title(
     Ok(updated > 0)
 }
 
-pub fn save_ai_title(db: &Connection, item_id: &str, title: &str) -> Result<bool> {
+fn set_body_field(db: &Connection, item_id: &str, path: &str, value: &str) -> Result<bool> {
     let ts = now();
     let updated = db
         .execute(
             "UPDATE item
-             SET body=json_set(body,'$.title',?2), updated_at=?3, revision=revision+1
+             SET body=json_set(body,?2,?3), updated_at=?4, revision=revision+1
              WHERE id=?1 AND deleted_at IS NULL",
-            params![item_id, title, ts],
+            params![item_id, path, value, ts],
         )
         .map_err(db_error)?;
     Ok(updated > 0)
 }
 
+pub fn save_ai_title(db: &Connection, item_id: &str, title: &str) -> Result<bool> {
+    set_body_field(db, item_id, "$.title", title)
+}
+
 pub fn save_ai_summary(db: &Connection, item_id: &str, summary: &str) -> Result<bool> {
-    let ts = now();
-    let updated = db
-        .execute(
-            "UPDATE item
-             SET body=json_set(body,'$.summary',?2), updated_at=?3, revision=revision+1
-             WHERE id=?1 AND deleted_at IS NULL",
-            params![item_id, summary, ts],
-        )
-        .map_err(db_error)?;
-    Ok(updated > 0)
+    set_body_field(db, item_id, "$.summary", summary)
 }
 
 pub fn clear_ai_summary(db: &Connection, item_id: &str) -> Result<bool> {
@@ -598,12 +580,7 @@ mod tests {
 
     #[test]
     fn queue_lifecycle_and_optimistic_lock() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(include_str!("schema.sql")).unwrap();
-        db.execute_batch(include_str!("organize.sql")).unwrap();
-        db.execute_batch(include_str!("reminders.sql")).unwrap();
-        db.execute_batch(include_str!("recurrence.sql")).unwrap();
-        db.execute_batch(include_str!("llm.sql")).unwrap();
+        let mut db = crate::library::init_memory_db();
 
         let saved = crate::flash(
             &mut db,

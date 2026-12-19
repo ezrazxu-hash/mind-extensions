@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { call, error, methods, methodName, repeats } from './api'
+import { call, error, methods, methodName, repeats, testDesktopNotification, toDatetimeLocal } from './api'
 
 export type TaskAlarmTarget = {
   id: string
@@ -15,13 +15,12 @@ const dialog = ref<HTMLDialogElement>()
 const busy = ref(false)
 const message = ref('')
 
-const local = (date: Date) => new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 const initialDue =
   props.task.reminder?.state === 'scheduled' && +new Date(props.task.reminder.due) > Date.now()
     ? new Date(props.task.reminder.due)
     : new Date(Date.now() + 3600000)
 
-const due = ref(local(initialDue))
+const due = ref(toDatetimeLocal(initialDue))
 const method = ref(props.task.reminder?.method || 'default')
 const repeat = ref(props.task.reminder?.repeat || 'none')
 const mode = computed(() => (method.value === 'default' ? props.defaultMethod : method.value))
@@ -34,7 +33,7 @@ const title = computed(() =>
 )
 
 function quickSet(offsetMs: number) {
-  due.value = local(new Date(Date.now() + offsetMs))
+  due.value = toDatetimeLocal(new Date(Date.now() + offsetMs))
   message.value = ''
 }
 
@@ -42,9 +41,7 @@ onMounted(() => dialog.value!.showModal())
 
 async function test() {
   try {
-    await call('test_notification', { method: mode.value })
-    message.value =
-      mode.value === 'system' ? '已请求发送测试通知。如果看不到，请检查 Windows 通知和勿扰设置。' : '已发送测试浮窗。'
+    message.value = await testDesktopNotification(mode.value)
   } catch (e) {
     message.value = error(e)
   }

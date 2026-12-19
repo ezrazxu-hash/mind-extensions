@@ -5,6 +5,8 @@ import { Plus, Copy, Sparkles, ArrowLeft } from 'lucide-vue-next'
 import {
   call,
   error,
+  formatShortDateTime as fmtDateTime,
+  isLlmConfigError,
   itemTypes,
   llmProviders,
   localDay,
@@ -87,10 +89,17 @@ const mPreview = ref<{ item_count: number; done_task_count: number }>({ item_cou
 
 // Schedule dialog state
 const schedDialog = ref<HTMLDialogElement>()
-const draftSched = ref<ReportSchedules>(JSON.parse(JSON.stringify(schedules.value)))
+const cloneSched = (s: ReportSchedules): ReportSchedules => JSON.parse(JSON.stringify(s))
+const draftSched = ref<ReportSchedules>(cloneSched(schedules.value))
 const savingSched = ref(false)
 
 const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日']
+const scheduleCards: { key: 'daily' | 'weekly' | 'monthly'; title: string }[] = [
+  { key: 'daily', title: '日报自动生成' },
+  { key: 'weekly', title: '周报自动生成' },
+  { key: 'monthly', title: '月报自动生成' },
+]
+const schedList = (s: ReportSchedules) => [s.daily, s.weekly, s.monthly]
 
 const llmEndpointReady = computed(() => {
   const c = props.config
@@ -117,18 +126,10 @@ const barkMissingReason = computed(() => {
   return ''
 })
 
-const draftAnyEnabled = computed(
-  () => draftSched.value.daily.enabled || draftSched.value.weekly.enabled || draftSched.value.monthly.enabled,
-)
-const draftAnyBark = computed(() =>
-  [draftSched.value.daily, draftSched.value.weekly, draftSched.value.monthly].some((s) => s.push_bark),
-)
-const activeAnyEnabled = computed(
-  () => schedules.value.daily.enabled || schedules.value.weekly.enabled || schedules.value.monthly.enabled,
-)
-const activeAnyBark = computed(() =>
-  [schedules.value.daily, schedules.value.weekly, schedules.value.monthly].some((s) => s.enabled && s.push_bark),
-)
+const draftAnyEnabled = computed(() => schedList(draftSched.value).some((s) => s.enabled))
+const draftAnyBark = computed(() => schedList(draftSched.value).some((s) => s.push_bark))
+const activeAnyEnabled = computed(() => schedList(schedules.value).some((s) => s.enabled))
+const activeAnyBark = computed(() => schedList(schedules.value).some((s) => s.enabled && s.push_bark))
 const schedError = ref('')
 const manualError = ref('')
 
@@ -173,11 +174,6 @@ function periodDefaultRange(p: ReportPeriod): [string, string] {
     return [fmt, localDay(0)]
   }
   return [localDay(-6), localDay(0)]
-}
-
-function fmtDateTime(iso: string) {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 async function loadList() {
@@ -269,38 +265,25 @@ function selectManualPeriod(p: ReportPeriod) {
 }
 
 function setQuickRange(kind: 'today' | 'yesterday' | 'week' | '7d' | 'month' | '30d') {
-  if (kind === 'today') {
-    mFrom.value = localDay(0)
-    mTo.value = localDay(0)
-  } else if (kind === 'yesterday') {
-    mFrom.value = localDay(-1)
-    mTo.value = localDay(-1)
-  } else if (kind === 'week') {
-    const [f, t] = periodDefaultRange('weekly')
-    mFrom.value = f
-    mTo.value = t
-  } else if (kind === '7d') {
-    mFrom.value = localDay(-6)
-    mTo.value = localDay(0)
-  } else if (kind === 'month') {
-    const [f, t] = periodDefaultRange('monthly')
-    mFrom.value = f
-    mTo.value = t
-  } else {
-    mFrom.value = localDay(-29)
-    mTo.value = localDay(0)
+  const ranges: Record<typeof kind, [string, string]> = {
+    today: [localDay(0), localDay(0)],
+    yesterday: [localDay(-1), localDay(-1)],
+    week: periodDefaultRange('weekly'),
+    '7d': [localDay(-6), localDay(0)],
+    month: periodDefaultRange('monthly'),
+    '30d': [localDay(-29), localDay(0)],
   }
+  ;[mFrom.value, mTo.value] = ranges[kind]
   void refreshManualPreview()
 }
 
+function toggleTypeList(list: string[], t: string) {
+  if (t === '__all') return []
+  return list.includes(t) ? list.filter((v) => v !== t) : [...list, t]
+}
+
 function toggleManualType(t: string) {
-  if (t === '__all') {
-    mTypes.value = []
-  } else if (mTypes.value.includes(t)) {
-    mTypes.value = mTypes.value.filter((v) => v !== t)
-  } else {
-    mTypes.value = [...mTypes.value, t]
-  }
+  mTypes.value = toggleTypeList(mTypes.value, t)
   void refreshManualPreview()
 }
 
@@ -331,8 +314,7 @@ async function runGenerate(params: {
       emit('notify', res.error || '生成报告失败')
     }
   } catch (e) {
-    const code = String(e)
-    if (['LLM_NO_KEY', 'LLM_INVALID_URL', 'LLM_NO_MODEL'].includes(code)) {
+    if (isLlmConfigError(e)) {
       emit('notify', '请先在设置中配置 LLM 服务', () => emit('openSettings', 'llm'), '去设置')
     } else {
       emit('notify', error(e))
@@ -372,21 +354,14 @@ async function submitManual() {
 }
 
 async function openScheduleModal() {
-  draftSched.value = JSON.parse(JSON.stringify(schedules.value))
+  draftSched.value = cloneSched(schedules.value)
   schedError.value = ''
   await nextTick()
   schedDialog.value?.showModal()
 }
 
 function toggleSchedType(key: 'daily' | 'weekly' | 'monthly', t: string) {
-  const list = draftSched.value[key].types
-  if (t === '__all') {
-    draftSched.value[key].types = []
-  } else if (list.includes(t)) {
-    draftSched.value[key].types = list.filter((v) => v !== t)
-  } else {
-    draftSched.value[key].types = [...list, t]
-  }
+  draftSched.value[key].types = toggleTypeList(draftSched.value[key].types, t)
 }
 
 async function saveSchedules() {
@@ -403,7 +378,7 @@ async function saveSchedules() {
   savingSched.value = true
   try {
     await call('report_schedules_save', draftSched.value)
-    schedules.value = JSON.parse(JSON.stringify(draftSched.value))
+    schedules.value = cloneSched(draftSched.value)
     schedDialog.value?.close()
     emit('notify', '已保存周期自动报告计划')
   } catch (e) {
@@ -427,7 +402,7 @@ async function testRunSchedule(key: 'daily' | 'weekly' | 'monthly') {
   const [f, t] = periodDefaultRange(key)
   try {
     await call('report_schedules_save', draftSched.value)
-    schedules.value = JSON.parse(JSON.stringify(draftSched.value))
+    schedules.value = cloneSched(draftSched.value)
   } catch {
     // proceed with run even if save skipped
   }
@@ -770,120 +745,34 @@ async function removeReport(rep: AiReport) {
           <button type="button" class="outline" @click="goSettings('reminder')">前往配置 Bark</button>
         </div>
 
-        <!-- Daily -->
-        <div class="schedCard" :class="{ on: draftSched.daily.enabled }">
+        <div v-for="card in scheduleCards" :key="card.key" class="schedCard" :class="{ on: draftSched[card.key].enabled }">
           <div class="row between wrap">
             <label class="row" style="color: inherit; font-weight: 600">
-              <input type="checkbox" v-model="draftSched.daily.enabled" /> 日报自动生成
+              <input type="checkbox" v-model="draftSched[card.key].enabled" /> {{ card.title }}
             </label>
             <div class="row" style="gap: 6px">
-              <input type="time" v-model="draftSched.daily.time" style="width: auto; padding: 4px 8px" />
-              <button type="button" class="outline" style="padding: 4px 9px; font-size: 12.5px" @click="testRunSchedule('daily')">
-                立即试跑
-              </button>
-            </div>
-          </div>
-          <div>
-            <small>汇总分类（留空为全部分类）：</small>
-            <div class="chipGroup">
-              <button
-                type="button"
-                class="chipBtn"
-                :class="{ active: !draftSched.daily.types.length }"
-                @click="toggleSchedType('daily', '__all')"
+              <select
+                v-if="card.key === 'weekly'"
+                v-model.number="draftSched.weekly.weekday"
+                style="width: auto; padding: 4px 8px"
               >
-                全部
-              </button>
-              <button
-                v-for="t in itemTypes"
-                :key="t"
-                type="button"
-                class="chipBtn"
-                :class="{ active: draftSched.daily.types.includes(t) }"
-                @click="toggleSchedType('daily', t)"
-              >
-                {{ t }}
-              </button>
-            </div>
-          </div>
-          <div class="row wrap" style="font-size: 12.5px">
-            <label class="row" style="color: inherit">
-              <input type="checkbox" v-model="draftSched.daily.include_done_tasks" /> 含已完成待办
-            </label>
-            <label class="row" style="color: inherit">
-              <input type="checkbox" v-model="draftSched.daily.auto_save_note" /> 自动存为笔记
-            </label>
-            <label class="row" style="color: inherit">
-              <input type="checkbox" v-model="draftSched.daily.push_bark" /> 推送到手机 (Bark)
-            </label>
-          </div>
-        </div>
-
-        <!-- Weekly -->
-        <div class="schedCard" :class="{ on: draftSched.weekly.enabled }">
-          <div class="row between wrap">
-            <label class="row" style="color: inherit; font-weight: 600">
-              <input type="checkbox" v-model="draftSched.weekly.enabled" /> 周报自动生成
-            </label>
-            <div class="row" style="gap: 6px">
-              <select v-model.number="draftSched.weekly.weekday" style="width: auto; padding: 4px 8px">
                 <option v-for="(w, i) in weekdays" :key="w" :value="i + 1">{{ w }}</option>
               </select>
-              <input type="time" v-model="draftSched.weekly.time" style="width: auto; padding: 4px 8px" />
-              <button type="button" class="outline" style="padding: 4px 9px; font-size: 12.5px" @click="testRunSchedule('weekly')">
-                立即试跑
-              </button>
-            </div>
-          </div>
-          <div>
-            <small>汇总分类（留空为全部分类）：</small>
-            <div class="chipGroup">
-              <button
-                type="button"
-                class="chipBtn"
-                :class="{ active: !draftSched.weekly.types.length }"
-                @click="toggleSchedType('weekly', '__all')"
+              <select
+                v-else-if="card.key === 'monthly'"
+                v-model="draftSched.monthly.month_day"
+                style="width: auto; padding: 4px 8px"
               >
-                全部
-              </button>
-              <button
-                v-for="t in itemTypes"
-                :key="t"
-                type="button"
-                class="chipBtn"
-                :class="{ active: draftSched.weekly.types.includes(t) }"
-                @click="toggleSchedType('weekly', t)"
-              >
-                {{ t }}
-              </button>
-            </div>
-          </div>
-          <div class="row wrap" style="font-size: 12.5px">
-            <label class="row" style="color: inherit">
-              <input type="checkbox" v-model="draftSched.weekly.include_done_tasks" /> 含已完成待办
-            </label>
-            <label class="row" style="color: inherit">
-              <input type="checkbox" v-model="draftSched.weekly.auto_save_note" /> 自动存为笔记
-            </label>
-            <label class="row" style="color: inherit">
-              <input type="checkbox" v-model="draftSched.weekly.push_bark" /> 推送到手机 (Bark)
-            </label>
-          </div>
-        </div>
-
-        <!-- Monthly -->
-        <div class="schedCard" :class="{ on: draftSched.monthly.enabled }">
-          <div class="row between wrap">
-            <label class="row" style="color: inherit; font-weight: 600">
-              <input type="checkbox" v-model="draftSched.monthly.enabled" /> 月报自动生成
-            </label>
-            <div class="row" style="gap: 6px">
-              <select v-model="draftSched.monthly.month_day" style="width: auto; padding: 4px 8px">
                 <option value="last">每月最后一天</option>
                 <option value="first">每月 1 日（汇总上月）</option>
               </select>
-              <input type="time" v-model="draftSched.monthly.time" style="width: auto; padding: 4px 8px" />
-              <button type="button" class="outline" style="padding: 4px 9px; font-size: 12.5px" @click="testRunSchedule('monthly')">
+              <input type="time" v-model="draftSched[card.key].time" style="width: auto; padding: 4px 8px" />
+              <button
+                type="button"
+                class="outline"
+                style="padding: 4px 9px; font-size: 12.5px"
+                @click="testRunSchedule(card.key)"
+              >
                 立即试跑
               </button>
             </div>
@@ -894,8 +783,8 @@ async function removeReport(rep: AiReport) {
               <button
                 type="button"
                 class="chipBtn"
-                :class="{ active: !draftSched.monthly.types.length }"
-                @click="toggleSchedType('monthly', '__all')"
+                :class="{ active: !draftSched[card.key].types.length }"
+                @click="toggleSchedType(card.key, '__all')"
               >
                 全部
               </button>
@@ -904,8 +793,8 @@ async function removeReport(rep: AiReport) {
                 :key="t"
                 type="button"
                 class="chipBtn"
-                :class="{ active: draftSched.monthly.types.includes(t) }"
-                @click="toggleSchedType('monthly', t)"
+                :class="{ active: draftSched[card.key].types.includes(t) }"
+                @click="toggleSchedType(card.key, t)"
               >
                 {{ t }}
               </button>
@@ -913,13 +802,13 @@ async function removeReport(rep: AiReport) {
           </div>
           <div class="row wrap" style="font-size: 12.5px">
             <label class="row" style="color: inherit">
-              <input type="checkbox" v-model="draftSched.monthly.include_done_tasks" /> 含已完成待办
+              <input type="checkbox" v-model="draftSched[card.key].include_done_tasks" /> 含已完成待办
             </label>
             <label class="row" style="color: inherit">
-              <input type="checkbox" v-model="draftSched.monthly.auto_save_note" /> 自动存为笔记
+              <input type="checkbox" v-model="draftSched[card.key].auto_save_note" /> 自动存为笔记
             </label>
             <label class="row" style="color: inherit">
-              <input type="checkbox" v-model="draftSched.monthly.push_bark" /> 推送到手机 (Bark)
+              <input type="checkbox" v-model="draftSched[card.key].push_bark" /> 推送到手机 (Bark)
             </label>
           </div>
         </div>

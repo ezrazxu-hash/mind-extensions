@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Check, ChevronDown } from 'lucide-vue-next'
 
 export type SelectOption = {
@@ -162,25 +162,18 @@ function onResize() {
   if (open.value) positionPanel()
 }
 
-watch(open, (isOpen) => {
-  if (isOpen) {
-    window.addEventListener('mousedown', onGlobalPointerDown, true)
-    window.addEventListener('keydown', onGlobalKeydown, true)
-    window.addEventListener('scroll', onGlobalScroll, true)
-    window.addEventListener('resize', onResize)
-  } else {
+watch(open, (isOpen, _, onCleanup) => {
+  if (!isOpen) return
+  window.addEventListener('mousedown', onGlobalPointerDown, true)
+  window.addEventListener('keydown', onGlobalKeydown, true)
+  window.addEventListener('scroll', onGlobalScroll, true)
+  window.addEventListener('resize', onResize)
+  onCleanup(() => {
     window.removeEventListener('mousedown', onGlobalPointerDown, true)
     window.removeEventListener('keydown', onGlobalKeydown, true)
     window.removeEventListener('scroll', onGlobalScroll, true)
     window.removeEventListener('resize', onResize)
-  }
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('mousedown', onGlobalPointerDown, true)
-  window.removeEventListener('keydown', onGlobalKeydown, true)
-  window.removeEventListener('scroll', onGlobalScroll, true)
-  window.removeEventListener('resize', onResize)
+  })
 })
 
 function showGroupHeader(index: number) {

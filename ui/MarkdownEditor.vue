@@ -58,93 +58,79 @@ function updateText(next: string, selStart: number, selEnd: number) {
   })
 }
 
-function wrap(before: string, after: string, fallback: string) {
+function withSelection(fn: (src: string, start: number, end: number) => void) {
   const el = area.value
   if (!el) return
-  const src = props.modelValue
-  const start = el.selectionStart
-  const end = el.selectionEnd
-  const selected = src.slice(start, end)
-  const inner = selected || fallback
-  const next = src.slice(0, start) + before + inner + after + src.slice(end)
-  const newStart = start + before.length
-  updateText(next, newStart, newStart + inner.length)
+  fn(props.modelValue, el.selectionStart, el.selectionEnd)
+}
+
+function wrap(before: string, after: string, fallback: string) {
+  withSelection((src, start, end) => {
+    const inner = src.slice(start, end) || fallback
+    const next = src.slice(0, start) + before + inner + after + src.slice(end)
+    const newStart = start + before.length
+    updateText(next, newStart, newStart + inner.length)
+  })
 }
 
 function prefixLines(prefix: string, fallback: string, ordered = false) {
-  const el = area.value
-  if (!el) return
-  const src = props.modelValue
-  const start = el.selectionStart
-  const end = el.selectionEnd
-  const lineStart = src.lastIndexOf('\n', Math.max(0, start - 1)) + 1
-  const rawEnd = src.indexOf('\n', end)
-  const lineEnd = rawEnd === -1 ? src.length : rawEnd
-  const block = src.slice(lineStart, lineEnd)
-  if (!block && start === end) {
-    const inserted = (ordered ? '1. ' : prefix) + fallback
-    const next = src.slice(0, lineStart) + inserted + src.slice(lineEnd)
-    const pLen = ordered ? 3 : prefix.length
-    updateText(next, lineStart + pLen, lineStart + inserted.length)
-    return
-  }
-  const lines = block.split('\n')
-  const updated = lines
-    .map((line, i) => (ordered ? `${i + 1}. ${line}` : `${prefix}${line}`))
-    .join('\n')
-  const next = src.slice(0, lineStart) + updated + src.slice(lineEnd)
-  updateText(next, lineStart, lineStart + updated.length)
+  withSelection((src, start, end) => {
+    const lineStart = src.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+    const rawEnd = src.indexOf('\n', end)
+    const lineEnd = rawEnd === -1 ? src.length : rawEnd
+    const block = src.slice(lineStart, lineEnd)
+    if (!block && start === end) {
+      const inserted = (ordered ? '1. ' : prefix) + fallback
+      const next = src.slice(0, lineStart) + inserted + src.slice(lineEnd)
+      const pLen = ordered ? 3 : prefix.length
+      updateText(next, lineStart + pLen, lineStart + inserted.length)
+      return
+    }
+    const updated = block
+      .split('\n')
+      .map((line, i) => (ordered ? `${i + 1}. ${line}` : `${prefix}${line}`))
+      .join('\n')
+    updateText(src.slice(0, lineStart) + updated + src.slice(lineEnd), lineStart, lineStart + updated.length)
+  })
 }
 
 function insertCodeBlock() {
-  const el = area.value
-  if (!el) return
-  const src = props.modelValue
-  const start = el.selectionStart
-  const end = el.selectionEnd
-  const selected = src.slice(start, end) || '代码内容'
-  const needLead = start > 0 && src[start - 1] !== '\n' ? '\n' : ''
-  const needTrail = end < src.length && src[end] !== '\n' ? '\n' : ''
-  const before = `${needLead}\`\`\`\n`
-  const after = `\n\`\`\`${needTrail}`
-  const next = src.slice(0, start) + before + selected + after + src.slice(end)
-  const newStart = start + before.length
-  updateText(next, newStart, newStart + selected.length)
+  withSelection((src, start, end) => {
+    const selected = src.slice(start, end) || '代码内容'
+    const needLead = start > 0 && src[start - 1] !== '\n' ? '\n' : ''
+    const needTrail = end < src.length && src[end] !== '\n' ? '\n' : ''
+    const before = `${needLead}\`\`\`\n`
+    const after = `\n\`\`\`${needTrail}`
+    const next = src.slice(0, start) + before + selected + after + src.slice(end)
+    const newStart = start + before.length
+    updateText(next, newStart, newStart + selected.length)
+  })
 }
 
 function insertLink() {
-  const el = area.value
-  if (!el) return
-  const src = props.modelValue
-  const start = el.selectionStart
-  const end = el.selectionEnd
-  const selected = src.slice(start, end)
-  if (selected && /^https?:\/\//i.test(selected.trim())) {
-    const label = '链接文字'
-    const inserted = `[${label}](${selected.trim()})`
-    const next = src.slice(0, start) + inserted + src.slice(end)
-    updateText(next, start + 1, start + 1 + label.length)
-  } else {
-    const label = selected || '链接文字'
-    const url = 'https://'
-    const inserted = `[${label}](${url})`
-    const next = src.slice(0, start) + inserted + src.slice(end)
-    const urlStart = start + label.length + 3
-    updateText(next, urlStart, urlStart + url.length)
-  }
+  withSelection((src, start, end) => {
+    const selected = src.slice(start, end)
+    if (selected && /^https?:\/\//i.test(selected.trim())) {
+      const label = '链接文字'
+      const inserted = `[${label}](${selected.trim()})`
+      updateText(src.slice(0, start) + inserted + src.slice(end), start + 1, start + 1 + label.length)
+    } else {
+      const label = selected || '链接文字'
+      const url = 'https://'
+      const inserted = `[${label}](${url})`
+      const urlStart = start + label.length + 3
+      updateText(src.slice(0, start) + inserted + src.slice(end), urlStart, urlStart + url.length)
+    }
+  })
 }
 
 function insertRule() {
-  const el = area.value
-  if (!el) return
-  const src = props.modelValue
-  const start = el.selectionStart
-  const end = el.selectionEnd
-  const needLead = start > 0 && src[start - 1] !== '\n' ? '\n\n' : start > 0 ? '\n' : ''
-  const inserted = `${needLead}---\n\n`
-  const next = src.slice(0, start) + inserted + src.slice(end)
-  const caret = start + inserted.length
-  updateText(next, caret, caret)
+  withSelection((src, start, end) => {
+    const needLead = start > 0 && src[start - 1] !== '\n' ? '\n\n' : start > 0 ? '\n' : ''
+    const inserted = `${needLead}---\n\n`
+    const caret = start + inserted.length
+    updateText(src.slice(0, start) + inserted + src.slice(end), caret, caret)
+  })
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -166,21 +152,17 @@ function onKeydown(e: KeyboardEvent) {
   }
   if (e.key === 'Tab') {
     e.preventDefault()
-    const el = area.value
-    if (!el) return
-    const src = props.modelValue
-    const start = el.selectionStart
-    const end = el.selectionEnd
-    if (e.shiftKey) {
-      const lineStart = src.lastIndexOf('\n', Math.max(0, start - 1)) + 1
-      if (src.slice(lineStart, lineStart + 2) === '  ') {
-        const next = src.slice(0, lineStart) + src.slice(lineStart + 2)
-        updateText(next, Math.max(lineStart, start - 2), Math.max(lineStart, end - 2))
+    withSelection((src, start, end) => {
+      if (e.shiftKey) {
+        const lineStart = src.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+        if (src.slice(lineStart, lineStart + 2) === '  ') {
+          const next = src.slice(0, lineStart) + src.slice(lineStart + 2)
+          updateText(next, Math.max(lineStart, start - 2), Math.max(lineStart, end - 2))
+        }
+      } else {
+        updateText(src.slice(0, start) + '  ' + src.slice(end), start + 2, start + 2)
       }
-    } else {
-      const next = src.slice(0, start) + '  ' + src.slice(end)
-      updateText(next, start + 2, start + 2)
-    }
+    })
   }
 }
 </script>

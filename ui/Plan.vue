@@ -10,6 +10,8 @@ import {
   methodName,
   repeats,
   planNames,
+  testDesktopNotification,
+  toDatetimeLocal,
   type Page,
   type Summary,
   type PlanKind,
@@ -24,7 +26,6 @@ const source = ref(props.item),
   query = ref(''),
   matches = ref<Summary[]>([])
 const description = ref(props.item ? titleOf(props.item) : '')
-const local = (date: Date) => new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 const due = ref(''),
   later = ref(false),
   method = ref('default'),
@@ -41,7 +42,7 @@ const title = computed(() =>
 watch(
   reminder,
   (r) => {
-    due.value = local(new Date(r?.state === 'scheduled' ? r.due : Date.now() + 3600000))
+    due.value = toDatetimeLocal(new Date(r?.state === 'scheduled' ? r.due : Date.now() + 3600000))
     method.value = r?.method || 'default'
     repeat.value = r?.repeat || 'none'
   },
@@ -77,16 +78,14 @@ function select(row?: Summary) {
 }
 const options = computed(() => {
   const d = new Date(due.value)
-  if (!Number.isFinite(+d) || local(d) !== due.value) return []
+  if (!Number.isFinite(+d) || toDatetimeLocal(d) !== due.value) return []
   const next = new Date(+d + 3600000)
-  return local(next) === due.value ? [d, next] : [d]
+  return toDatetimeLocal(next) === due.value ? [d, next] : [d]
 })
 onMounted(() => dialog.value!.showModal())
 async function test() {
   try {
-    await call('test_notification', { method: mode.value })
-    message.value =
-      mode.value === 'system' ? '已请求发送测试通知。如果看不到，请检查 Windows 通知和勿扰设置。' : '已发送测试浮窗。'
+    message.value = await testDesktopNotification(mode.value)
   } catch (e) {
     message.value = error(e)
   }
@@ -160,7 +159,7 @@ async function save() {
               type="button"
               v-for="(text, min) in { 10: '10 分钟后', 60: '1 小时后', 1440: '24 小时后' }"
               :key="min"
-              @click="due = local(new Date(Date.now() + Number(min) * 60000))"
+              @click="due = toDatetimeLocal(new Date(Date.now() + Number(min) * 60000))"
             >
               {{ text }}
             </button>

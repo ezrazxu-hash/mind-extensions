@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Bell } from 'lucide-vue-next'
-import { type Summary, titleOf, methodName, repeatName } from './api'
+import { type Summary, titleOf, methodName, repeatName, formatShortDateTime as fmtAlarm } from './api'
 import type { TaskAlarmTarget } from './TaskAlarmModal.vue'
 const props = defineProps<{ rows: Summary[]; current?: string; tasks: boolean; inline?: boolean; defaultMethod: string }>()
 const emit = defineEmits<{
@@ -50,12 +50,6 @@ const groups = computed(() => {
 })
 function hasTaskAlarm(t?: TaskRow) {
   return !!t?.reminder && (t.reminder.state === 'due' || t.reminder.state === 'scheduled')
-}
-function fmtAlarm(iso: string) {
-  const d = new Date(iso)
-  return Number.isFinite(+d)
-    ? d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : iso
 }
 function remove(id: string, text: string) {
   if (

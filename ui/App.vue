@@ -43,6 +43,7 @@ import { theme, toggleTheme, toggleSidebar } from './theme'
 import { renderMarkdown, handleMarkdownClick, openExternalUrl } from './markdown'
 import {
   call,
+  isLlmConfigError,
   changeItem,
   day,
   defaultMethodOf,
@@ -293,8 +294,7 @@ async function runAi(r: Summary, kind: 'title' | 'summary') {
       notify(res.error || 'AI 生成失败')
     }
   } catch (e) {
-    const code = String(e)
-    if (['LLM_NO_KEY', 'LLM_INVALID_URL', 'LLM_NO_MODEL'].includes(code)) {
+    if (isLlmConfigError(e)) {
       notify('请先在设置中配置 LLM 服务', () => navigate('settings'), '去设置')
     } else {
       notify(error(e))
@@ -940,7 +940,6 @@ const isMaximized = ref(false)
 async function syncMaximized() {
   try {
     isMaximized.value = await mainWindow.isMaximized()
-    document.body.classList.toggle('maximized', isMaximized.value)
   } catch {}
 }
 function winMinimize() {
@@ -1404,7 +1403,7 @@ onMounted(async () => {
       :inert="!!edit"
       :rows="rows"
       :current="item?.id"
-      :tasks="view === 'tasks'"
+      tasks
       :defaultMethod="defaultReminderMethod"
       @choose="choose"
       @run="run"

@@ -17,7 +17,6 @@
   --text-2: #334155;
   --m: #64748b;
   --g: #2563eb;
-  --wash: rgba(37, 99, 235, 0.08);
   --accent: #2563eb;
   --accent-ink: #1d4ed8;
   --accent-soft: rgba(37, 99, 235, 0.08);
@@ -46,12 +45,6 @@
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
   --shadow-lg: 0 22px 60px rgba(15, 23, 42, 0.16);
-  --logo-1: #6994c2;
-  --logo-2: #3c6696;
-  --logo-ring: rgba(255, 255, 255, 0.28);
-  --logo-fold-1: #e8f1fa;
-  --logo-fold-2: #c3daf2;
-  --logo-stroke: rgba(255, 255, 255, 0.9);
   color-scheme: light;
 }
 
@@ -73,7 +66,6 @@
   --text-2: #cbd5e1;
   --m: #94a3b8;
   --g: #60a5fa;
-  --wash: rgba(59, 130, 246, 0.15);
   --accent: #60a5fa;
   --accent-ink: #93c5fd;
   --accent-soft: rgba(59, 130, 246, 0.13);
@@ -102,12 +94,6 @@
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
   --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.42);
   --shadow-lg: 0 24px 68px rgba(0, 0, 0, 0.58);
-  --logo-1: #273854;
-  --logo-2: #192336;
-  --logo-ring: rgba(147, 197, 253, 0.32);
-  --logo-fold-1: #bae6fd;
-  --logo-fold-2: #60a5fa;
-  --logo-stroke: rgba(241, 245, 249, 0.92);
   color-scheme: dark;
 }
 
@@ -156,7 +142,6 @@ body.main {
 body.sidebar-collapsed {
   --sidebar-w: 0px;
 }
-body.sidebar-collapsed > aside,
 body.sidebar-collapsed aside {
   display: none;
 }
@@ -309,6 +294,7 @@ footer {
   justify-content: space-between;
   padding: 0 2px 0 4px;
   gap: 6px;
+  user-select: none;
 }
 .brandMain {
   display: flex;
@@ -341,15 +327,6 @@ footer {
   width: 30px;
   height: 30px;
   display: block;
-}
-.brand small {
-  letter-spacing: 0;
-  font-weight: 500;
-  font-size: 11px;
-  color: var(--accent-ink);
-  background: var(--accent-soft);
-  padding: 1px 6px;
-  border-radius: 999px;
 }
 .brandActions {
   display: flex;
@@ -486,10 +463,6 @@ time {
   color: var(--accent-ink);
 }
 
-.scape {
-  display: none;
-}
-
 /* Header */
 header {
   grid-column: 2 / 4;
@@ -499,9 +472,6 @@ header {
   background: var(--bg);
   gap: 6px;
   overflow: visible;
-  user-select: none;
-}
-.brand {
   user-select: none;
 }
 .winControls {
@@ -551,7 +521,6 @@ header > button.outline {
 header > button.outline:hover:not(:disabled) {
   background: var(--bg-subtle);
   color: var(--text);
-  border-color: var(--line-strong);
 }
 header > button.primary {
   padding: 0 14px;
@@ -714,7 +683,6 @@ header > button svg {
   height: 14px;
   flex: none;
 }
-.filterGroup select,
 .filterGroup .smTrigger {
   width: 100%;
   height: 34px;
@@ -755,10 +723,6 @@ header > button svg {
   padding: 0 20px;
   height: 32px;
   border-radius: 9px;
-}
-.search button:focus-visible, .filterGroup select:focus-visible, .searchHeading button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 .searchHeading {
   padding-bottom: 8px;
@@ -1264,37 +1228,6 @@ article.editExpanded {
   gap: 6px;
   margin-top: 10px;
 }
-.propSelect {
-  height: 27px;
-  padding: 0 9px;
-  font-size: 12px;
-  border-radius: 999px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--line);
-  color: var(--text-2);
-  cursor: pointer;
-  transition:
-    border-color 0.14s,
-    background 0.14s;
-}
-.propSelect:hover {
-  border-color: var(--line-strong);
-  background: var(--bg-hover);
-}
-.propSelect.typed {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-.propSelect.typed:hover {
-  background: var(--btn-primary-hover);
-}
-.propSelect option {
-  background: var(--bg-elevated);
-  color: var(--text);
-  font-weight: 400;
-}
 .propSep {
   width: 1px;
   height: 14px;
@@ -1375,31 +1308,6 @@ article.editExpanded {
   background: var(--accent-soft);
   color: var(--accent-ink);
   border: 1px solid var(--accent-border);
-}
-select.stagePill {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  flex: none;
-  transition:
-    background 0.14s,
-    border-color 0.14s;
-}
-select.stagePill:hover {
-  background: var(--btn-primary-hover);
-  border-color: var(--btn-primary-hover-border);
-}
-select.stagePill option {
-  background: var(--bg-elevated);
-  color: var(--text);
-  font-weight: 400;
-}
-.tag {
-  background: var(--tag-bg);
-  color: var(--tag-text);
-  border-color: var(--tag-border);
 }
 .meta {
   color: var(--m);
@@ -1851,13 +1759,6 @@ button.danger:hover {
   color: var(--danger);
 }
 
-.filters select {
-  max-width: 100%;
-  font-size: 12.5px;
-  flex: auto;
-  background: var(--bg-subtle);
-  border-color: var(--line);
-}
 .filters {
   margin: 8px;
 }
@@ -2044,9 +1945,6 @@ button.danger:hover {
 .reuseHeading .filters {
   margin: 10px 0 0;
   gap: 6px;
-}
-.reuseHeading .filters select {
-  flex: 1;
 }
 .reuseHeading .filters button {
   font-size: 12.5px;
@@ -2592,6 +2490,7 @@ body.retrieve {
   }
   header {
     grid-column: 2;
+    padding: 0 10px;
   }
   body.main #app > article {
     grid-column: 2;
@@ -2608,12 +2507,6 @@ body.retrieve {
   }
   .mobile {
     display: inline-flex;
-  }
-  header {
-    padding: 0 10px;
-  }
-  .search {
-    flex: 1;
   }
   kbd,
   header small,
@@ -2671,7 +2564,6 @@ body.retrieve {
     white-space: nowrap;
   }
   .brand,
-  .cap.side,
   .sideTagHead,
   .sideFoot {
     display: none;
@@ -2691,9 +2583,6 @@ body.retrieve {
   }
   .search {
     min-width: 42px;
-  }
-  .tools {
-    flex-wrap: wrap;
   }
   .tools button {
     padding: 7px;

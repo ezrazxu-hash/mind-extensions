@@ -115,7 +115,7 @@ pub struct Manifest {
     pub snapshots: Vec<SnapshotMeta>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SnapshotMeta {
     pub id: String,
@@ -129,24 +129,6 @@ pub struct SnapshotMeta {
     pub uploaded_blobs: usize,
     pub encrypted: bool,
     pub sha256: String,
-}
-
-impl Default for SnapshotMeta {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            key: String::new(),
-            created_at: String::new(),
-            device: String::new(),
-            item_count: 0,
-            asset_count: 0,
-            image_count: 0,
-            db_bytes: 0,
-            uploaded_blobs: 0,
-            encrypted: false,
-            sha256: String::new(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -392,7 +374,7 @@ impl S3Storage {
         let k_region = hmac_sha256(&k_date, self.region.as_bytes());
         let k_service = hmac_sha256(&k_region, b"s3");
         let k_signing = hmac_sha256(&k_service, b"aws4_request");
-        let signature = to_hex(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
+        let signature = format!("{:x}", hmac_sha256(&k_signing, string_to_sign.as_bytes()));
 
         let authorization = format!(
             "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
@@ -425,24 +407,16 @@ impl S3Storage {
         } else {
             req.call()
         };
-        match resp {
-            Ok(r) => {
-                let status = r.status();
-                let mut buf = Vec::new();
-                if method != "HEAD" {
-                    let _ = r.into_reader().read_to_end(&mut buf);
-                }
-                Ok((status, buf))
-            }
-            Err(ureq::Error::Status(code, r)) => {
-                let mut buf = Vec::new();
-                if method != "HEAD" {
-                    let _ = r.into_reader().read_to_end(&mut buf);
-                }
-                Ok((code, buf))
-            }
-            Err(ureq::Error::Transport(t)) => Err(format!("网络连接失败: {t}")),
+        let (status, r) = match resp {
+            Ok(r) => (r.status(), r),
+            Err(ureq::Error::Status(code, r)) => (code, r),
+            Err(ureq::Error::Transport(t)) => return Err(format!("网络连接失败: {t}")),
+        };
+        let mut buf = Vec::new();
+        if method != "HEAD" {
+            let _ = r.into_reader().read_to_end(&mut buf);
         }
+        Ok((status, buf))
     }
 }
 
@@ -564,26 +538,14 @@ fn encode_s3_path(path: &str) -> String {
         .join("/")
 }
 
-fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+fn hmac_sha256(key: &[u8], data: &[u8]) -> hmac::digest::Output<HmacSha256> {
     let mut mac = <HmacSha256 as Mac>::new_from_slice(key).expect("HMAC accepts any key length");
     mac.update(data);
-    let result = mac.finalize().into_bytes();
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&result);
-    out
+    mac.finalize().into_bytes()
 }
 
 fn sha256_hex(data: &[u8]) -> String {
-    to_hex(&Sha256::digest(data))
-}
-
-fn to_hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
+    format!("{:x}", Sha256::digest(data))
 }
 
 fn derive_key(password: &str, salt: &[u8]) -> [u8; 32] {
@@ -618,7 +580,7 @@ fn decrypt_bytes(key: &[u8; 32], payload: &[u8]) -> std::result::Result<Vec<u8>,
         .map_err(|_| "BACKUP_WRONG_PASSWORD".into())
 }
 
-fn device_name() -> String {
+pub fn device_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "Windows".into())
@@ -674,85 +636,64 @@ pub fn db_fingerprint(db: &Connection) -> std::result::Result<String, String> {
 
 pub fn test_connection(cfg: &BackupConfig) -> TestResult {
     let started = Instant::now();
-    let storage = match build_storage(cfg) {
-        Ok(s) => s,
-        Err(e) => {
-            return TestResult {
-                ok: false,
-                ms: started.elapsed().as_millis() as u64,
-                snapshot_count: 0,
-                latest_at: None,
-                encrypted: false,
-                error: Some(e),
-            }
+    let probe = || -> std::result::Result<Option<Manifest>, String> {
+        let storage = build_storage(cfg)?;
+        let probe_key = format!(".shinian_probe_{}", uuid());
+        let probe_data = b"shinian-backup-probe";
+        storage.put(&probe_key, probe_data)?;
+        let read_res = storage.get(&probe_key);
+        let _ = storage.delete(&probe_key);
+        match read_res? {
+            Some(ref bytes) if bytes == probe_data => {}
+            _ => return Err("探针读写校验不一致".into()),
         }
+        load_manifest(storage.as_ref())
     };
-    let probe_key = format!(".shinian_probe_{}", uuid());
-    let probe_data = b"shinian-backup-probe";
-    if let Err(e) = storage.put(&probe_key, probe_data) {
-        return TestResult {
+    let ms = started.elapsed().as_millis() as u64;
+    match probe() {
+        Ok(manifest) => TestResult {
+            ok: true,
+            ms,
+            snapshot_count: manifest.as_ref().map(|m| m.snapshots.len()).unwrap_or(0),
+            latest_at: manifest
+                .as_ref()
+                .and_then(|m| m.snapshots.first())
+                .map(|s| s.created_at.clone()),
+            encrypted: manifest.as_ref().map(|m| m.encrypted).unwrap_or(false),
+            error: None,
+        },
+        Err(e) => TestResult {
             ok: false,
-            ms: started.elapsed().as_millis() as u64,
+            ms,
             snapshot_count: 0,
             latest_at: None,
             encrypted: false,
             error: Some(e),
-        };
-    }
-    let read_res = storage.get(&probe_key);
-    let _ = storage.delete(&probe_key);
-    match read_res {
-        Ok(Some(ref bytes)) if bytes == probe_data => {}
-        Ok(_) => {
-            return TestResult {
-                ok: false,
-                ms: started.elapsed().as_millis() as u64,
-                snapshot_count: 0,
-                latest_at: None,
-                encrypted: false,
-                error: Some("探针读写校验不一致".into()),
-            }
-        }
-        Err(e) => {
-            return TestResult {
-                ok: false,
-                ms: started.elapsed().as_millis() as u64,
-                snapshot_count: 0,
-                latest_at: None,
-                encrypted: false,
-                error: Some(e),
-            }
-        }
-    }
-    let manifest = match load_manifest(storage.as_ref()) {
-        Ok(m) => m,
-        Err(e) => {
-            return TestResult {
-                ok: false,
-                ms: started.elapsed().as_millis() as u64,
-                snapshot_count: 0,
-                latest_at: None,
-                encrypted: false,
-                error: Some(e),
-            }
-        }
-    };
-    TestResult {
-        ok: true,
-        ms: started.elapsed().as_millis() as u64,
-        snapshot_count: manifest.as_ref().map(|m| m.snapshots.len()).unwrap_or(0),
-        latest_at: manifest
-            .as_ref()
-            .and_then(|m| m.snapshots.first())
-            .map(|s| s.created_at.clone()),
-        encrypted: manifest.as_ref().map(|m| m.encrypted).unwrap_or(false),
-        error: None,
+        },
     }
 }
 
 pub fn list_snapshots(cfg: &BackupConfig) -> std::result::Result<Manifest, String> {
     let storage = build_storage(cfg)?;
     Ok(load_manifest(storage.as_ref())?.unwrap_or_default())
+}
+
+fn unlock_manifest_key(
+    password: &str,
+    salt_b64: &str,
+    check_b64: &str,
+) -> std::result::Result<[u8; 32], String> {
+    let salt = STANDARD
+        .decode(salt_b64)
+        .map_err(|_| "远端加密盐格式损坏".to_owned())?;
+    let check = STANDARD
+        .decode(check_b64)
+        .map_err(|_| "远端加密校验数据损坏".to_owned())?;
+    let key = derive_key(password, &salt);
+    if decrypt_bytes(&key, &check)? != ENC_CHECK_PLAIN {
+        return Err("BACKUP_WRONG_PASSWORD".into());
+    }
+    Ok(key)
 }
 
 fn prepare_backup_key(
@@ -763,18 +704,7 @@ fn prepare_backup_key(
         return Ok(None);
     }
     if let (Some(salt_b64), Some(check_b64)) = (&manifest.enc_salt, &manifest.enc_check) {
-        let salt = STANDARD
-            .decode(salt_b64)
-            .map_err(|_| "远端加密盐格式损坏".to_owned())?;
-        let check = STANDARD
-            .decode(check_b64)
-            .map_err(|_| "远端加密校验数据损坏".to_owned())?;
-        let key = derive_key(password, &salt);
-        let plain = decrypt_bytes(&key, &check)?;
-        if plain != ENC_CHECK_PLAIN {
-            return Err("BACKUP_WRONG_PASSWORD".into());
-        }
-        return Ok(Some(key));
+        return Ok(Some(unlock_manifest_key(password, salt_b64, check_b64)?));
     }
     let mut salt = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut salt);
@@ -800,29 +730,68 @@ fn verify_restore_key(
         .enc_check
         .as_deref()
         .ok_or_else(|| "远端缺少密钥校验信息".to_owned())?;
-    let salt = STANDARD
-        .decode(salt_b64)
-        .map_err(|_| "远端加密盐格式损坏".to_owned())?;
-    let check = STANDARD
-        .decode(check_b64)
-        .map_err(|_| "远端加密校验数据损坏".to_owned())?;
-    let key = derive_key(password, &salt);
-    let plain = decrypt_bytes(&key, &check)?;
-    if plain != ENC_CHECK_PLAIN {
-        return Err("BACKUP_WRONG_PASSWORD".into());
-    }
-    Ok(key)
+    unlock_manifest_key(password, salt_b64, check_b64)
+}
+
+fn run_sqlite_backup(src: &Connection, dst: &mut Connection) -> std::result::Result<(), String> {
+    let backup = Backup::new(src, dst).map_err(|e| format!("初始化数据库快照失败: {e}"))?;
+    backup
+        .run_to_completion(128, Duration::from_millis(5), None)
+        .map_err(|e| format!("导出数据库快照失败: {e}"))
 }
 
 fn sqlite_backup_to_path(src: &Connection, dst_path: &Path) -> std::result::Result<(), String> {
     let mut dst = Connection::open(dst_path).map_err(|e| format!("创建临时数据库失败: {e}"))?;
-    {
-        let backup = Backup::new(src, &mut dst).map_err(|e| format!("初始化数据库快照失败: {e}"))?;
-        backup
-            .run_to_completion(128, Duration::from_millis(5), None)
-            .map_err(|e| format!("导出数据库快照失败: {e}"))?;
+    run_sqlite_backup(src, &mut dst)
+}
+
+fn offload_blobs(
+    tmp_db: &Connection,
+    storage: &dyn BackupStorage,
+    enc_key: Option<&[u8; 32]>,
+    seen_hashes: &mut HashSet<String>,
+    kind: &str,
+    label: &str,
+    select_sql: &str,
+    clear_sql: &str,
+) -> std::result::Result<(usize, usize), String> {
+    let rows: Vec<(String, Vec<u8>)> = {
+        let mut stmt = tmp_db
+            .prepare(select_sql)
+            .map_err(|e| format!("读取{label}失败: {e}"))?;
+        let iter = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))
+            .map_err(|e| format!("遍历{label}失败: {e}"))?;
+        iter.collect::<rusqlite::Result<_>>()
+            .map_err(|e| format!("读取{label}数据失败: {e}"))?
+    };
+    let (mut uploaded, mut skipped) = (0usize, 0usize);
+    for (id, data) in rows {
+        let hash = sha256_hex(&data);
+        let blob_key = blob_object_key(&hash, enc_key.is_some());
+        if seen_hashes.insert(hash.clone()) {
+            if storage.exists(&blob_key)? {
+                skipped += 1;
+            } else {
+                let payload = match enc_key {
+                    Some(k) => encrypt_bytes(k, &data)?,
+                    None => data,
+                };
+                storage.put(&blob_key, &payload)?;
+                uploaded += 1;
+            }
+        }
+        tmp_db
+            .execute(
+                "INSERT OR REPLACE INTO _backup_blobs(kind, ref_id, sha256) VALUES(?1, ?2, ?3)",
+                params![kind, id, hash],
+            )
+            .map_err(|e| format!("记录{label}索引失败: {e}"))?;
+        tmp_db
+            .execute(clear_sql, [&id])
+            .map_err(|e| format!("清理快照{label}失败: {e}"))?;
     }
-    Ok(())
+    Ok((uploaded, skipped))
 }
 
 pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Result<BackupResult, String> {
@@ -879,81 +848,28 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
             .query_row("SELECT COUNT(*) FROM image", [], |r| r.get(0))
             .unwrap_or(0);
 
-        let mut uploaded = 0usize;
-        let mut skipped = 0usize;
         let mut seen_hashes = HashSet::new();
-
-        let assets: Vec<(String, Vec<u8>)> = {
-            let mut stmt = tmp_db
-                .prepare("SELECT id, data FROM asset WHERE length(data) > 0")
-                .map_err(|e| format!("读取附件失败: {e}"))?;
-            let rows = stmt
-                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))
-                .map_err(|e| format!("遍历附件失败: {e}"))?;
-            rows.collect::<rusqlite::Result<_>>()
-                .map_err(|e| format!("读取附件数据失败: {e}"))?
-        };
-        for (id, data) in assets {
-            let hash = sha256_hex(&data);
-            let blob_key = blob_object_key(&hash, encrypted);
-            if seen_hashes.insert(hash.clone()) {
-                if storage.exists(&blob_key)? {
-                    skipped += 1;
-                } else {
-                    let payload = match &enc_key {
-                        Some(k) => encrypt_bytes(k, &data)?,
-                        None => data,
-                    };
-                    storage.put(&blob_key, &payload)?;
-                    uploaded += 1;
-                }
-            }
-            tmp_db
-                .execute(
-                    "INSERT OR REPLACE INTO _backup_blobs(kind, ref_id, sha256) VALUES('asset', ?1, ?2)",
-                    params![id, hash],
-                )
-                .map_err(|e| format!("记录附件索引失败: {e}"))?;
-            tmp_db
-                .execute("UPDATE asset SET data = X'' WHERE id = ?1", [&id])
-                .map_err(|e| format!("清理快照附件失败: {e}"))?;
-        }
-
-        let images: Vec<(String, Vec<u8>)> = {
-            let mut stmt = tmp_db
-                .prepare("SELECT item_id, png FROM image WHERE length(png) > 0")
-                .map_err(|e| format!("读取图片失败: {e}"))?;
-            let rows = stmt
-                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))
-                .map_err(|e| format!("遍历图片失败: {e}"))?;
-            rows.collect::<rusqlite::Result<_>>()
-                .map_err(|e| format!("读取图片数据失败: {e}"))?
-        };
-        for (item_id, png) in images {
-            let hash = sha256_hex(&png);
-            let blob_key = blob_object_key(&hash, encrypted);
-            if seen_hashes.insert(hash.clone()) {
-                if storage.exists(&blob_key)? {
-                    skipped += 1;
-                } else {
-                    let payload = match &enc_key {
-                        Some(k) => encrypt_bytes(k, &png)?,
-                        None => png,
-                    };
-                    storage.put(&blob_key, &payload)?;
-                    uploaded += 1;
-                }
-            }
-            tmp_db
-                .execute(
-                    "INSERT OR REPLACE INTO _backup_blobs(kind, ref_id, sha256) VALUES('image', ?1, ?2)",
-                    params![item_id, hash],
-                )
-                .map_err(|e| format!("记录图片索引失败: {e}"))?;
-            tmp_db
-                .execute("UPDATE image SET png = X'' WHERE item_id = ?1", [&item_id])
-                .map_err(|e| format!("清理快照图片失败: {e}"))?;
-        }
+        let (up_a, sk_a) = offload_blobs(
+            &tmp_db,
+            storage.as_ref(),
+            enc_key.as_ref(),
+            &mut seen_hashes,
+            "asset",
+            "附件",
+            "SELECT id, data FROM asset WHERE length(data) > 0",
+            "UPDATE asset SET data = X'' WHERE id = ?1",
+        )?;
+        let (up_i, sk_i) = offload_blobs(
+            &tmp_db,
+            storage.as_ref(),
+            enc_key.as_ref(),
+            &mut seen_hashes,
+            "image",
+            "图片",
+            "SELECT item_id, png FROM image WHERE length(png) > 0",
+            "UPDATE image SET png = X'' WHERE item_id = ?1",
+        )?;
+        let (uploaded, skipped) = (up_a + up_i, sk_a + sk_i);
 
         tmp_db
             .execute_batch("VACUUM;")
@@ -1178,13 +1094,7 @@ pub fn restore_snapshot(
     let mut dst_live =
         Connection::open(&target_db_path).map_err(|e| format!("打开目标本地库失败: {e}"))?;
     let _ = dst_live.busy_timeout(Duration::from_secs(5));
-    {
-        let backup = Backup::new(&src_restored, &mut dst_live)
-            .map_err(|e| format!("准备写入本地库失败: {e}"))?;
-        backup
-            .run_to_completion(128, Duration::from_millis(5), None)
-            .map_err(|e| format!("写入本地库失败: {e}"))?;
-    }
+    run_sqlite_backup(&src_restored, &mut dst_live)?;
     let _ = dst_live.execute_batch("PRAGMA journal_mode=WAL;");
 
     Ok(RestoreResult {
