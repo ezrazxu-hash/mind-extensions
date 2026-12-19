@@ -169,20 +169,21 @@ async function save() {
   align-items: flex-start;
   gap: 10px;
   margin: 0;
-  padding: 11px 13px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
   cursor: pointer;
-  color: inherit;
+  color: var(--text);
+  background: var(--bg-elevated);
 }
 .choice.active {
-  border-color: var(--g);
-  background: var(--wash);
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .choice input {
   width: auto;
   margin-top: 4px;
-  accent-color: var(--g);
+  accent-color: var(--accent);
 }
 .choice b {
   display: block;

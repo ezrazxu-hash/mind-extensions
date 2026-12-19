@@ -8,7 +8,6 @@ import {
   List,
   ListChecks,
   History,
-  Tags as TagIcon,
   Paperclip,
   Archive,
   Layers,
@@ -25,7 +24,20 @@ import {
   SlidersHorizontal,
   Download,
   FileText,
+  PanelLeft,
+  Sun,
+  Moon,
+  Minus,
+  Square,
+  Maximize2,
+  Minimize2,
+  Code2,
+  Eye,
+  UnfoldHorizontal,
+  FoldHorizontal,
 } from 'lucide-vue-next'
+import { theme, toggleTheme, toggleSidebar } from './theme'
+import { renderMarkdown, handleMarkdownClick, openExternalUrl } from './markdown'
 import {
   call,
   changeItem,
@@ -56,6 +68,8 @@ import {
 } from './api'
 import Brand from './Brand.vue'
 import Assets from './Assets.vue'
+import MarkdownEditor, { type EditorMode } from './MarkdownEditor.vue'
+import SelectMenu, { type SelectOption } from './SelectMenu.vue'
 import type { TaskAlarmTarget } from './TaskAlarmModal.vue'
 const Settings = defineAsyncComponent(() => import('./Settings.vue'))
 const ReminderDefaults = defineAsyncComponent(() => import('./ReminderDefaults.vue'))
@@ -114,9 +128,12 @@ const list = ref<HTMLElement>(),
 const target = ref<Summary>(),
   danger = ref(false),
   edit = ref<Detail>(),
+  editExpanded = ref(false),
+  editMode = ref<EditorMode>('edit'),
+  wideReading = ref(false),
   conflict = ref(''),
   saving = ref(false),
-  preview = ref(false),
+  rawView = ref(false),
   aiBusy = ref<{ id: string; kind: 'title' | 'summary' } | null>(null)
 const isAiBusy = (id: string, kind?: 'title' | 'summary') =>
   aiBusy.value?.id === id && (!kind || aiBusy.value.kind === kind)
@@ -327,9 +344,60 @@ function setReuseFilter(type: string, starred: boolean) {
   load(false, '', 1)
 }
 const run = (op: string, data: unknown) => refreshAfter(call(op, data))
-function setField(action: string, event: Event) {
-  refreshAfter(changeItem(item.value!, action, { value: (event.target as HTMLSelectElement).value }))
+function setField(action: string, value: string | number) {
+  refreshAfter(changeItem(item.value!, action, { value: String(value) }))
 }
+const stageOptions: SelectOption[] = [
+  { value: 'inbox', label: '未整理', dot: '#64748b' },
+  { value: 'organized', label: '已整理', dot: '#10b981' },
+  { value: 'incubating', label: '孵化中', dot: '#f59e0b' },
+]
+const typeOptions = computed<SelectOption[]>(() => {
+  const reuseSet = new Set<string>(reusableTypes)
+  const opts: SelectOption[] = [{ value: '', label: '未分类' }]
+  for (const t of reusableTypes) {
+    opts.push({ value: t, label: t, dot: 'var(--accent)', group: '快捷复用' })
+  }
+  for (const t of itemTypes) {
+    if (!reuseSet.has(t)) opts.push({ value: t, label: t, group: '常规分类' })
+  }
+  const cur = assetType(item.value)
+  if (cur && !(itemTypes as readonly string[]).includes(cur)) {
+    opts.push({ value: cur, label: cur, group: '其他' })
+  }
+  return opts
+})
+const programOptions = computed<SelectOption[]>(() => {
+  const opts: SelectOption[] = [{ value: '', label: '全部程序', hint: String(programCount.value) }]
+  for (const [name, count] of programs.value) {
+    opts.push({ value: name, label: name, hint: String(count) })
+  }
+  if (program.value && !programs.value.some(([name]) => name === program.value)) {
+    opts.push({ value: program.value, label: program.value })
+  }
+  return opts
+})
+const reuseTypeOptions: SelectOption[] = [
+  { value: '', label: '全部类型' },
+  ...reusableTypes.map((t) => ({ value: t, label: t, dot: 'var(--accent)' })),
+]
+const sourceOptions = computed<SelectOption[]>(() => [
+  { value: '', label: '全部来源' },
+  ...sources.value.map((a) => ({ value: a, label: a })),
+])
+const dayOptions: SelectOption[] = [
+  { value: 0, label: '不限时间' },
+  { value: 1, label: '今天' },
+  { value: 7, label: '最近七天' },
+]
+const searchStatusOptions: SelectOption[] = [
+  { value: '', label: '全部状态' },
+  ...Object.entries(stages).map(([key, label]) => ({
+    value: key,
+    label,
+    dot: key === 'inbox' ? '#64748b' : key === 'organized' ? '#10b981' : key === 'incubating' ? '#f59e0b' : undefined,
+  })),
+]
 async function attach(id?: string) {
   exchange.value = false
   if (!(await leave())) return
@@ -397,20 +465,7 @@ const heading = computed(() =>
 )
 const index = () => rows.value.findIndex((r) => r.id === item.value?.id)
 const time = (s: string) => new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-let md: { render(src: string): string } | null = null
-const previewHtml = ref('')
-async function togglePreview() {
-  if (preview.value) {
-    preview.value = false
-    return
-  }
-  if (!md) {
-    const { default: MarkdownIt } = await import('markdown-it')
-    md = new MarkdownIt({ html: false }).disable(['image', 'link', 'autolink'])
-  }
-  previewHtml.value = md.render(item.value?.content || '')
-  preview.value = true
-}
+const renderedMarkdown = computed(() => renderMarkdown(item.value?.content || ''))
 let sequence = 0,
   timer = 0,
   toastTimer = 0
@@ -520,7 +575,7 @@ async function choose(row: Summary) {
     const result = await call<Detail>('get', { id: row.id, trash: trash.value })
     if (n !== sequence) return
     item.value = result
-    preview.value = false
+    rawView.value = false
     document.body.classList.add('read')
   } catch (e) {
     notify(error(e))
@@ -533,7 +588,28 @@ const dirty = computed(() => {
 })
 function discardEdit() {
   edit.value = undefined
+  editExpanded.value = false
+  editMode.value = 'edit'
   conflict.value = ''
+}
+function startEdit(targetItem: Detail) {
+  edit.value = { ...targetItem }
+  editMode.value = 'edit'
+}
+function toggleEditExpanded() {
+  const next = !editExpanded.value
+  editExpanded.value = next
+  if (next && window.innerWidth >= 900) {
+    editMode.value = 'split'
+  } else if (!next && editMode.value === 'split' && window.innerWidth < 1280) {
+    editMode.value = 'edit'
+  }
+}
+function toggleWideReading() {
+  wideReading.value = !wideReading.value
+  try {
+    localStorage.setItem('shinian-wide-reading', wideReading.value ? '1' : '0')
+  } catch {}
 }
 async function save(asNew = false) {
   if (!edit.value || saving.value) return false
@@ -587,14 +663,42 @@ function cancelEdit() {
   discardEdit()
   load()
 }
+const menuAnchor = ref<DOMRect | null>(null)
+const menuPos = ref({ top: 0, left: 0 })
+function positionMenu() {
+  const dlg = menu.value
+  const rect = menuAnchor.value
+  if (!dlg || !rect) return
+  const mw = dlg.offsetWidth || 204
+  const mh = dlg.offsetHeight || 220
+  const pad = 8
+  let left = rect.right - mw
+  if (left < pad) left = rect.left
+  left = Math.max(pad, Math.min(left, window.innerWidth - mw - pad))
+  let top = rect.bottom + 6
+  if (top + mh > window.innerHeight - pad) {
+    top = rect.top - mh - 6
+  }
+  top = Math.max(pad, Math.min(top, window.innerHeight - mh - pad))
+  menuPos.value = { top: Math.round(top), left: Math.round(left) }
+}
 function confirmDelete() {
   danger.value = true
-  nextTick(() => menu.value?.querySelector('button')?.focus())
+  nextTick(() => {
+    positionMenu()
+    menu.value?.querySelector('button')?.focus()
+  })
 }
-function more(row: Summary) {
+function more(row: Summary, e?: MouseEvent) {
   target.value = row
   danger.value = false
-  nextTick(() => menu.value!.showModal())
+  const btn = (e?.currentTarget as HTMLElement | null) ?? (e?.target as HTMLElement | null)
+  menuAnchor.value = btn ? btn.getBoundingClientRect() : null
+  nextTick(() => {
+    const dlg = menu.value!
+    if (!dlg.open) dlg.showModal()
+    positionMenu()
+  })
 }
 function menuKey(e: KeyboardEvent) {
   if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return
@@ -800,8 +904,34 @@ async function init() {
     } else await load()
   } else if (first) panel.value = 'settings'
 }
+const mainWindow = getCurrentWindow()
+const isMaximized = ref(false)
+async function syncMaximized() {
+  try {
+    isMaximized.value = await mainWindow.isMaximized()
+    document.body.classList.toggle('maximized', isMaximized.value)
+  } catch {}
+}
+function winMinimize() {
+  void mainWindow.minimize()
+}
+async function winToggleMaximize() {
+  try {
+    await mainWindow.toggleMaximize()
+    await syncMaximized()
+  } catch {}
+}
+function winClose() {
+  void navigate('hide')
+}
+
 onMounted(async () => {
-  const w = getCurrentWindow()
+  try {
+    wideReading.value = localStorage.getItem('shinian-wide-reading') === '1'
+  } catch {}
+  const w = mainWindow
+  void syncMaximized()
+  void w.onResized(() => void syncMaximized())
   w.listen<string>('navigate', (e) => navigate(e.payload))
   w.listen('close', () => navigate('hide'))
   w.listen('refresh', () => load())
@@ -912,32 +1042,63 @@ onMounted(async () => {
 </script>
 <template>
   <aside>
-    <Brand>
-      <button
-        v-for="[key, name, icon] in nav"
-        :key="key"
-        :class="{ active: !searching && view === key }"
-        @click="navigate(key)"
-      >
-        <component :is="icon" />
-        {{ name }} <small v-if="key === 'round' && reviewDue">{{ reviewDue }} 到期</small
-        ><small v-else-if="key === 'round' && invited">今天回顾</small>
+    <Brand
+      :quickTitle="'快速记录 (' + (info?.config.quick || 'Ctrl+Alt+I') + ')'"
+      @quick="call('quick')"
+      @toggleSidebar="toggleSidebar"
+    />
+    <div class="sideScroll">
+      <div id="nav">
+        <button
+          v-for="[key, name, icon] in nav"
+          :key="key"
+          :class="{ active: !searching && view === key }"
+          @click="navigate(key)"
+        >
+          <component :is="icon" />
+          {{ name }} <small v-if="key === 'round' && reviewDue">{{ reviewDue }} 到期</small
+          ><small v-else-if="key === 'round' && invited">今天回顾</small>
+        </button>
+      </div>
+      <div class="sideTagHead">
+        <span class="cap">标签</span>
+        <button id="tagManager" type="button" :class="{ active: managing }" :disabled="!info?.ready" @click="navigate('tags')">
+          管理
+        </button>
+      </div>
+      <div id="tags">
+        <button v-for="t in tags" :key="t.id" :class="{ active: !searching && view === t.id }" @click="navigate(t.id)">
+          <span class="line"># {{ t.name }}</span
+          ><small class="right">{{ t.visible }}</small>
+        </button>
+      </div>
+    </div>
+    <div class="sideFoot">
+      <button @click="exchange = true" :disabled="!!edit || !info?.ready"><Paperclip />思维存档</button>
+      <button @click="navigate('settings')">
+        <Gear />
+        设置
       </button>
-      <button @click="navigate('tags')" :class="{ active: managing }" :disabled="!info?.ready">
-        <TagIcon />标签管理
+      <button type="button" id="themeSideBtn" @click="toggleTheme">
+        <Sun v-if="theme === 'dark'" /><Moon v-else />
+        {{ theme === 'dark' ? '浅色模式' : '深色模式' }}
       </button>
-      <button v-for="t in tags" :key="t.id" :class="{ active: !searching && view === t.id }" @click="navigate(t.id)">
-        <span class="line"># {{ t.name }}</span
-        ><small class="right">{{ t.visible }}</small>
-      </button>
-    </Brand>
-    <button @click="exchange = true" :disabled="!!edit || !info?.ready"><Paperclip />思维存档</button>
-    <button @click="navigate('settings')">
-      <Gear />
-      设置
-    </button>
+    </div>
   </aside>
-  <header>
+  <header data-tauri-drag-region>
+    <div class="headerBrand" data-tauri-drag-region>
+      <Brand compact />
+      <button
+        type="button"
+        class="iconBtn"
+        id="sidebarOpenBtn"
+        title="展开侧边栏"
+        aria-label="展开侧边栏"
+        @click="toggleSidebar"
+      >
+        <PanelLeft />
+      </button>
+    </div>
     <div class="search" :class="{ active: searching || filtersOpen }">
       <Search class="searchIcon" aria-hidden="true" />
       <input
@@ -989,20 +1150,37 @@ onMounted(async () => {
       <span v-if="dueCount" class="bellDot">{{ dueCount > 99 ? '99+' : dueCount }}</span>
       <span v-else-if="upcomingCount" class="bellDot upcoming">{{ upcomingCount > 99 ? '99+' : upcomingCount }}</span>
     </button>
-    <button
-      id="retrieveBtn"
-      class="outline"
-      :disabled="!info?.ready || !!edit"
-      :title="'快速调用 ' + (info?.config.retrieve || 'Ctrl+Alt+K')"
-      aria-label="快速调用"
-      @click="openRetrieve()"
-    >
-      <List />快速调用 <kbd>{{ info?.config.retrieve || 'Ctrl+Alt+K' }}</kbd>
-    </button>
     <button class="primary" @click="call('quick')">
       <Plus />
       新建
     </button>
+    <button
+      type="button"
+      class="iconBtn"
+      id="themeTopBtn"
+      :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
+      :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
+      @click="toggleTheme"
+    >
+      <Sun v-if="theme === 'dark'" /><Moon v-else />
+    </button>
+    <div class="winControls">
+      <button type="button" class="winCtrlBtn" title="最小化" aria-label="最小化" @click="winMinimize">
+        <Minus />
+      </button>
+      <button
+        type="button"
+        class="winCtrlBtn"
+        :title="isMaximized ? '还原' : '最大化'"
+        :aria-label="isMaximized ? '还原' : '最大化'"
+        @click="winToggleMaximize"
+      >
+        <Minimize2 v-if="isMaximized" /><Square v-else />
+      </button>
+      <button type="button" class="winCtrlBtn close" title="最小化到托盘" aria-label="关闭窗口" @click="winClose">
+        <X />
+      </button>
+    </div>
   </header>
   <Tags v-if="managing" :tags="tags" @browse="navigate" @changed="load()" />
   <Reports
@@ -1031,17 +1209,16 @@ onMounted(async () => {
       <small v-if="info?.ready && !failure" aria-live="polite">{{ programCount }} 条</small>
       <div class="row programFilter" :class="{ filtered: program }">
         <Monitor aria-hidden="true" />
-        <select
-          ref="programSelect"
-          aria-label="按来源程序筛选"
-          :value="program"
+        <SelectMenu
+          :modelValue="program"
+          :options="programOptions"
+          ariaLabel="按来源程序筛选"
+          variant="filter"
+          :active="!!program"
           :disabled="!!edit || !info?.ready"
-          @change="setProgram(($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">全部程序</option>
-          <option v-for="[name] in programs" :key="name" :value="name">{{ name }}</option>
-          <option v-if="program && !programs.some(([name]) => name === program)" :value="program">{{ program }}</option>
-        </select>
+          :minMenuWidth="180"
+          @change="setProgram(String($event))"
+        />
       </div>
     </div>
     <div v-else-if="reusing" class="reuseHeading">
@@ -1059,15 +1236,15 @@ onMounted(async () => {
         </button>
       </div>
       <div class="row filters">
-        <select
-          aria-label="类型"
-          :value="reuseType"
+        <SelectMenu
+          :modelValue="reuseType"
+          :options="reuseTypeOptions"
+          ariaLabel="类型"
+          variant="filter"
+          :active="!!reuseType"
           :disabled="!!edit || !info?.ready"
-          @change="setReuseFilter(($event.target as HTMLSelectElement).value, reuseStarred)"
-        >
-          <option value="">全部类型</option>
-          <option v-for="t in reusableTypes" :key="t" :value="t">{{ t }}</option>
-        </select>
+          @change="setReuseFilter(String($event), reuseStarred)"
+        />
         <button
           :class="reuseStarred ? 'active' : 'outline'"
           :aria-pressed="reuseStarred"
@@ -1087,19 +1264,32 @@ onMounted(async () => {
         <span class="searchScope">全部 · 含归档</span>
       </div>
       <div class="row searchFilters" :inert="!!edit">
-        <select v-model="app" :class="{ filtered: !!app }" aria-label="按来源筛选">
-          <option value="">全部来源</option>
-          <option v-for="a in sources" :key="a">{{ a }}</option>
-        </select>
-        <select v-model="days" :class="{ filtered: !!days }" aria-label="按时间筛选">
-          <option :value="0">不限时间</option>
-          <option :value="1">今天</option>
-          <option :value="7">最近七天</option>
-        </select>
-        <select v-model="status" :class="{ filtered: !!status }" aria-label="按状态筛选">
-          <option value="">全部状态</option>
-          <option v-for="(label, key) in stages" :key="key" :value="key">{{ label }}</option>
-        </select>
+        <SelectMenu
+          :modelValue="app"
+          :options="sourceOptions"
+          ariaLabel="按来源筛选"
+          variant="filter"
+          :active="!!app"
+          @update:modelValue="app = String($event)"
+        />
+        <SelectMenu
+          :modelValue="days"
+          :options="dayOptions"
+          ariaLabel="按时间筛选"
+          variant="filter"
+          :active="!!days"
+          :minMenuWidth="140"
+          @update:modelValue="days = Number($event)"
+        />
+        <SelectMenu
+          :modelValue="status"
+          :options="searchStatusOptions"
+          ariaLabel="按状态筛选"
+          variant="filter"
+          :active="!!status"
+          :minMenuWidth="140"
+          @update:modelValue="status = String($event)"
+        />
         <button v-if="activeFilterCount" type="button" class="searchResetBtn" @click="clear">重置</button>
       </div>
     </div>
@@ -1217,17 +1407,61 @@ onMounted(async () => {
             <button :title="r.reminder ? '调整提醒' : '设置提醒'" @click="openPlan('reminders', r)"><Bell /></button>
             <button title="创建待办" @click="openPlan('tasks', r)"><ListChecks /></button>
           </div>
-          <button class="more" title="更多操作" @click="more(r)"><Ellipsis /></button>
+          <button class="more" title="更多操作" @click="more(r, $event)"><Ellipsis /></button>
         </div>
       </template>
       <button v-if="cursor" :disabled="loading" @click="load(true)">加载更多</button>
     </template>
   </section>
-  <article v-if="!managing && !reporting && item && !failure" :key="item.id">
+  <article
+    v-if="!managing && !reporting && item && !failure"
+    :key="item.id"
+    class="detailPane"
+    :class="{
+      editing: !!edit,
+      editExpanded: !!edit && editExpanded,
+      wide: wideReading || !!edit,
+    }"
+  >
     <div class="row tools wrap">
       <button class="mobile" @click="navigate('backToList')"><ArrowLeft /></button>
-      <span class="pill">{{ stages[item.status] }}</span>
-      <template v-if="!edit">
+      <SelectMenu
+        v-if="!trash && !edit && item.status !== 'archived'"
+        :modelValue="item.status"
+        :options="stageOptions"
+        ariaLabel="切换整理状态"
+        title="切换整理状态"
+        variant="pill"
+        :minMenuWidth="148"
+        @change="setField('stage', $event)"
+      />
+      <span v-else class="pill">{{ stages[item.status] }}</span>
+      <template v-if="edit">
+        <span class="editHint">编辑中</span>
+        <button
+          type="button"
+          class="right"
+          :class="{ active: editExpanded }"
+          :aria-pressed="editExpanded"
+          :title="editExpanded ? '还原编辑框' : '最大化编辑框（双栏实时预览）'"
+          @click="toggleEditExpanded"
+        >
+          <Minimize2 v-if="editExpanded" /><Maximize2 v-else />
+          {{ editExpanded ? '还原编辑框' : '最大化编辑' }}
+        </button>
+        <span class="toolSep" aria-hidden="true"></span>
+        <button type="button" class="outline editCancelBtn" @click="cancelEdit">取消</button>
+        <button
+          type="button"
+          class="editSaveBtn"
+          :disabled="saving || (!edit.content.trim() && !edit.assets.length)"
+          title="保存修改 (Ctrl+S)"
+          @click="save()"
+        >
+          {{ saving ? '保存中…' : '保存' }}
+        </button>
+      </template>
+      <template v-else>
         <div class="row miniTools" v-if="!trash">
           <button
             class="starToggle"
@@ -1243,46 +1477,79 @@ onMounted(async () => {
           <button title="创建待办" @click="openPlan('tasks', item)"><ListChecks />待办</button>
         </div>
         <button
-          class="right"
+          type="button"
+          class="right wideToggleBtn"
+          :class="{ active: wideReading }"
+          :aria-pressed="wideReading"
+          :title="wideReading ? '切换为居中阅读' : '切换为全宽铺满'"
+          @click="toggleWideReading"
+        >
+          <FoldHorizontal v-if="wideReading" /><UnfoldHorizontal v-else />
+          {{ wideReading ? '居中' : '全宽' }}
+        </button>
+        <button
+          v-if="item.content.trim()"
+          :class="{ active: rawView }"
+          :aria-pressed="rawView"
+          :title="rawView ? '切换为 Markdown 渲染' : '查看纯文本原文'"
+          @click="rawView = !rawView"
+        >
+          <Eye v-if="rawView" /><Code2 v-else />
+          {{ rawView ? '预览' : '原文' }}
+        </button>
+        <button
           :class="{ primary: !item.png && reusable(item) }"
           :disabled="!item.content && !item.png"
           @click="item.png ? copy(item.id, true) : reusable(item) ? copyAsset(item) : copy(item.content)"
         >
           <Copy />
-          {{ item.png ? '复制图片' : reusable(item) ? '复制内容' : '原文' }}
+          {{ item.png ? '复制图片' : reusable(item) ? '复制内容' : '复制' }}
         </button>
-        <button v-if="!trash" :disabled="loading" @click="edit = { ...item }">编辑</button>
+        <button v-if="!trash" :disabled="loading" @click="startEdit(item)">编辑</button>
         <button @click="change(item, trash ? 'restore' : item.status === 'archived' ? 'unarchive' : 'archive')">
           {{ trash ? '还原' : item.status === 'archived' ? '恢复' : '归档' }}
         </button>
-        <button title="更多操作" @click="more(item)"><Ellipsis /></button>
+        <button title="更多操作" @click="more(item, $event)"><Ellipsis /></button>
       </template>
     </div>
-    <template v-if="edit">
-      <label>标题</label>
-      <input v-model="edit.title" />
-      <label>标签（用逗号分隔）</label>
-      <input
-        :value="edit.tags.join(',')"
-        @change="edit.tags = ($event.target as HTMLInputElement).value.split(/[,，]/).filter((t) => t.trim())"
-      />
-      <label>{{ edit.png ? '图片说明' : '正文' }}</label>
-      <textarea rows="10" v-model="edit.content" />
-      <label>备注</label>
-      <textarea rows="3" v-model="edit.note" />
-      <div v-if="conflict">
-        <label>当前库版本</label>
-        <pre>{{ conflict }}</pre>
-        <button @click="copy(edit.content)">复制草稿</button>
-        <button @click="save(true)">{{ edit.png ? '另存说明为文字记录' : '另存为新记录' }}</button>
+    <div class="detailShell">
+      <div v-if="edit" class="editForm">
+        <div class="editMetaGrid">
+          <div class="editField">
+            <label>标题</label>
+            <input v-model="edit.title" placeholder="输入标题…" />
+          </div>
+          <div class="editField">
+            <label>标签（用逗号分隔）</label>
+            <input
+              :value="edit.tags.join(',')"
+              placeholder="例如：灵感, 待办"
+              @change="edit.tags = ($event.target as HTMLInputElement).value.split(/[,，]/).filter((t) => t.trim())"
+            />
+          </div>
+        </div>
+        <div class="editField editBodyField">
+          <MarkdownEditor
+            v-model="edit.content"
+            v-model:mode="editMode"
+            :placeholder="edit.png ? '输入图片说明（支持 Markdown）…' : '输入正文内容，支持 Markdown 标题、列表、待办、代码块与表格…'"
+            @save="save()"
+            @notify="notify"
+          />
+        </div>
+        <div class="editField editNoteField">
+          <label>备注 <small class="editShortcutHint">（选填 · Ctrl+S 保存 · Ctrl+B 加粗 · Ctrl+I 斜体）</small></label>
+          <textarea class="editNote" rows="3" v-model="edit.note" placeholder="补充备注信息…" />
+        </div>
+        <div v-if="conflict" class="editConflict">
+          <label>当前库版本</label>
+          <pre>{{ conflict }}</pre>
+          <div class="row wrap">
+            <button @click="copy(edit.content)">复制草稿</button>
+            <button @click="save(true)">{{ edit.png ? '另存说明为文字记录' : '另存为新记录' }}</button>
+          </div>
+        </div>
       </div>
-      <footer>
-        <button @click="cancelEdit">取消</button>
-        <button class="primary" :disabled="saving || (!edit.content.trim() && !edit.assets.length)" @click="save()">
-          保存
-        </button>
-      </footer>
-    </template>
     <template v-else>
       <div class="detailHead">
         <h1 class="detailTitle">{{ titleOf(item) }}</h1>
@@ -1292,30 +1559,26 @@ onMounted(async () => {
         </p>
         <template v-if="!trash">
           <div class="row wrap detailProps">
-            <select
-              aria-label="类型"
-              class="propSelect"
-              :class="{ typed: !!assetType(item) }"
-              :value="assetType(item)"
+            <SelectMenu
+              :modelValue="assetType(item)"
+              :options="typeOptions"
+              ariaLabel="分类"
+              title="切换分类"
+              variant="prop"
+              :active="!!assetType(item)"
+              :minMenuWidth="176"
               @change="setField('type', $event)"
-            >
-              <option value="">未分类</option>
-              <option v-for="t in itemTypes" :key="t" :value="t">{{ t }}</option>
-              <option v-if="assetType(item) && !(itemTypes as readonly string[]).includes(assetType(item))" :value="assetType(item)">
-                {{ assetType(item) }}
-              </option>
-            </select>
-            <select
+            />
+            <SelectMenu
               v-if="item.status !== 'archived'"
-              aria-label="整理状态"
-              class="propSelect"
-              :value="item.status"
+              :modelValue="item.status"
+              :options="stageOptions"
+              ariaLabel="整理状态"
+              title="切换整理状态"
+              variant="prop"
+              :minMenuWidth="148"
               @change="setField('stage', $event)"
-            >
-              <option value="inbox">未整理</option>
-              <option value="organized">已整理</option>
-              <option value="incubating">孵化中</option>
-            </select>
+            />
             <span class="propSep" aria-hidden="true"></span>
             <button v-for="t in item.tags" :key="t" class="pill tagChip" @click="tagPanel = true"># {{ t }}</button>
             <button class="addTagBtn" @click="tagPanel = true">＋ 添加标签</button>
@@ -1392,12 +1655,16 @@ onMounted(async () => {
         <div class="aiSummaryBody">{{ item.summary }}</div>
       </div>
       <Assets :key="item.id" :item="item" @notify="notify">
-        <button v-if="item.format === 'markdown'" class="outline" @click="togglePreview">
-          {{ preview ? '查看源码' : '预览 Markdown' }}
-        </button>
         <img v-if="item.png" :src="'data:image/png;base64,' + item.png" :alt="item.content" style="max-width: 100%" />
-        <div v-if="preview && item.format === 'markdown'" class="markdown" v-html="previewHtml"></div>
-        <div v-else :class="reusable(item) ? 'reuseBody' : 'body'">{{ item.content }}</div>
+        <template v-if="item.content">
+          <div v-if="rawView" :class="reusable(item) ? 'reuseBody' : 'body'">{{ item.content }}</div>
+          <div
+            v-else
+            class="markdown"
+            v-html="renderedMarkdown"
+            @click="handleMarkdownClick($event, notify)"
+          ></div>
+        </template>
         <p v-if="!item.content && item.assets.length" class="meta">可编辑补充正文，或查看原始快照和附件。</p>
       </Assets>
       <div class="note" v-if="item.note">
@@ -1405,7 +1672,15 @@ onMounted(async () => {
         <span>{{ item.note }}</span>
       </div>
       <ReviewPlan v-if="reviewing && !later" :item="item" round :busy="saving" @save="advance" @skip="advance()" />
-      <p v-if="item.source.url">链接　{{ item.source.url }}</p>
+      <p v-if="item.source.url" class="sourceLink">
+        链接　<a
+          :href="item.source.url"
+          rel="noopener noreferrer"
+          :title="item.source.url"
+          @click.prevent="openExternalUrl(item.source.url, notify)"
+          >{{ item.source.url }}</a
+        >
+      </p>
       <p
         v-for="(title, key) in { project: '项目', session_ref: '会话', location: '位置', evidence: '依据' }"
         :key="key"
@@ -1417,6 +1692,7 @@ onMounted(async () => {
         <button @click="copy(item.id)">复制 ID</button>
       </footer>
     </template>
+    </div>
   </article>
   <article v-else-if="!managing && !reporting">
     <div class="empty">
@@ -1429,9 +1705,16 @@ onMounted(async () => {
       }}
     </div>
   </article>
-  <dialog ref="menu" @click.self="menu?.close()" @keydown="menuKey" @keydown.ctrl.enter.prevent>
-    <div v-if="target">
-      <h2 class="line">{{ target.title }}</h2>
+  <dialog
+    ref="menu"
+    class="actionMenu"
+    :class="{ dangerMode: danger }"
+    :style="menuAnchor ? { top: menuPos.top + 'px', left: menuPos.left + 'px' } : undefined"
+    @click.self="menu?.close()"
+    @keydown="menuKey"
+    @keydown.ctrl.enter.prevent
+  >
+    <div v-if="target" class="actionMenuBody">
       <template v-if="!danger">
         <template v-if="!trash && !edit">
           <button v-if="reusable(target)" class="full" @click="menu?.close(); copyAsset(target)">
@@ -1479,6 +1762,7 @@ onMounted(async () => {
         </button>
       </template>
       <template v-else>
+        <h2 class="line">{{ target.title }}</h2>
         <p>{{ trash ? '永久删除这条记录？此操作无法撤销。' : '将整条记录移入回收站？之后可以还原。' }}</p>
         <p v-if="target.tasks.length || target.reminder">
           关联 {{ target.tasks.length }} 条待办、{{ target.reminder ? 1 : 0 }} 条提醒，将一起{{

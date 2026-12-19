@@ -1,1 +1,11 @@
-{ "identifier": "default", "windows": ["main", "quick", "retrieve", "toast"], "permissions": ["core:event:default"] }
+{
+  "identifier": "default",
+  "windows": ["main", "quick", "retrieve", "toast", "flash_badge"],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized"
+  ]
+}

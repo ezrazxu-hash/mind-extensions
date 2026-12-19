@@ -139,7 +139,7 @@ function remove(id: string, text: string) {
   overflow-wrap: anywhere;
 }
 .selected {
-  background: var(--wash);
+  background: var(--bg-active);
 }
 button {
   padding: 6px 9px;
@@ -157,17 +157,17 @@ button {
   gap: 4px;
   font-size: 11.5px;
   padding: 2px 8px;
-  border-radius: 6px;
-  background: #edf6f2;
-  color: #146858;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .taskAlarmPill svg {
   width: 12px;
   height: 12px;
 }
 .taskAlarmPill.due {
-  background: #fdeceb;
-  color: #b4342f;
+  background: var(--danger-soft);
+  color: var(--danger);
   font-weight: 600;
 }
 </style>

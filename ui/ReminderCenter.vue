@@ -290,7 +290,7 @@ function editEntry(e: ReminderEntry) {
 .rmBackdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 32, 29, 0.24);
+  background: rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(2px);
   z-index: 40;
   animation: rmFade 0.16s ease;
@@ -300,10 +300,10 @@ function editEntry(e: ReminderEntry) {
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(408px, 94vw);
-  background: #f5f8f7;
-  border-left: 1px solid #dce5e2;
-  box-shadow: -16px 0 42px rgba(16, 40, 33, 0.14);
+  width: min(404px, 94vw);
+  background: var(--bg-sidebar);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
   z-index: 41;
   display: flex;
   flex-direction: column;
@@ -328,9 +328,9 @@ function editEntry(e: ReminderEntry) {
   }
 }
 .rmHead {
-  padding: 18px 18px 14px;
-  background: white;
-  border-bottom: 1px solid #e4ece9;
+  padding: 16px 16px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
   flex: none;
 }
 .rmTitleRow {
@@ -349,8 +349,8 @@ function editEntry(e: ReminderEntry) {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: #eaf5f0;
-  color: var(--g);
+  background: var(--bg-subtle);
+  color: var(--text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -361,16 +361,16 @@ function editEntry(e: ReminderEntry) {
   height: 16px;
 }
 .rmTitleGroup h2 {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 15.5px;
+  font-weight: 650;
   line-height: 1.25;
-  color: #182b29;
+  color: var(--text);
   margin: 0;
 }
 .rmSub {
   display: block;
   font-size: 12px;
-  color: #738682;
+  color: var(--m);
   margin-top: 1px;
 }
 .rmHeadBtns {
@@ -381,64 +381,65 @@ function editEntry(e: ReminderEntry) {
 }
 .rmNewBtn {
   height: 30px;
-  padding: 0 11px;
+  padding: 0 12px;
   font-size: 12.5px;
   font-weight: 600;
-  border-radius: 8px;
-  background: var(--g);
-  color: white;
+  border-radius: 999px;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border: 1px solid var(--btn-primary-border);
   gap: 4px;
 }
 .rmNewBtn:hover {
-  background: #0b574d;
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover-border);
 }
 .rmNewBtn svg {
-  width: 14px;
-  height: 14px;
+  width: 13.5px;
+  height: 13.5px;
 }
 .rmCloseBtn {
   width: 30px;
   height: 30px;
   padding: 0;
   border-radius: 8px;
-  color: #6c7f7b;
+  color: var(--m);
 }
 .rmCloseBtn svg {
   width: 16px;
   height: 16px;
 }
 .rmCloseBtn:hover {
-  background: #edf3f1;
-  color: #1c302e;
+  background: var(--bg-hover);
+  color: var(--text);
 }
 .rmTabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
   padding: 3px;
-  margin-top: 14px;
-  background: #eef3f1;
+  margin-top: 12px;
+  background: var(--bg-track);
   border-radius: 10px;
 }
 .rmTabs button {
-  height: 32px;
+  height: 30px;
   padding: 0 10px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
-  color: #526662;
+  color: var(--m);
   gap: 6px;
   transition: background 0.15s, color 0.15s, box-shadow 0.15s;
 }
 .rmTabs button:hover:not(.active) {
-  color: #1c302e;
-  background: rgba(255, 255, 255, 0.55);
+  color: var(--text);
 }
 .rmTabs button.active {
-  background: white;
-  color: #115e53;
+  background: var(--bg-elevated);
+  color: var(--text);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(16, 40, 33, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 .rmTabCnt {
   font-size: 11px;
@@ -446,61 +447,59 @@ function editEntry(e: ReminderEntry) {
   padding: 1px 6px;
   border-radius: 999px;
   line-height: 1.3;
-  background: #dfe8e5;
-  color: #4a605b;
+  background: var(--bg-hover);
+  color: var(--text-2);
 }
 .rmTabCnt.due {
-  background: #fde5e3;
-  color: #c23b33;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .rmTabs button.active .rmTabCnt:not(.due) {
-  background: #e5f3ee;
-  color: var(--g);
+  background: var(--bg-subtle);
+  color: var(--text);
 }
 .rmBody {
   flex: 1;
   overflow: auto;
-  padding: 14px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .rmErr {
   margin: 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: #fdeceb;
-  color: #b4342f;
+  background: var(--danger-soft);
+  color: var(--danger);
   font-size: 12.5px;
 }
 .rmSecLabel {
   font-size: 11.5px;
   font-weight: 600;
-  color: #6b7e7a;
-  letter-spacing: 0.4px;
+  color: var(--m);
+  letter-spacing: 0.3px;
   padding: 6px 4px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 .rmCard {
-  background: white;
-  border: 1px solid #e3ebe8;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 13px 14px 11px;
-  box-shadow: 0 1px 2px rgba(16, 40, 33, 0.03);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  padding: 12px 13px 10px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.14s;
 }
 .rmCard:hover {
-  border-color: #c4d8d1;
-  box-shadow: 0 4px 12px rgba(16, 40, 33, 0.06);
+  border-color: var(--line-strong);
 }
 .rmCard.due {
-  border-color: #efd0cd;
-  background: linear-gradient(180deg, #fffaf9 0%, #ffffff 38%);
+  border-color: var(--danger-border);
 }
 .rmCard.due:hover {
-  border-color: #e2b2ad;
+  border-color: var(--danger);
 }
 .rmCardTop {
   display: flex;
@@ -516,22 +515,22 @@ function editEntry(e: ReminderEntry) {
   min-width: 0;
   font-size: 12.5px;
   font-weight: 600;
-  color: #273e3b;
+  color: var(--text);
 }
 .rmDot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   flex: none;
-  background: #198272;
+  background: var(--accent);
 }
 .rmCard.due .rmDot {
-  background: #d9483b;
-  box-shadow: 0 0 0 3px rgba(217, 72, 59, 0.15);
+  background: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
 }
 .rmCard.done .rmDot,
 .rmCard.inactive .rmDot {
-  background: #9eb0ac;
+  background: var(--m);
 }
 .rmRelBadge {
   font-size: 11px;
@@ -541,16 +540,16 @@ function editEntry(e: ReminderEntry) {
   white-space: nowrap;
 }
 .rmRelBadge.due {
-  background: #fdeae8;
-  color: #c23b33;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .rmRelBadge.scheduled {
-  background: #e7f4ef;
-  color: #116c60;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .rmRelBadge.muted {
-  background: #eef2f1;
-  color: #6a7d79;
+  background: var(--bg-subtle);
+  color: var(--m);
 }
 .rmTags {
   display: flex;
@@ -560,25 +559,25 @@ function editEntry(e: ReminderEntry) {
 }
 .rmKind {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: 999px;
   white-space: nowrap;
 }
 .rmKind.task {
-  background: #e6f4ee;
-  color: #0f685b;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .rmKind.item {
-  background: #eef1f6;
-  color: #4a5d75;
+  background: var(--bg-subtle);
+  color: var(--text-2);
 }
 .rmRepeat {
   font-size: 11px;
   padding: 2px 6px;
-  border-radius: 6px;
-  background: #f3f6f5;
-  color: #5a6e6a;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--m);
   white-space: nowrap;
 }
 .rmMainBtn {
@@ -591,20 +590,20 @@ function editEntry(e: ReminderEntry) {
   background: none;
 }
 .rmMainBtn:hover {
-  background: #f3f8f6;
+  background: var(--bg-hover);
 }
 .rmCardTitle {
   display: block;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   line-height: 1.45;
-  color: #1a2e2c;
+  color: var(--text);
   word-break: break-word;
 }
 .rmCardSub {
   display: block;
   font-size: 12px;
-  color: #718480;
+  color: var(--m);
   margin-top: 3px;
   white-space: nowrap;
   overflow: hidden;
@@ -612,23 +611,23 @@ function editEntry(e: ReminderEntry) {
 }
 .rmMethodTip {
   font-size: 11.5px;
-  color: #839591;
+  color: var(--m);
   margin-top: 6px;
 }
 .rmCardFoot {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 10px;
+  margin-top: 9px;
   padding-top: 9px;
-  border-top: 1px solid #eef3f1;
+  border-top: 1px solid var(--line);
 }
 .rmCardFoot button {
-  height: 28px;
+  height: 27px;
   padding: 0 10px;
   font-size: 12px;
   font-weight: 500;
-  border-radius: 7px;
+  border-radius: 999px;
   white-space: nowrap;
   gap: 4px;
 }
@@ -637,70 +636,72 @@ function editEntry(e: ReminderEntry) {
   height: 13px;
 }
 .rmActPrimary {
-  background: #e6f4ee;
-  color: #0e6558;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border: 1px solid var(--btn-primary-border);
   font-weight: 600;
 }
 .rmActPrimary:hover {
-  background: #d3ebe1;
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover-border);
 }
 .rmActGhost {
-  color: #4d625e;
-  background: #f4f7f6;
+  color: var(--text-2);
+  background: var(--bg-subtle);
 }
 .rmActGhost:hover {
-  background: #e6efec;
-  color: #1c302e;
+  background: var(--bg-hover);
+  color: var(--text);
 }
 .rmActCancel {
   margin-left: auto;
-  color: #829490;
-  padding: 0 7px;
+  color: var(--m);
+  padding: 0 8px;
 }
 .rmActCancel:hover {
-  background: #fdeceb;
-  color: #b83832;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .rmEmpty {
   margin: auto;
   padding: 40px 20px;
   text-align: center;
-  color: #6d807c;
+  color: var(--m);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
 }
 .rmEmptyIcon {
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   border-radius: 14px;
-  background: #e8f3ee;
-  color: var(--g);
+  background: var(--bg-subtle);
+  color: var(--text-2);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .rmEmptyIcon svg {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 .rmEmpty p {
   margin: 0;
   font-size: 13.5px;
-  color: #4f6460;
+  color: var(--text-2);
 }
 .rmEmpty button {
   height: 32px;
   padding: 0 14px;
   font-size: 12.5px;
-  border-radius: 8px;
+  border-radius: 999px;
   margin-top: 4px;
 }
 .rmFoot {
   padding: 11px 16px;
-  background: white;
-  border-top: 1px solid #e4ece9;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -709,7 +710,7 @@ function editEntry(e: ReminderEntry) {
 }
 .rmFootInfo {
   font-size: 12px;
-  color: #627571;
+  color: var(--m);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -719,11 +720,11 @@ function editEntry(e: ReminderEntry) {
   padding: 0 10px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--g);
-  border-radius: 7px;
+  color: var(--text);
+  border-radius: 999px;
   flex: none;
 }
 .rmFootBtn:hover {
-  background: var(--wash);
+  background: var(--bg-hover);
 }
 </style>

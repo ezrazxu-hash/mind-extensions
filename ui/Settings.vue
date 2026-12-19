@@ -814,7 +814,7 @@ function resetShortcuts() {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #b33c39;
+  background: var(--danger);
   flex: none;
 }
 .tab-panel {
@@ -829,16 +829,16 @@ function resetShortcuts() {
 .tab-panel .path {
   margin: 0;
   word-break: break-all;
-  padding: 8px 11px;
-  border-radius: 8px;
-  background: #f5f8f7;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
   border: 1px solid var(--line);
   font-size: 12.5px;
-  color: #36504b;
+  color: var(--text-2);
 }
 .tab-panel pre {
   margin: 2px 0 0;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .actions-row {
   gap: 8px;
@@ -849,49 +849,38 @@ function resetShortcuts() {
   font-weight: 500;
   padding: 6px 12px;
   gap: 6px;
-  border-radius: 8px;
-  transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+  border-radius: 999px;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
 .btn-secondary svg,
 .btn-accent svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 .btn-secondary {
-  background: white;
-  border: 1px solid #cfdcd7;
-  color: #1c302e;
-  box-shadow: 0 1px 2px rgba(16, 40, 33, 0.04);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
 }
 .btn-secondary:hover:not(:disabled) {
-  background: #f3f8f6;
-  border-color: #9ec8bb;
-  color: var(--g);
-}
-.btn-secondary:active:not(:disabled) {
-  background: var(--wash);
+  background: var(--bg-hover);
 }
 .btn-secondary.danger {
-  color: #b33c39;
-  border-color: #ebc9c7;
+  color: var(--danger);
+  border-color: var(--danger-border);
 }
 .btn-secondary.danger:hover:not(:disabled) {
-  background: #fff1ed;
-  border-color: #d99591;
-  color: #a02f2c;
+  background: var(--danger-soft);
 }
 .btn-accent {
-  background: var(--wash);
-  border: 1px solid #b6ded0;
-  color: var(--g);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 .btn-accent:hover:not(:disabled) {
-  background: #d4ece2;
-  border-color: var(--g);
-}
-.btn-accent:active:not(:disabled) {
-  background: #c5e5d8;
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover-border);
 }
 .btn-sm {
   padding: 5px 10px;
@@ -899,14 +888,14 @@ function resetShortcuts() {
   gap: 5px;
 }
 .btn-sm svg {
-  width: 14px;
-  height: 14px;
+  width: 13.5px;
+  height: 13.5px;
 }
 .retry-card {
-  padding: 10px 12px;
+  padding: 11px 13px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #fafcfb;
+  border-radius: 12px;
+  background: var(--bg-subtle);
   margin-bottom: 10px;
 }
 .retry-card .line {
@@ -930,13 +919,15 @@ function resetShortcuts() {
 }
 input[readonly] {
   flex: 1;
+  cursor: pointer;
 }
 input[readonly]:focus {
-  color: var(--g);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 input[readonly].conflict {
-  border-color: #b33c39;
-  color: #b33c39;
+  border-color: var(--danger);
+  color: var(--danger);
 }
 .llm-fields {
   display: flex;
@@ -961,35 +952,37 @@ input[readonly].conflict {
 }
 .link-btn {
   flex: none;
-  padding: 2px 7px;
+  padding: 2px 8px;
   font-size: 12px;
-  color: var(--g);
+  color: var(--text-2);
   font-weight: 500;
-  border-radius: 6px;
+  border-radius: 999px;
 }
 .link-btn:hover {
-  background: var(--wash);
+  background: var(--bg-hover);
+  color: var(--text);
 }
 .llm-test-result {
   white-space: normal;
   word-break: break-word;
-  padding: 3px 9px;
-  border-radius: 6px;
-  background: #f4f8f6;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
 }
 .llm-test-result.danger {
-  background: #fff2ef;
+  background: var(--danger-soft);
 }
 .llm-queue {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.04);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--line);
 }
 small.ok {
-  color: #2f7d4f;
+  color: var(--accent);
 }
 .backup-mode-row .switcher button {
   font-size: 12.5px;
@@ -1006,8 +999,8 @@ small.ok {
 .snapshot-item {
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fafcfb;
+  border-radius: 10px;
+  background: var(--bg-subtle);
   gap: 10px;
 }
 .snapshot-info {
@@ -1022,6 +1015,6 @@ small.ok {
 .lock-icon {
   width: 13px;
   height: 13px;
-  color: var(--g);
+  color: var(--accent);
 }
 </style>

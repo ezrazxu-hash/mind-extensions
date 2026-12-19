@@ -126,7 +126,7 @@ async function removeAlarm() {
 .taskName {
   margin: 0 0 8px;
   font-weight: 600;
-  color: #1c302e;
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 .presets {
@@ -141,7 +141,7 @@ async function removeAlarm() {
   flex: 1;
 }
 .msg {
-  color: #b4342f;
+  color: var(--danger);
   font-size: 13px;
 }
 .leftBtn {

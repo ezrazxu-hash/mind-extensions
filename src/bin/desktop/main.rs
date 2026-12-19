@@ -68,6 +68,22 @@ fn window(app: &AppHandle, name: &str) -> WebviewWindow {
             .skip_taskbar(true)
             .resizable(false)
             .build(),
+        "flash_badge" => WebviewWindowBuilder::new(app, "flash_badge", url)
+            .visible(false)
+            .inner_size(48.0, 48.0)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .focused(false)
+            .focusable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .build()
+            .map(|w| {
+                let _ = w.set_ignore_cursor_events(true);
+                w
+            }),
         _ => panic!("unknown window: {name}"),
     };
     created.unwrap_or_else(|_| app.get_webview_window(name).unwrap())
@@ -76,7 +92,12 @@ fn prewarm_windows(app: AppHandle) {
     static WARMED: Once = Once::new();
     WARMED.call_once(|| {
         std::thread::spawn(move || {
-            for (delay_ms, name) in [(350, "toast"), (350, "quick"), (350, "retrieve")] {
+            for (delay_ms, name) in [
+                (350, "toast"),
+                (350, "flash_badge"),
+                (350, "quick"),
+                (350, "retrieve"),
+            ] {
                 std::thread::sleep(std::time::Duration::from_millis(delay_ms));
                 let _ = window(&app, name);
             }
@@ -128,6 +149,20 @@ fn toast(app: &AppHandle, msg: &str) {
         }
     });
 }
+fn flash_badge(app: &AppHandle, anchor: Option<(i32, i32)>) {
+    static VERSION: AtomicUsize = AtomicUsize::new(0);
+    let n = VERSION.fetch_add(1, Ordering::Relaxed) + 1;
+    let w = window(app, "flash_badge");
+    let _ = native::position_near_point(&w, anchor);
+    let _ = w.emit_to("flash_badge", "flash_ok", n);
+    let _ = w.show();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1180));
+        if VERSION.load(Ordering::Relaxed) == n {
+            let _ = w.hide();
+        }
+    });
+}
 fn trigger(app: &AppHandle, action: &str) {
     let app = app.clone();
     let action = action.to_owned();
@@ -166,6 +201,7 @@ fn trigger(app: &AppHandle, action: &str) {
                 return;
             }
             let selected = action == "selection";
+            let anchor = native::flash_anchor(selected);
             if selected {
                 if let Err(msg) = target.copy_selection() {
                     return toast(&app, msg);
@@ -183,14 +219,7 @@ fn trigger(app: &AppHandle, action: &str) {
                         }
                     }
                     let _ = app.emit_to("main", "refresh", ());
-                    toast(
-                        &app,
-                        if selected {
-                            "已复制并保存选中内容"
-                        } else {
-                            "已保存剪贴板内容"
-                        },
-                    )
+                    flash_badge(&app, anchor);
                 }
                 Err(code) => {
                     snapshot.code = code;
@@ -1056,6 +1085,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         }
         "quick" | "flash" => trigger(app, &op),
         "copy" => copy(data["text"].as_str().ok_or(INVALID)?)?,
+        "open_url" => native::open_url(data["url"].as_str().ok_or(INVALID)?)?,
         "retry" | "discard" | "recover" => {
             let i = s
                 .failed

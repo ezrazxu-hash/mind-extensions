@@ -1,18 +1,68 @@
 use std::{thread::sleep, time::Duration};
 use tauri::{PhysicalPosition, WebviewWindow};
 use windows::Win32::{
-    System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED},
+    System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_MULTITHREADED,
+    },
     UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationTextPattern2, IUIAutomationValuePattern,
-        UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-        UIA_TextPattern2Id, UIA_ValuePatternId,
+        CUIAutomation, IUIAutomation, IUIAutomationTextPattern, IUIAutomationTextPattern2,
+        IUIAutomationValuePattern, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId,
+        UIA_EditControlTypeId, UIA_TextPattern2Id, UIA_TextPatternId, UIA_ValuePatternId,
     },
 };
 use windows_sys::Win32::{
-    Foundation::CloseHandle,
+    Foundation::{CloseHandle, POINT, RECT},
     System::{DataExchange::GetClipboardSequenceNumber, Threading::*},
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
+
+#[link(name = "oleaut32")]
+extern "system" {
+    fn SafeArrayDestroy(psa: *const std::ffi::c_void) -> i32;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn ShellExecuteW(
+        hwnd: isize,
+        lp_operation: *const u16,
+        lp_file: *const u16,
+        lp_parameters: *const u16,
+        lp_directory: *const u16,
+        n_show_cmd: i32,
+    ) -> isize;
+}
+
+pub fn open_url(url: &str) -> Result<(), &'static str> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return Err("INVALID");
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:"))
+    {
+        return Err("INVALID");
+    }
+    let op: Vec<u16> = "open\0".encode_utf16().collect();
+    let target: Vec<u16> = trimmed.encode_utf16().chain(std::iter::once(0)).collect();
+    let res = unsafe {
+        ShellExecuteW(
+            0,
+            op.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if res <= 32 {
+        return Err("OPEN_URL_FAILED");
+    }
+    Ok(())
+}
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub struct Target {
@@ -306,6 +356,121 @@ fn uia_has_editable_focus() -> bool {
         result
     }
 }
+fn uia_selection_anchor() -> Option<(i32, i32)> {
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let should_uninit = init.is_ok();
+        let result = (|| -> windows::core::Result<Option<(i32, i32)>> {
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+            let elem = uia.GetFocusedElement()?;
+            let tp = elem.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)?;
+            let ranges = tp.GetSelection()?;
+            let len = ranges.Length()?;
+            if len <= 0 {
+                return Ok(None);
+            }
+            let range = ranges.GetElement(len - 1)?;
+            let sa = range.GetBoundingRectangles()?;
+            if sa.is_null() {
+                return Ok(None);
+            }
+            let count = (*sa).rgsabound[0].cElements as usize;
+            let mut anchor = None;
+            if count >= 4 && !(*sa).pvData.is_null() {
+                let vals = std::slice::from_raw_parts((*sa).pvData as *const f64, count);
+                // Take the last non-empty bounding rect [left, top, width, height]
+                let mut i = (count / 4) * 4;
+                while i >= 4 {
+                    i -= 4;
+                    let (l, t, w, h) = (vals[i], vals[i + 1], vals[i + 2], vals[i + 3]);
+                    if w > 0.5 && h > 0.5 && l.is_finite() && t.is_finite() {
+                        anchor = Some(((l + w).round() as i32 + 10, t.round() as i32 - 10));
+                        break;
+                    }
+                }
+            }
+            SafeArrayDestroy(sa as *const std::ffi::c_void);
+            Ok(anchor)
+        })()
+        .ok()
+        .flatten();
+        if should_uninit {
+            CoUninitialize();
+        }
+        result
+    }
+}
+
+fn caret_anchor() -> Option<(i32, i32)> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut pid = 0;
+        let tid = GetWindowThreadProcessId(hwnd, &mut pid);
+        if tid == 0 {
+            return None;
+        }
+        let mut gui = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        if GetGUIThreadInfo(tid, &mut gui) == 0 || gui.hwndCaret.is_null() {
+            return None;
+        }
+        if gui.rcCaret.right <= gui.rcCaret.left && gui.rcCaret.bottom <= gui.rcCaret.top {
+            return None;
+        }
+        let mut win_rect = RECT::default();
+        if GetWindowRect(gui.hwndCaret, &mut win_rect) == 0 {
+            return None;
+        }
+        Some((
+            win_rect.left + gui.rcCaret.right + 10,
+            win_rect.top + gui.rcCaret.top - 10,
+        ))
+    }
+}
+
+pub fn flash_anchor(use_selection: bool) -> Option<(i32, i32)> {
+    if use_selection {
+        if let Some(pt) = uia_selection_anchor() {
+            return Some(pt);
+        }
+        if let Some(pt) = caret_anchor() {
+            return Some(pt);
+        }
+    }
+    unsafe {
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt) != 0 {
+            return Some((pt.x + 14, pt.y - 26));
+        }
+    }
+    None
+}
+
+pub fn position_near_point(w: &WebviewWindow, anchor: Option<(i32, i32)>) -> tauri::Result<()> {
+    let Some((ax, ay)) = anchor else {
+        return position(w, true);
+    };
+    if let Some(m) = w.monitor_from_point(ax as f64, ay as f64)? {
+        let area = m.work_area();
+        let size = w.outer_size()?;
+        let min_x = area.position.x + 8;
+        let min_y = area.position.y + 8;
+        let max_x = (area.position.x + area.size.width as i32 - size.width as i32 - 8).max(min_x);
+        let max_y = (area.position.y + area.size.height as i32 - size.height as i32 - 8).max(min_y);
+        let x = ax.clamp(min_x, max_x);
+        let y = ay.clamp(min_y, max_y);
+        w.set_position(PhysicalPosition::new(x, y))?;
+    } else {
+        position(w, true)?;
+    }
+    Ok(())
+}
+
 pub fn position(w: &WebviewWindow, bottom: bool) -> tauri::Result<()> {
     let mut rect = Default::default();
     unsafe {
