@@ -204,6 +204,7 @@ function showGroupHeader(index: number) {
     @click="toggleMenu"
     @keydown="onTriggerKeydown"
   >
+    <slot name="leading" />
     <span v-if="currentOption?.dot" class="smDot" :style="{ background: currentOption.dot }" aria-hidden="true"></span>
     <span class="smLabel">{{ displayLabel }}</span>
     <ChevronDown class="smArrow" aria-hidden="true" />

@@ -22,6 +22,9 @@ import {
   Sparkles,
   X,
   SlidersHorizontal,
+  CalendarDays,
+  CircleDot,
+  RotateCcw,
   Download,
   FileText,
   PanelLeft,
@@ -381,23 +384,33 @@ const reuseTypeOptions: SelectOption[] = [
   { value: '', label: '全部类型' },
   ...reusableTypes.map((t) => ({ value: t, label: t, dot: 'var(--accent)' })),
 ]
-const sourceOptions = computed<SelectOption[]>(() => [
-  { value: '', label: '全部来源' },
-  ...sources.value.map((a) => ({ value: a, label: a })),
-])
-const dayOptions: SelectOption[] = [
-  { value: 0, label: '不限时间' },
+const dayOptions = [
+  { value: 0, label: '不限' },
   { value: 1, label: '今天' },
-  { value: 7, label: '最近七天' },
+  { value: 7, label: '近 7 天' },
+  { value: 30, label: '近 30 天' },
 ]
-const searchStatusOptions: SelectOption[] = [
-  { value: '', label: '全部状态' },
-  ...Object.entries(stages).map(([key, label]) => ({
-    value: key,
-    label,
-    dot: key === 'inbox' ? '#64748b' : key === 'organized' ? '#10b981' : key === 'incubating' ? '#f59e0b' : undefined,
-  })),
+const searchStatusOptions = [
+  { value: '', label: '全部' },
+  ...Object.entries(stages).map(([value, label]) => ({ value, label })),
 ]
+const searchBar = ref<HTMLElement>()
+const filterButton = ref<HTMLButtonElement>()
+const filterPanel = ref<HTMLElement>()
+const sourceError = ref(false)
+const fetchingSources = ref(false)
+async function refreshSources() {
+  if (fetchingSources.value) return
+  fetchingSources.value = true
+  sourceError.value = false
+  try {
+    sources.value = await call<string[]>('sources')
+  } catch {
+    sourceError.value = true
+  } finally {
+    fetchingSources.value = false
+  }
+}
 async function attach(id?: string) {
   exchange.value = false
   if (!(await leave())) return
@@ -446,7 +459,6 @@ async function advance(date?: string | null) {
 }
 const program = ref('')
 const programs = ref<[string, number][]>([])
-const programSelect = ref<HTMLSelectElement>()
 const programCount = computed(() =>
   programs.value.reduce((total, [name, count]) => total + (!program.value || name === program.value ? count : 0), 0),
 )
@@ -456,7 +468,6 @@ function setProgram(name: string) {
   cursor.value = undefined
   item.value = undefined
   list.value!.scrollTop = 0
-  programSelect.value?.focus()
   load(false, '', 1)
 }
 const trash = computed(() => !searching.value && view.value === 'trash')
@@ -769,16 +780,13 @@ async function enterSearch() {
   }
   searching.value = true
   document.body.classList.remove('read')
-  if (!sources.value.length) {
-    sources.value = await call<string[]>('sources').catch(() => [])
-  }
   return true
 }
-async function exitSearch(blur = false) {
+async function exitSearch(blur = false, keepOpen = false) {
   clearTimeout(timer)
   const wasSearching = searching.value
   searching.value = false
-  filtersOpen.value = false
+  if (!keepOpen) filtersOpen.value = false
   query.value = ''
   app.value = status.value = ''
   days.value = 0
@@ -791,19 +799,41 @@ async function exitSearch(blur = false) {
   await nextTick()
   if (list.value) list.value.scrollTop = prev?.top ?? 0
 }
-async function toggleFilters() {
-  if (filtersOpen.value) {
-    filtersOpen.value = false
-    if (searching.value && !hasSearchCriteria.value) await exitSearch(false)
-    return
+const filterSourceOptions = computed<SelectOption[]>(() => {
+  const opts: SelectOption[] = [
+    { value: '', label: fetchingSources.value && !sources.value.length ? '正在读取…' : '全部来源' },
+  ]
+  if (app.value && !sources.value.includes(app.value)) {
+    opts.push({ value: app.value, label: app.value })
   }
-  if (!(await enterSearch())) return
-  filtersOpen.value = true
-  await load(false, '', 1)
+  for (const s of sources.value) {
+    opts.push({ value: s, label: s })
+  }
+  return opts
+})
+function dismissFilters(event: Event) {
+  const targetEl = event.target as HTMLElement | null
+  if (targetEl?.closest?.('.smPanel')) return
+  if (!searchBar.value?.contains(event.target as Node)) filtersOpen.value = false
 }
-function onSearchEsc() {
-  if (searching.value || filtersOpen.value || query.value) exitSearch(true)
-  else search.value?.blur()
+watch(filtersOpen, (open, _, cleanup) => {
+  if (!open) return
+  void refreshSources()
+  document.addEventListener('pointerdown', dismissFilters, true)
+  document.addEventListener('focusin', dismissFilters)
+  cleanup(() => {
+    document.removeEventListener('pointerdown', dismissFilters, true)
+    document.removeEventListener('focusin', dismissFilters)
+  })
+  nextTick(() => filterPanel.value?.focus())
+})
+function closeFilters() {
+  filtersOpen.value = false
+  filterButton.value?.focus()
+}
+function clearQuery() {
+  query.value = ''
+  search.value?.focus()
 }
 function clear() {
   app.value = status.value = ''
@@ -811,8 +841,8 @@ function clear() {
 }
 watch([app, status, days, query], async () => {
   clearTimeout(timer)
-  if (!hasSearchCriteria.value && !filtersOpen.value) {
-    if (searching.value) await exitSearch(false)
+  if (!hasSearchCriteria.value) {
+    if (searching.value) await exitSearch(false, filtersOpen.value)
     return
   }
   if (!searching.value) {
@@ -823,6 +853,7 @@ watch([app, status, days, query], async () => {
     }
   }
   ++sequence
+  loading.value = true
   timer = window.setTimeout(() => {
     if (list.value) list.value.scrollTop = 0
     load(false, '', 1)
@@ -950,18 +981,26 @@ onMounted(async () => {
     }
     if (e.ctrlKey && e.key.toLowerCase() === 'k') {
       e.preventDefault()
+      filtersOpen.value = false
       search.value?.focus()
+      search.value?.select()
+      return
+    }
+    if (e.key === 'Escape' && filtersOpen.value) {
+      e.preventDefault()
+      closeFilters()
       return
     }
     if (e.key === 'Escape' && reminderDrawerOpen.value) {
       reminderDrawerOpen.value = false
       return
     }
-    if (e.key === 'Escape' && (searching.value || filtersOpen.value)) {
+    if (e.key === 'Escape' && !edit.value && (searching.value || e.target === search.value)) {
+      e.preventDefault()
       exitSearch(true)
       return
     }
-    if ((e.target as HTMLElement).matches('input,textarea,select') || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
+    if (filtersOpen.value || (e.target as HTMLElement).matches('input,textarea,select') || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
     const r = rows.value[index() + (e.key === 'ArrowDown' ? 1 : -1)]
     if (r) {
       e.preventDefault()
@@ -1099,41 +1138,74 @@ onMounted(async () => {
         <PanelLeft />
       </button>
     </div>
-    <div class="search" :class="{ active: searching || filtersOpen }">
+    <div ref="searchBar" class="search" :class="{ active: searching || filtersOpen }" role="search">
       <Search class="searchIcon" aria-hidden="true" />
       <input
         ref="search"
         v-model="query"
         type="search"
-        placeholder="搜索全部内容…"
+        placeholder="搜索全部内容"
         aria-label="搜索全部内容"
-        :disabled="!info?.ready"
-        @keydown.esc.prevent="onSearchEsc"
+        aria-keyshortcuts="Control+k"
+        :disabled="!info?.ready || (searching && !!edit)"
+        @focus="filtersOpen = false"
       />
-      <button
-        v-if="query || searching || filtersOpen"
-        type="button"
-        class="searchClear"
-        title="清空搜索 (Esc)"
-        aria-label="清空搜索"
-        @click="exitSearch(false)"
-      >
+      <button v-if="query" class="searchClear" :disabled="!!edit" title="清空关键词" aria-label="清空关键词" @click="clearQuery">
         <X />
       </button>
+      <kbd v-else-if="!filtersOpen" aria-hidden="true">Ctrl K</kbd>
+      <span class="searchDivider"></span>
       <button
-        type="button"
+        ref="filterButton"
         class="searchFilterBtn"
         :class="{ active: filtersOpen || activeFilterCount > 0 }"
-        :aria-pressed="filtersOpen || activeFilterCount > 0"
+        :aria-expanded="filtersOpen"
+        aria-haspopup="dialog"
         :disabled="!info?.ready || !!edit"
-        title="筛选条件（来源 / 时间 / 状态）"
-        aria-label="筛选条件"
-        @click="toggleFilters"
+        :aria-label="activeFilterCount ? '筛选条件，已选 ' + activeFilterCount + ' 项' : '筛选条件'"
+        title="按来源、时间或状态筛选"
+        @click="filtersOpen = !filtersOpen"
       >
-        <SlidersHorizontal />
+        <SlidersHorizontal /><span class="filterLabel">筛选</span>
         <span v-if="activeFilterCount" class="searchFilterBadge">{{ activeFilterCount }}</span>
       </button>
-      <kbd v-if="!query && !searching && !filtersOpen">Ctrl K</kbd>
+      <div v-if="filtersOpen" ref="filterPanel" class="filterPanel" role="dialog" aria-label="筛选条件" tabindex="-1">
+        <div class="row between">
+          <strong>筛选条件</strong>
+          <button class="searchResetBtn" :disabled="!activeFilterCount" @click="clear"><RotateCcw />重置</button>
+        </div>
+        <div class="filterGroup" role="group" aria-label="来源程序">
+          <span><Monitor />来源程序</span>
+          <SelectMenu
+            :modelValue="app"
+            :options="filterSourceOptions"
+            ariaLabel="按来源程序筛选"
+            variant="filter"
+            :active="!!app"
+            :disabled="fetchingSources && !sources.length"
+            @update:modelValue="app = String($event)"
+          />
+        </div>
+        <button v-if="sourceError" @click="refreshSources">来源读取失败，点击重试</button>
+        <div class="filterGroup" role="group" aria-label="时间范围">
+          <span><CalendarDays />时间范围</span>
+          <div class="filterOptions">
+            <button v-for="d in dayOptions" :key="d.value" :aria-pressed="days === d.value"
+              @click="days = days === d.value ? 0 : d.value">{{ d.label }}</button>
+          </div>
+        </div>
+        <div class="filterGroup" role="group" aria-label="整理状态">
+          <span><CircleDot />整理状态</span>
+          <div class="filterOptions">
+            <button v-for="s in searchStatusOptions" :key="s.value" :aria-pressed="status === s.value"
+              @click="status = status === s.value ? '' : s.value">{{ s.label }}</button>
+          </div>
+        </div>
+        <div class="row between filterFooter">
+          <span aria-live="polite">{{ !hasSearchCriteria ? '全部内容，含归档' : loading ? '搜索中…' : failure ? '搜索失败' : rows.length + (cursor ? '+' : '') + ' 条结果' }}</span>
+          <button class="primary" @click="closeFilters">完成</button>
+        </div>
+      </div>
     </div>
     <small v-if="info?.warning">{{ error(info.warning) }}</small>
     <button
@@ -1207,18 +1279,20 @@ onMounted(async () => {
     <div v-if="hasProgramFilter" class="row listHeading inboxHeading">
       <h2>{{ heading }}</h2>
       <small v-if="info?.ready && !failure" aria-live="polite">{{ programCount }} 条</small>
-      <div class="row programFilter" :class="{ filtered: program }">
-        <Monitor aria-hidden="true" />
+      <div class="row programFilter">
         <SelectMenu
           :modelValue="program"
           :options="programOptions"
           ariaLabel="按来源程序筛选"
+          :title="program || '全部程序'"
           variant="filter"
           :active="!!program"
           :disabled="!!edit || !info?.ready"
           :minMenuWidth="180"
           @change="setProgram(String($event))"
-        />
+        >
+          <template #leading><Monitor aria-hidden="true" /></template>
+        </SelectMenu>
       </div>
     </div>
     <div v-else-if="reusing" class="reuseHeading">
@@ -1259,38 +1333,15 @@ onMounted(async () => {
       <div class="row between listHeading">
         <div class="row searchHeadingTitle">
           <h2>{{ heading }}</h2>
-          <small v-if="info?.ready && !failure && !loading" aria-live="polite">{{ rows.length }} 条</small>
+          <small v-if="info?.ready && !failure && !loading" aria-live="polite">{{ rows.length }}{{ cursor ? '+' : '' }} 条</small>
         </div>
-        <span class="searchScope">全部 · 含归档</span>
+        <button class="searchResetBtn" :disabled="!!edit" title="退出搜索 (Esc)" @click="exitSearch(true)"><ArrowLeft />返回</button>
       </div>
-      <div class="row searchFilters" :inert="!!edit">
-        <SelectMenu
-          :modelValue="app"
-          :options="sourceOptions"
-          ariaLabel="按来源筛选"
-          variant="filter"
-          :active="!!app"
-          @update:modelValue="app = String($event)"
-        />
-        <SelectMenu
-          :modelValue="days"
-          :options="dayOptions"
-          ariaLabel="按时间筛选"
-          variant="filter"
-          :active="!!days"
-          :minMenuWidth="140"
-          @update:modelValue="days = Number($event)"
-        />
-        <SelectMenu
-          :modelValue="status"
-          :options="searchStatusOptions"
-          ariaLabel="按状态筛选"
-          variant="filter"
-          :active="!!status"
-          :minMenuWidth="140"
-          @update:modelValue="status = String($event)"
-        />
-        <button v-if="activeFilterCount" type="button" class="searchResetBtn" @click="clear">重置</button>
+      <div v-if="activeFilterCount" class="row searchFilters" :inert="!!edit">
+        <button v-if="app" :title="'移除来源 ' + app" @click="app = ''"><Monitor /><span>{{ app }}</span><X /></button>
+        <button v-if="days" title="移除时间限制" @click="days = 0"><CalendarDays />{{ dayOptions.find(d => d.value === days)?.label }}<X /></button>
+        <button v-if="status" title="移除状态限制" @click="status = ''"><CircleDot />{{ stages[status] }}<X /></button>
+        <button v-if="activeFilterCount > 1" class="searchResetBtn" @click="clear">重置</button>
       </div>
     </div>
     <div v-else class="row between listHeading">
