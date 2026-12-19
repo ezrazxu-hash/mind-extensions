@@ -3,7 +3,6 @@
 <title>拾念 · 想法收集器</title>
 <style>
 :root{
-  --sidebar-w:246px;
   --bg:#ffffff;
   --bg-sidebar:#f1f4f8;
   --bg-list:#f7f9fc;
@@ -110,11 +109,46 @@ body{
   color:var(--text);
   background:var(--bg);
   display:grid;
-  grid-template-columns:var(--sidebar-w) clamp(296px,27vw,390px) 1fr;
+  --sidebar-w: clamp(210px, var(--sidebar-pref, 246px), clamp(246px, 100vw - 490px, 320px));
+  --list-w: clamp(270px, var(--list-pref, clamp(296px, 27vw, 390px)), min(500px, 100vw - var(--sidebar-w) - 370px));
+  grid-template-columns:var(--sidebar-w) var(--list-w) 1fr;
   grid-template-rows:54px 1fr;
   height:100dvh;
   -webkit-font-smoothing:antialiased;
 }
+.columnGrip {
+  position: fixed;
+  top: 54px;
+  bottom: 0;
+  left: var(--sidebar-w);
+  transform: translateX(-50%);
+  width: 8px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.columnGrip[data-column="list"] {
+  left: calc(var(--sidebar-w) + var(--list-w));
+}
+.columnGrip:is(:hover, :focus-visible, :active)::after {
+  content: '';
+  display: block;
+  margin: auto;
+  width: 2px;
+  height: 100%;
+  background: var(--accent);
+}
+.sidebar-collapsed .columnGrip[data-column="sidebar"] {
+  display: none;
+}
+@media (max-width: 950px) {
+  .columnGrip[data-column="list"] { display: none; }
+}
+@media (max-width: 640px) {
+  .columnGrip { display: none; }
+}
+.demo .columnGrip, .managing .columnGrip[data-column="list"] { display:none }
 body.sidebar-collapsed{--sidebar-w:0px}
 body.sidebar-collapsed>aside{display:none}
 body:not(.sidebar-collapsed) .headerBrand{display:none}
@@ -141,10 +175,12 @@ section{background:var(--bg-list);border-right:1px solid var(--line);padding:14p
 .brand,.row,header,footer{display:flex;align-items:center;gap:8px}
 .brand{height:56px;flex:none;justify-content:space-between;padding:0 2px 0 4px;gap:6px}
 .brandMain{display:flex;align-items:center;gap:10px;min-width:0;font-size:15.5px;font-weight:700;letter-spacing:.4px;color:var(--text)}
-.brandMark{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:0 2px 8px rgba(59,105,158,.22),0 1px 2px rgba(15,23,42,.10)}
-:root{--logo-1:#2563eb;--logo-2:#0284c7;--logo-ring:rgba(255,255,255,.22);--logo-top:#ffffff;--logo-mid:#ffffff;--logo-bot:#bae6fd}
-[data-theme="dark"]{--logo-1:#1d4ed8;--logo-2:#0369a1;--logo-ring:rgba(186,230,253,.28);--logo-top:#ffffff;--logo-mid:#f8fafc;--logo-bot:#7dd3fc}
-[data-theme="dark"] .brandMark{box-shadow:0 2px 10px rgba(0,0,0,.45),0 0 0 1px rgba(147,197,253,.14)}
+.brandMark{width:30px;height:30px;border-radius:25%;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:0 0 0 1px rgba(102,84,219,.12),0 1px 3px rgba(57,45,130,.08)}
+:root:not([data-theme="dark"]) .brandMark stop:first-child{stop-color:#f2efff}
+:root:not([data-theme="dark"]) .brandMark stop:last-child{stop-color:#ded8ff}
+:root:not([data-theme="dark"]) .brandMark path{fill:#6654db}
+:root:not([data-theme="dark"]) .brandMark circle{fill:#0baf89}
+[data-theme="dark"] .brandMark{box-shadow:0 0 0 1px rgba(196,186,255,.32),0 2px 5px rgba(0,0,0,.25)}
 .brandMark svg{width:30px;height:30px;display:block}
 .brand small{letter-spacing:0;font-weight:500;font-size:11px;color:var(--accent-ink);background:var(--accent-soft);padding:1px 6px;border-radius:999px}
 .brandActions{display:flex;align-items:center;gap:2px;flex:none}
@@ -636,19 +672,16 @@ small.ok{color:var(--accent)}
   <div class="brand">
     <div class="brandMain">
       <span class="brandMark" aria-hidden="true">
-        <svg viewBox="0 0 36 36" fill="none">
-          <defs>
-            <linearGradient id="snBg" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" style="stop-color:var(--logo-1)"/>
-              <stop offset="100%" style="stop-color:var(--logo-2)"/>
-            </linearGradient>
-          </defs>
-          <rect width="36" height="36" rx="10" fill="url(#snBg)"/>
-          <rect x=".6" y=".6" width="34.8" height="34.8" rx="9.4" style="stroke:var(--logo-ring)" stroke-width="1.2"/>
-          <path d="M12 13.5C12 11 14 9 16.5 9H24.5C25.3 9 25.8 9.9 25.3 10.6L22.2 15H15.5C14.7 15 14 15.7 14 16.5V17.5L12 15.5V13.5Z" style="fill:var(--logo-top)"/>
-          <path d="M12 15.5L24 20.5V22.5C24 25 22 27 19.5 27H11.5C10.7 27 10.2 26.1 10.7 25.4L13.8 21H20.5C21.3 21 22 20.3 22 19.5V18.5L12 15.5Z" style="fill:var(--logo-bot)"/>
-          <path d="M12 15.5C12 14.4 12.9 13.5 14 13.5H20C22.2 13.5 24 15.3 24 17.5V20.5L12 15.5Z" style="fill:var(--logo-mid)" fill-opacity=".95"/>
-        </svg>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">
+        <defs>
+          <linearGradient id="markBg1" x2=".35" y2="1"><stop stop-color="#202432"/><stop offset="1" stop-color="#10131e"/></linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="25" fill="url(#markBg1)"/>
+        <g transform="rotate(-14 50 50)">
+          <path fill="#b4a2ff" d="M17 35Q17 17 35 17H43Q46 17 46 20V30C46 44 56 54 70 54H80Q83 54 83 57V65Q83 83 65 83H35Q17 83 17 65Z"/>
+          <circle cx="69" cy="31" r="14" fill="#83f5ce"/>
+        </g>
+      </svg>
       </span>
       <span>拾念</span>
     </div>
@@ -668,21 +701,22 @@ small.ok{color:var(--accent)}
     <button type="button" id="themeSideBtn" onclick="toggleTheme()"></button>
   </div>
 </aside>
+<div class="columnGrip" data-column="sidebar" role="separator" aria-orientation="vertical" tabindex="0"
+    aria-label="调整侧栏宽度" title="拖动或用左右方向键调整宽度，双击或按回车恢复默认"></div>
+  <div class="columnGrip" data-column="list" role="separator" aria-orientation="vertical" tabindex="0"
+    aria-label="调整列表宽度" title="拖动或用左右方向键调整宽度，双击或按回车恢复默认"></div>
 <header>
   <div class="headerBrand">
     <span class="brandMark" title="拾念" aria-hidden="true">
-      <svg viewBox="0 0 36 36" fill="none">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">
         <defs>
-          <linearGradient id="snBgCompact" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" style="stop-color:var(--logo-1)"/>
-            <stop offset="100%" style="stop-color:var(--logo-2)"/>
-          </linearGradient>
+          <linearGradient id="markBg2" x2=".35" y2="1"><stop stop-color="#202432"/><stop offset="1" stop-color="#10131e"/></linearGradient>
         </defs>
-        <rect width="36" height="36" rx="10" fill="url(#snBgCompact)"/>
-        <rect x=".6" y=".6" width="34.8" height="34.8" rx="9.4" style="stroke:var(--logo-ring)" stroke-width="1.2"/>
-        <path d="M12 13.5C12 11 14 9 16.5 9H24.5C25.3 9 25.8 9.9 25.3 10.6L22.2 15H15.5C14.7 15 14 15.7 14 16.5V17.5L12 15.5V13.5Z" style="fill:var(--logo-top)"/>
-        <path d="M12 15.5L24 20.5V22.5C24 25 22 27 19.5 27H11.5C10.7 27 10.2 26.1 10.7 25.4L13.8 21H20.5C21.3 21 22 20.3 22 19.5V18.5L12 15.5Z" style="fill:var(--logo-bot)"/>
-        <path d="M12 15.5C12 14.4 12.9 13.5 14 13.5H20C22.2 13.5 24 15.3 24 17.5V20.5L12 15.5Z" style="fill:var(--logo-mid)" fill-opacity=".95"/>
+        <rect width="100" height="100" rx="25" fill="url(#markBg2)"/>
+        <g transform="rotate(-14 50 50)">
+          <path fill="#b4a2ff" d="M17 35Q17 17 35 17H43Q46 17 46 20V30C46 44 56 54 70 54H80Q83 54 83 57V65Q83 83 65 83H35Q17 83 17 65Z"/>
+          <circle cx="69" cy="31" r="14" fill="#83f5ce"/>
+        </g>
       </svg>
     </span>
     <button type="button" class="iconBtn" id="sidebarOpenBtn" onclick="toggleSidebar()" title="展开侧边栏" aria-label="展开侧边栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
@@ -3003,5 +3037,59 @@ function toggleSidebar(){
  applyTheme(t)
  try{if(localStorage.getItem('shinian-proto-sidebar')==='1')document.body.classList.add('sidebar-collapsed')}catch{}
 })()
+function initColumnGrips() {
+  document.querySelectorAll('.columnGrip').forEach((grip) => {
+    const column = grip.dataset.column
+    const pane = document.querySelector(column === 'sidebar' ? 'aside' : '#list')
+    const key = 'shinian-proto-width-' + column
+    const prop = '--' + column + '-pref'
+    const style = document.body.style
+    const width = () => Math.round(pane.getBoundingClientRect().width)
+    function setWidth(px) {
+      style.setProperty(prop, px + 'px')
+    }
+    function save() {
+      const px = width()
+      if (!px) return
+      setWidth(px)
+      try { localStorage.setItem(key, String(px)) } catch {}
+    }
+    function reset() {
+      style.removeProperty(prop)
+      try { localStorage.removeItem(key) } catch {}
+    }
+    try {
+      const saved = Number(localStorage.getItem(key))
+      if (saved > 0 && Number.isFinite(saved)) setWidth(saved)
+    } catch {}
+
+    grip.onpointerdown = (event) => {
+      if (event.button !== 0 || !event.isPrimary) return
+      const start = event.clientX
+      const initial = width()
+      const previous = style.getPropertyValue(prop)
+      grip.setPointerCapture(event.pointerId)
+      grip.onpointermove = (move) => {
+        if (move.pointerId === event.pointerId) setWidth(initial + move.clientX - start)
+      }
+      grip.onlostpointercapture = () => {
+        grip.onpointermove = null
+        if (width() !== initial) save()
+        else style.setProperty(prop, previous)
+      }
+    }
+    grip.ondblclick = reset
+    grip.onkeydown = (event) => {
+      if (event.key === 'Enter') reset()
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        setWidth(width() + (event.key === 'ArrowLeft' ? -10 : 10))
+        save()
+      } else return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  })
+}
+initColumnGrips()
 window.onhashchange=route;route()
 </script></html>

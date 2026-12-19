@@ -955,7 +955,62 @@ function winClose() {
   void navigate('hide')
 }
 
+function initColumnGrips() {
+  document.querySelectorAll<HTMLElement>('.columnGrip').forEach((grip) => {
+    const column = grip.dataset.column
+    const pane = document.querySelector(column === 'sidebar' ? 'aside' : '#app > section')!
+    const key = 'shinian-width-' + column
+    const prop = '--' + column + '-pref'
+    const style = document.body.style
+    const width = () => Math.round(pane.getBoundingClientRect().width)
+    function setWidth(px: number) {
+      style.setProperty(prop, px + 'px')
+    }
+    function save() {
+      const px = width()
+      if (!px) return
+      setWidth(px)
+      try { localStorage.setItem(key, String(px)) } catch {}
+    }
+    function reset() {
+      style.removeProperty(prop)
+      try { localStorage.removeItem(key) } catch {}
+    }
+    try {
+      const saved = Number(localStorage.getItem(key))
+      if (saved > 0 && Number.isFinite(saved)) setWidth(saved)
+    } catch {}
+
+    grip.onpointerdown = (event) => {
+      if (event.button !== 0 || !event.isPrimary) return
+      const start = event.clientX
+      const initial = width()
+      const previous = style.getPropertyValue(prop)
+      grip.setPointerCapture(event.pointerId)
+      grip.onpointermove = (move) => {
+        if (move.pointerId === event.pointerId) setWidth(initial + move.clientX - start)
+      }
+      grip.onlostpointercapture = () => {
+        grip.onpointermove = null
+        if (width() !== initial) save()
+        else style.setProperty(prop, previous)
+      }
+    }
+    grip.ondblclick = reset
+    grip.onkeydown = (event) => {
+      if (event.key === 'Enter') reset()
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        setWidth(width() + (event.key === 'ArrowLeft' ? -10 : 10))
+        save()
+      } else return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  })
+}
+
 onMounted(async () => {
+  initColumnGrips()
   try {
     wideReading.value = localStorage.getItem('shinian-wide-reading') === '1'
   } catch {}
@@ -1123,6 +1178,10 @@ onMounted(async () => {
       </button>
     </div>
   </aside>
+  <div class="columnGrip" data-column="sidebar" role="separator" aria-orientation="vertical" tabindex="0"
+    aria-label="调整侧栏宽度" title="拖动或用左右方向键调整宽度，双击或按回车恢复默认"></div>
+  <div v-show="!managing && !reporting" class="columnGrip" data-column="list" role="separator" aria-orientation="vertical" tabindex="0"
+    aria-label="调整列表宽度" title="拖动或用左右方向键调整宽度，双击或按回车恢复默认"></div>
   <header data-tauri-drag-region>
     <div class="headerBrand" data-tauri-drag-region>
       <Brand compact />
