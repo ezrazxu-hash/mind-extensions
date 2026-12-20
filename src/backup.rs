@@ -129,6 +129,8 @@ pub struct SnapshotMeta {
     pub uploaded_blobs: usize,
     pub encrypted: bool,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blob_keys: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -194,7 +196,12 @@ impl LocalDirStorage {
     fn resolve(&self, key: &str) -> std::result::Result<PathBuf, String> {
         let mut p = self.root.clone();
         for part in key.split('/') {
-            if part.is_empty() || part == "." || part == ".." || part.contains('\\') {
+            if part.is_empty()
+                || part == "."
+                || part == ".."
+                || part.contains('\\')
+                || part.contains(':')
+            {
                 return Err(format!("非法备份路径键: {key}"));
             }
             p.push(part);
@@ -221,10 +228,7 @@ impl BackupStorage for LocalDirStorage {
                 .and_then(|_| f.sync_all())
                 .map_err(|e| format!("写入备份文件失败: {e}"))?;
         }
-        if dest.exists() {
-            let _ = fs::remove_file(&dest);
-        }
-        fs::rename(&tmp, &dest).map_err(|e| {
+        crate::atomic_replace(&tmp, &dest).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             format!("替换备份文件失败: {e}")
         })
@@ -820,7 +824,7 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
     sqlite_backup_to_path(&src_db, &tmp_path)?;
     drop(src_db);
 
-    let (item_count, asset_count, image_count, uploaded_blobs, skipped_blobs) = {
+    let (item_count, asset_count, image_count, uploaded_blobs, skipped_blobs, blob_keys) = {
         let tmp_db =
             Connection::open(&tmp_path).map_err(|e| format!("打开临时快照库失败: {e}"))?;
         tmp_db
@@ -871,10 +875,16 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
         )?;
         let (uploaded, skipped) = (up_a + up_i, sk_a + sk_i);
 
+        let mut blob_keys: Vec<String> = seen_hashes
+            .into_iter()
+            .map(|h| blob_object_key(&h, encrypted))
+            .collect();
+        blob_keys.sort();
+
         tmp_db
             .execute_batch("VACUUM;")
             .map_err(|e| format!("压缩快照库失败: {e}"))?;
-        (item_count, asset_count, image_count, uploaded, skipped)
+        (item_count, asset_count, image_count, uploaded, skipped, blob_keys)
     };
 
     let raw_db = fs::read(&tmp_path).map_err(|e| format!("读取快照文件失败: {e}"))?;
@@ -912,6 +922,7 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
         uploaded_blobs,
         encrypted,
         sha256: plain_sha256,
+        blob_keys,
     };
 
     manifest.encrypted = encrypted;
@@ -920,17 +931,43 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
     manifest.snapshots.insert(0, meta.clone());
 
     let keep = cfg.keep.max(1) as usize;
-    let mut pruned = 0usize;
+    let mut pruned_snaps = Vec::new();
     while manifest.snapshots.len() > keep {
         if let Some(old) = manifest.snapshots.pop() {
-            let _ = storage.delete(&old.key);
-            pruned += 1;
+            pruned_snaps.push(old);
         }
     }
+    let pruned = pruned_snaps.len();
 
     let manifest_bytes =
         serde_json::to_vec_pretty(&manifest).map_err(|e| format!("序列化 manifest 失败: {e}"))?;
     storage.put(MANIFEST_KEY, &manifest_bytes)?;
+
+    // Delete pruned snapshot files after manifest update succeeds.
+    for old in &pruned_snaps {
+        let _ = storage.delete(&old.key);
+    }
+
+    // Safely GC unreferenced blobs only when every remaining snapshot tracks its blob_keys.
+    let all_tracked = manifest
+        .snapshots
+        .iter()
+        .all(|s| !s.blob_keys.is_empty() || (s.asset_count == 0 && s.image_count == 0));
+    if all_tracked && !pruned_snaps.is_empty() {
+        let referenced: HashSet<&str> = manifest
+            .snapshots
+            .iter()
+            .flat_map(|s| s.blob_keys.iter().map(String::as_str))
+            .collect();
+        let mut deleted_blobs = HashSet::new();
+        for old in &pruned_snaps {
+            for key in &old.blob_keys {
+                if !referenced.contains(key.as_str()) && deleted_blobs.insert(key.as_str()) {
+                    let _ = storage.delete(key);
+                }
+            }
+        }
+    }
 
     Ok(BackupResult {
         snapshot: meta,

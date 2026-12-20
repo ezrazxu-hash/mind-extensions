@@ -1,11 +1,116 @@
-use crate::{uuid, Result, INVALID};
+use crate::{atomic_replace, uuid, Result, INVALID};
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
+    io::Write,
     path::{Path, PathBuf},
     time::Duration,
 };
+
+const DPAPI_PREFIX: &str = "dpapi:";
+
+#[cfg(windows)]
+fn dpapi_protect(plain: &str) -> std::result::Result<String, ()> {
+    if plain.is_empty() {
+        return Ok(String::new());
+    }
+    use std::ptr;
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{
+            CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+        },
+    };
+    let bytes = plain.as_bytes();
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: bytes.len().try_into().map_err(|_| ())?,
+        pbData: bytes.as_ptr() as *mut u8,
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptProtectData(
+            &in_blob,
+            ptr::null(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+    if ok == 0 || out_blob.pbData.is_null() {
+        return Err(());
+    }
+    let encrypted = unsafe {
+        let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
+        let encoded = B64.encode(slice);
+        LocalFree(out_blob.pbData as _);
+        encoded
+    };
+    Ok(format!("{DPAPI_PREFIX}{encrypted}"))
+}
+
+#[cfg(windows)]
+fn dpapi_unprotect(stored: &str) -> std::result::Result<String, ()> {
+    let Some(b64) = stored.strip_prefix(DPAPI_PREFIX) else {
+        return Ok(stored.to_owned());
+    };
+    let mut cipher = B64.decode(b64).map_err(|_| ())?;
+    if cipher.is_empty() {
+        return Ok(String::new());
+    }
+    use std::ptr;
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{
+            CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+        },
+    };
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: cipher.len().try_into().map_err(|_| ())?,
+        pbData: cipher.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptUnprotectData(
+            &in_blob,
+            ptr::null_mut(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+    if ok == 0 || out_blob.pbData.is_null() {
+        return Err(());
+    }
+    let plain = unsafe {
+        let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
+        let res = String::from_utf8(slice.to_vec()).map_err(|_| ());
+        LocalFree(out_blob.pbData as _);
+        res
+    }?;
+    Ok(plain)
+}
+
+#[cfg(not(windows))]
+fn dpapi_protect(plain: &str) -> std::result::Result<String, ()> {
+    Ok(plain.to_owned())
+}
+
+#[cfg(not(windows))]
+fn dpapi_unprotect(stored: &str) -> std::result::Result<String, ()> {
+    Ok(stored.strip_prefix(DPAPI_PREFIX).unwrap_or(stored).to_owned())
+}
 
 const UNAVAILABLE: &str = "LIBRARY_UNAVAILABLE";
 fn home() -> PathBuf {
@@ -174,17 +279,59 @@ impl Settings {
             _ => "app",
         }
     }
+    fn secret_fields_mut(&mut self) -> [&mut String; 5] {
+        [
+            &mut self.bark_url,
+            &mut self.llm_api_key,
+            &mut self.backup_s3_access_key,
+            &mut self.backup_s3_secret_key,
+            &mut self.backup_password,
+        ]
+    }
     pub fn load() -> Result<Self> {
         let data = fs::read(home().join("settings.json")).map_err(|_| UNAVAILABLE)?;
-        serde_json::from_slice(&data).map_err(|_| UNAVAILABLE)
+        let mut settings: Self = serde_json::from_slice(&data).map_err(|_| UNAVAILABLE)?;
+        let mut has_legacy_plaintext = false;
+        for field in settings.secret_fields_mut() {
+            if field.is_empty() {
+                continue;
+            }
+            if field.starts_with(DPAPI_PREFIX) {
+                match dpapi_unprotect(field) {
+                    Ok(plain) => *field = plain,
+                    Err(()) => field.clear(),
+                }
+            } else {
+                has_legacy_plaintext = true;
+            }
+        }
+        if has_legacy_plaintext {
+            let _ = settings.save();
+        }
+        Ok(settings)
     }
     pub fn save(&self) -> Result<()> {
+        let mut disk = self.clone();
+        for field in disk.secret_fields_mut() {
+            if !field.is_empty() && !field.starts_with(DPAPI_PREFIX) {
+                *field = dpapi_protect(field).map_err(|_| "WRITE_FAILED")?;
+            }
+        }
+        let payload = serde_json::to_vec_pretty(&disk).map_err(|_| "WRITE_FAILED")?;
         let dir = home();
-        let tmp = dir.join("settings.tmp");
-        fs::create_dir_all(&dir)
-            .and_then(|_| fs::write(&tmp, serde_json::to_vec_pretty(self)?))
-            .and_then(|_| fs::rename(tmp, dir.join("settings.json")))
-            .map_err(|_| "WRITE_FAILED")
+        fs::create_dir_all(&dir).map_err(|_| "WRITE_FAILED")?;
+        let tmp = dir.join(format!("settings.tmp.{}", uuid()));
+        let write_res = fs::File::create(&tmp)
+            .and_then(|mut f| f.write_all(&payload).and_then(|_| f.sync_all()));
+        if write_res.is_err() {
+            let _ = fs::remove_file(&tmp);
+            return Err("WRITE_FAILED");
+        }
+        if atomic_replace(&tmp, &dir.join("settings.json")).is_err() {
+            let _ = fs::remove_file(&tmp);
+            return Err("WRITE_FAILED");
+        }
+        Ok(())
     }
     pub fn open(&self) -> Result<Connection> {
         if self.library_id.is_empty() {
@@ -302,4 +449,23 @@ fn open(path: &Path) -> Result<(Connection, String)> {
         )
         .map_err(|_| UNAVAILABLE)?;
     Ok((db, id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dpapi_round_trip_and_legacy_plaintext() {
+        let secret = "sk-test-secret-12345";
+        let protected = dpapi_protect(secret).expect("dpapi protect");
+        #[cfg(windows)]
+        {
+            assert!(protected.starts_with(DPAPI_PREFIX));
+            assert_ne!(protected, secret);
+        }
+        assert_eq!(dpapi_unprotect(&protected).unwrap(), secret);
+        assert_eq!(dpapi_unprotect("legacy-plain-value").unwrap(), "legacy-plain-value");
+        assert_eq!(dpapi_protect("").unwrap(), "");
+    }
 }

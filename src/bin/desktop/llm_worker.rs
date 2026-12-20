@@ -41,7 +41,12 @@ pub fn start(app: AppHandle) {
             let mut recovered = false;
             let mut report_cooldown: HashMap<&'static str, Instant> = HashMap::new();
             loop {
-                let c = app.state::<Shared>().lock().unwrap().config.clone();
+                let c = app
+                    .state::<Shared>()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .config
+                    .clone();
                 if !recovered {
                     if let Ok(db) = c.open() {
                         let _ = llm::reset_stale_running(&db);

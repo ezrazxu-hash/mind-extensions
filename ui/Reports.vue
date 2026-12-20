@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
-import MarkdownIt from 'markdown-it'
 import { Plus, Copy, Sparkles, ArrowLeft } from 'lucide-vue-next'
+import { renderMarkdown, handleMarkdownClick } from './markdown'
 import {
   call,
   error,
@@ -32,7 +32,6 @@ const emit = defineEmits<{
   openSettings: [tab: 'llm' | 'reminder']
 }>()
 
-const md = new MarkdownIt({ breaks: true })
 const reports = ref<AiReport[]>([])
 const schedules = ref<ReportSchedules>({
   daily: {
@@ -143,6 +142,7 @@ const visibleReports = computed(() =>
   reports.value.filter((r) => periodFilter.value === 'all' || r.period === periodFilter.value),
 )
 const current = computed(() => visibleReports.value.find((r) => r.id === selectedId.value) ?? visibleReports.value[0])
+const currentHtml = computed(() => renderMarkdown(current.value?.content || ''))
 
 const scheduleLines = computed(() => {
   const s = schedules.value
@@ -591,7 +591,11 @@ async function removeReport(rep: AiReport) {
         </div>
 
         <div class="reportPaper">
-          <div class="markdown" v-html="md.render(current.content)"></div>
+          <div
+            class="markdown"
+            v-html="currentHtml"
+            @click="handleMarkdownClick($event, (m) => emit('notify', m))"
+          ></div>
         </div>
 
         <details class="reportSources">

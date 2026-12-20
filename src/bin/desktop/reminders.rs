@@ -1,8 +1,7 @@
 use super::*;
 use std::{
-    io::Write,
-    os::windows::process::CommandExt,
-    process::{Command, Stdio},
+    sync::{Arc, OnceLock},
+    time::Duration,
 };
 use windows::{
     core::{IInspectable, HSTRING},
@@ -11,7 +10,36 @@ use windows::{
     UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager},
 };
 
-const CREATE_NO_WINDOW: u32 = 0x08000000;
+fn bark_agent() -> Result<&'static ureq::Agent> {
+    static AGENT: OnceLock<std::result::Result<ureq::Agent, ()>> = OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            let tls = native_tls::TlsConnector::new().map_err(|_| ())?;
+            Ok(ureq::AgentBuilder::new()
+                .tls_connector(Arc::new(tls))
+                .timeout_connect(Duration::from_secs(10))
+                .timeout_read(Duration::from_secs(10))
+                .timeout_write(Duration::from_secs(10))
+                .build())
+        })
+        .as_ref()
+        .map_err(|_| "BARK_FAILED")
+}
+
+fn escape_xml(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
 
 fn normalize_bark_url(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
@@ -56,35 +84,14 @@ pub fn bark(url: &str, group: &str, title: &str, body: &str) -> Result<()> {
     if !g.is_empty() {
         payload["group"] = json!(g);
     }
-    let mut child = Command::new("curl.exe")
-        .args([
-            "-fsS",
-            "--max-time",
-            "10",
-            "-X",
-            "POST",
-            "-H",
-            "Content-Type: application/json; charset=utf-8",
-            "--data-binary",
-            "@-",
-            &endpoint,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|_| "BARK_FAILED")?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(payload.to_string().as_bytes())
-            .map_err(|_| "BARK_FAILED")?;
-    }
-    let status = child.wait().map_err(|_| "BARK_FAILED")?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("BARK_FAILED")
+    let agent = bark_agent()?;
+    match agent
+        .post(&endpoint)
+        .set("Content-Type", "application/json; charset=utf-8")
+        .send_string(&payload.to_string())
+    {
+        Ok(resp) if (200..300).contains(&resp.status()) => Ok(()),
+        _ => Err("BARK_FAILED"),
     }
 }
 
@@ -97,7 +104,8 @@ pub fn system(app: AppHandle, text: &str) -> windows::core::Result<()> {
     key.set_value("DisplayName", &"拾念")
         .map_err(|_| windows::core::Error::empty())?;
     let doc = XmlDocument::new()?;
-    doc.LoadXml(&HSTRING::from(format!("<toast><visual><binding template=\"ToastGeneric\"><text>拾念</text><text>{text}</text></binding></visual></toast>")))?;
+    let escaped = escape_xml(text);
+    doc.LoadXml(&HSTRING::from(format!("<toast><visual><binding template=\"ToastGeneric\"><text>拾念</text><text>{escaped}</text></binding></visual></toast>")))?;
     let notice = ToastNotification::CreateToastNotification(&doc)?;
     notice.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
         move |_, _| {
@@ -120,7 +128,12 @@ pub fn start(app: AppHandle) {
     static START: std::sync::Once = std::sync::Once::new();
     START.call_once(|| {
         std::thread::spawn(move || loop {
-            let c = app.state::<Shared>().lock().unwrap().config.clone();
+            let c = app
+                .state::<Shared>()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .config
+                .clone();
             if let Ok(db) = c.open() {
                 if let Ok(d) = organize::scan(&db, &c) {
                     if d.total > 0 || d.review {

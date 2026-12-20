@@ -25,7 +25,10 @@ fn status_lock() -> &'static Mutex<BackupStatus> {
 }
 
 pub fn status() -> BackupStatus {
-    status_lock().lock().unwrap().clone()
+    status_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 pub fn wake() {
@@ -38,20 +41,25 @@ fn wait_interval(secs: u64) {
 
 fn update_status(app: &AppHandle, f: impl FnOnce(&mut BackupStatus)) {
     let st = {
-        let mut guard = status_lock().lock().unwrap();
+        let mut guard = status_lock().lock().unwrap_or_else(|e| e.into_inner());
         f(&mut guard);
         guard.clone()
     };
     let _ = app.emit_to("main", "backup_status", st);
 }
 
-pub fn set_running(app: &AppHandle, running: bool) {
-    update_status(app, |st| {
-        st.running = running;
-        if running {
-            st.last_error = None;
+pub fn try_start(app: &AppHandle) -> bool {
+    let st = {
+        let mut guard = status_lock().lock().unwrap_or_else(|e| e.into_inner());
+        if guard.running {
+            return false;
         }
-    });
+        guard.running = true;
+        guard.last_error = None;
+        guard.clone()
+    };
+    let _ = app.emit_to("main", "backup_status", st);
+    true
 }
 
 pub fn mark_backed_up(app: &AppHandle, res: &BackupResult) {
@@ -126,7 +134,12 @@ pub fn start(app: AppHandle) {
             let mut last_attempt: Option<Instant> = None;
 
             loop {
-                let c = app.state::<Shared>().lock().unwrap().config.clone();
+                let c = app
+                    .state::<Shared>()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .config
+                    .clone();
                 let cfg = BackupConfig::from_settings(&c);
 
                 if !checked_remote && cfg.enabled && cfg.is_configured() {
@@ -175,8 +188,12 @@ pub fn start(app: AppHandle) {
                     continue;
                 }
 
+                // Atomically acquire the backup/restore running lock before executing
+                if !try_start(&app) {
+                    wait_interval(30);
+                    continue;
+                }
                 last_attempt = Some(Instant::now());
-                set_running(&app, true);
                 match backup::run_backup(&c, &cfg) {
                     Ok(res) => mark_backed_up(&app, &res),
                     Err(err) => mark_error(&app, err),

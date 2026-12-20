@@ -68,13 +68,17 @@ md.core.ruler.after('inline', 'task_lists', (state) => {
   }
 })
 
+export function isSafeUrl(url: string): boolean {
+  return ALLOWED_PROTOCOLS.test(url.trim())
+}
+
 export function renderMarkdown(src: string): string {
   return md.render(src || '')
 }
 
 export async function openExternalUrl(url: string, onError?: (msg: string) => void) {
   const target = url.trim()
-  if (!ALLOWED_PROTOCOLS.test(target)) return
+  if (!isSafeUrl(target)) return
   try {
     await call('open_url', { url: target })
   } catch (e) {

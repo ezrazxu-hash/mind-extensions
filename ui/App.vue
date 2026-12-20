@@ -40,7 +40,7 @@ import {
   FoldHorizontal,
 } from 'lucide-vue-next'
 import { theme, toggleTheme, toggleSidebar } from './theme'
-import { renderMarkdown, handleMarkdownClick, openExternalUrl } from './markdown'
+import { renderMarkdown, handleMarkdownClick, openExternalUrl, isSafeUrl } from './markdown'
 import {
   call,
   isLlmConfigError,
@@ -1783,12 +1783,14 @@ onMounted(async () => {
       <ReviewPlan v-if="reviewing && !later" :item="item" round :busy="saving" @save="advance" @skip="advance()" />
       <p v-if="item.source.url" class="sourceLink">
         链接　<a
+          v-if="isSafeUrl(item.source.url)"
           :href="item.source.url"
           rel="noopener noreferrer"
           :title="item.source.url"
           @click.prevent="openExternalUrl(item.source.url, notify)"
           >{{ item.source.url }}</a
         >
+        <span v-else :title="item.source.url">{{ item.source.url }}</span>
       </p>
       <p
         v-for="(title, key) in { project: '项目', session_ref: '会话', location: '位置', evidence: '依据' }"

@@ -3,13 +3,10 @@ use chrono::{Duration, SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
-    io::Write,
-    os::windows::process::CommandExt,
-    process::{Command, Stdio},
-    time::Instant,
+    sync::{Arc, OnceLock},
+    time::{Duration as StdDuration, Instant},
 };
 
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 const MAX_ATTEMPTS: i64 = 3;
 const MAX_CONTENT_CHARS: usize = 900;
 const MAX_SUMMARY_CONTENT_CHARS: usize = 3600;
@@ -139,6 +136,23 @@ pub fn resolve_endpoint(
     })
 }
 
+fn http_agent() -> std::result::Result<&'static ureq::Agent, String> {
+    static AGENT: OnceLock<std::result::Result<ureq::Agent, String>> = OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            let tls = native_tls::TlsConnector::new()
+                .map_err(|e| format!("初始化 TLS 失败: {e}"))?;
+            Ok(ureq::AgentBuilder::new()
+                .tls_connector(Arc::new(tls))
+                .timeout_connect(StdDuration::from_secs(10))
+                .timeout_read(StdDuration::from_secs(30))
+                .timeout_write(StdDuration::from_secs(15))
+                .build())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
 pub fn chat_completion(
     endpoint: &ResolvedEndpoint,
     system_prompt: &str,
@@ -154,51 +168,36 @@ pub fn chat_completion(
         "temperature": 0.2,
         "max_tokens": max_tokens
     });
+    let agent = http_agent()?;
     let started = Instant::now();
-    let mut cmd = Command::new("curl.exe");
-    cmd.args([
-        "-sS",
-        "--max-time",
-        "30",
-        "-w",
-        "\n%{http_code}",
-        "-X",
-        "POST",
-        "-H",
-        "Content-Type: application/json; charset=utf-8",
-    ]);
+    let mut req = agent
+        .post(&endpoint.url)
+        .set("Content-Type", "application/json; charset=utf-8");
     if !endpoint.api_key.is_empty() {
-        cmd.args(["-H", &format!("Authorization: Bearer {}", endpoint.api_key)]);
+        req = req.set("Authorization", &format!("Bearer {}", endpoint.api_key));
     }
-    cmd.args(["--data-binary", "@-", &endpoint.url])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW);
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("无法启动 curl.exe: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(payload.to_string().as_bytes())
-            .map_err(|e| format!("写入请求失败: {e}"))?;
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("等待响应失败: {e}"))?;
+    let (status_code, body_str) = match req.send_string(&payload.to_string()) {
+        Ok(resp) => {
+            let code = resp.status();
+            let body = resp
+                .into_string()
+                .map_err(|e| format!("读取响应失败: {e}"))?;
+            (code, body)
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            let body = resp.into_string().unwrap_or_default();
+            (code, body)
+        }
+        Err(ureq::Error::Transport(t)) => {
+            let msg = t.to_string();
+            return Err(if msg.trim().is_empty() {
+                "网络请求失败".to_owned()
+            } else {
+                msg
+            });
+        }
+    };
     let elapsed_ms = started.elapsed().as_millis();
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        return Err(if stderr.is_empty() {
-            "网络请求失败".to_owned()
-        } else {
-            stderr
-        });
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let (body_str, code_str) = stdout.rsplit_once('\n').unwrap_or((&stdout, "0"));
-    let status_code: u16 = code_str.trim().parse().unwrap_or(0);
     let parsed: std::result::Result<Value, _> = serde_json::from_str(body_str.trim());
     if !(200..300).contains(&status_code) {
         let detail = parsed

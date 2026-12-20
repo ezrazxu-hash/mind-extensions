@@ -69,7 +69,7 @@ pub fn attach(db: &Connection, parent: Option<&str>, path: &Path) -> Result<Valu
     let data = read(path)?;
     let kind = kind(&name, &data)?;
     let (title, text) = std::panic::catch_unwind(|| extract(kind, &data)).unwrap_or_default();
-    let tx = db.unchecked_transaction().map_err(db_error)?;
+    let tx = crate::immediate_tx(db)?;
     let id = parent.map(str::to_owned).unwrap_or_else(uuid);
     if parent.is_none() {
         let title = if title.trim().is_empty() {
@@ -118,22 +118,21 @@ fn check_id(s: &str) -> Result<&str> {
 
 fn files(db: &Connection, id: &str) -> Result<Vec<(String, Vec<u8>)>> {
     let mut meta = get(db, id, false)?;
-    let mut parts = vec![(
-        "content.md".to_owned(),
-        meta.as_object_mut()
-            .unwrap()
-            .remove("content")
-            .unwrap()
-            .as_str()
-            .ok_or(INVALID)?
-            .as_bytes()
-            .to_vec(),
-    )];
+    let content = meta
+        .as_object_mut()
+        .ok_or(INVALID)?
+        .remove("content")
+        .ok_or(INVALID)?
+        .as_str()
+        .ok_or(INVALID)?
+        .as_bytes()
+        .to_vec();
+    let mut parts = vec![("content.md".to_owned(), content)];
     if meta["format"] == "image" {
         parts.push(("attachments/flash.png".into(), image_bytes(db, id)?))
     }
     let mut snapshot = false;
-    for a in meta["assets"].as_array_mut().unwrap() {
+    for a in meta["assets"].as_array_mut().ok_or(INVALID)? {
         let aid = check_id(required(a, "id")?)?;
         let path = if !snapshot && a["kind"] == "html" {
             snapshot = true;
@@ -349,7 +348,7 @@ pub fn import(db: &Connection, root: &Path, choices: Option<&Value>) -> Result<V
                 parts.len() == checks.as_object().map_or(0, |o| o.len())
                     && parts.iter().all(|(n, d)| checks[n] == hash(d))
             });
-        let tx = db.unchecked_transaction().map_err(db_error)?;
+        let tx = crate::immediate_tx(db)?;
         let state = if restore(&tx, root, id, checks, exists).is_err() {
             "damaged"
         } else if same {

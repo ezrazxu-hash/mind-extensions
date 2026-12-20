@@ -543,11 +543,20 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 };
             }
             "backup_now" => {
-                backup_worker::set_running(app, true);
-                let res = run_blocking("BACKUP_FAILED", move || {
+                if !backup_worker::try_start(app) {
+                    return Ok(json!({ "ok": false, "error": "已有备份或恢复任务正在进行，请稍后再试" }));
+                }
+                let res = match run_blocking("BACKUP_FAILED", move || {
                     backup::run_backup(&settings_copy, &cfg)
                 })
-                .await?;
+                .await
+                {
+                    Ok(r) => r,
+                    Err(_) => {
+                        backup_worker::mark_error(app, "备份任务意外中断".into());
+                        return Err("BACKUP_FAILED");
+                    }
+                };
                 return match res {
                     Ok(r) => {
                         backup_worker::mark_backed_up(app, &r);
@@ -564,21 +573,38 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     return Err("UNSAVED");
                 }
                 let snap_id = data["snapshot_id"].as_str().map(str::to_owned);
-                backup_worker::set_running(app, true);
-                let res = run_blocking("BACKUP_FAILED", move || {
+                if !backup_worker::try_start(app) {
+                    return Ok(json!({ "ok": false, "error": "已有备份或恢复任务正在进行，请稍后再试" }));
+                }
+                let res = match run_blocking("BACKUP_FAILED", move || {
                     backup::restore_snapshot(&settings_copy, &cfg, snap_id.as_deref())
                 })
-                .await?;
+                .await
+                {
+                    Ok(r) => r,
+                    Err(_) => {
+                        backup_worker::mark_error(app, "恢复任务意外中断".into());
+                        return Err("BACKUP_FAILED");
+                    }
+                };
                 return match res {
                     Ok(r) => {
-                        let mut next = state.lock().unwrap().config.clone();
+                        let mut next = state
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .config
+                            .clone();
                         next.library_id = r.library_id.clone();
-                        let _ = next.save();
+                        if next.save().is_err() {
+                            let msg = "快照已恢复，但保存本地配置失败，请重试或重新选择库目录".to_owned();
+                            backup_worker::mark_error(app, msg.clone());
+                            return Ok(json!({ "ok": false, "error": msg }));
+                        }
                         let fp = next
                             .open()
                             .ok()
                             .and_then(|db| backup::db_fingerprint(&db).ok());
-                        state.lock().unwrap().config = next;
+                        state.lock().unwrap_or_else(|e| e.into_inner()).config = next;
                         backup_worker::mark_restored(app, &r.snapshot_id, fp);
                         let _ = app.emit_to("main", "refresh", ());
                         Ok(json!({ "ok": true, "result": r }))

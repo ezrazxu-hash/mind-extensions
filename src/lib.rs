@@ -34,11 +34,44 @@ fn query_rows<T>(
 pub fn uuid() -> String {
     Uuid::new_v4().to_string()
 }
+
+/// Atomically replace `dest` with `tmp` on Windows without deleting `dest` first.
+pub fn atomic_replace(tmp: &std::path::Path, dest: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let src: Vec<u16> = tmp.as_os_str().encode_wide().chain(Some(0)).collect();
+        let dst: Vec<u16> = dest.as_os_str().encode_wide().chain(Some(0)).collect();
+        let ok = unsafe {
+            MoveFileExW(
+                src.as_ptr(),
+                dst.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(tmp, dest)
+    }
+}
 fn db_error(e: rusqlite::Error) -> &'static str {
     match e.sqlite_error_code() {
         Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => "BUSY",
         _ => "WRITE_FAILED",
     }
+}
+pub(crate) fn immediate_tx(db: &Connection) -> Result<rusqlite::Transaction<'_>> {
+    rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)
+        .map_err(db_error)
 }
 fn fields(v: &Value, allowed: &[&str]) -> Result<()> {
     if v.as_object()
@@ -326,7 +359,7 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
         let comma = if set.is_empty() { "" } else { "," };
         format!("UPDATE item SET revision=revision+1, updated_at=?3{comma}{set}")
     };
-    let tx = db.unchecked_transaction().map_err(db_error)?;
+    let tx = immediate_tx(db)?;
     let mut stmt = tx
         .prepare(&format!(
             "{sql} WHERE id=?1 AND revision=?2 AND {condition}"
