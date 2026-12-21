@@ -793,7 +793,9 @@ header > button svg {
   white-space: nowrap;
 }
 .reuseHeading .filters .smTrigger {
-  flex: 1;
+  flex: 0 1 auto;
+  min-width: 98px;
+  max-width: 156px;
 }
 .searchResetBtn {
   height: 28px;
@@ -901,19 +903,53 @@ h1 {
 
 .listHeading {
   padding: 2px 8px 10px;
+  gap: 8px;
+}
+.listHeading h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.listHeadingActions {
+  gap: 6px;
+  flex: none;
+}
+.listHeadAction {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+  gap: 4px;
+  white-space: nowrap;
+  flex: none;
+}
+.listHeadAction svg {
+  width: 13.5px;
+  height: 13.5px;
+}
+.inboxHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .inboxHeading h2,
 .inboxHeading small {
   white-space: nowrap;
+  flex: none;
+}
+.inboxToolbar {
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .programFilter {
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 58%;
-  margin-left: auto;
+  max-width: 184px;
 }
 .programFilter .smTrigger {
-  width: 100%;
+  max-width: 100%;
 }
 .programFilter .lucide-monitor {
   width: 14px;
@@ -1256,6 +1292,13 @@ article.editExpanded {
   color: var(--m);
   line-height: 1.5;
   margin: 0;
+}
+.metaJump {
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+.metaJump:hover {
+  text-decoration: underline;
 }
 .detailProps {
   gap: 6px;
@@ -1865,10 +1908,21 @@ button.danger:hover {
   border-bottom: 1px solid var(--line);
   margin-bottom: 10px;
 }
-.reviewHead button,
+.reviewHead > button,
 .reviewPlan button {
+  height: 28px;
   font-size: 12.5px;
-  padding: 6px 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  gap: 5px;
+}
+.reviewHead > button svg,
+.reviewPlan button svg {
+  width: 14px;
+  height: 14px;
+}
+.reviewHead > button + button {
+  margin-left: 4px;
 }
 .reviewHead small {
   display: block;
@@ -1972,16 +2026,61 @@ button.danger:hover {
 .reuseHeading {
   padding: 2px 8px 10px;
 }
+.reuseHeading h2,
+.reuseHeading small {
+  white-space: nowrap;
+}
 .reuseHeading p {
-  margin: 6px 0 10px;
+  margin: 3px 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reuseToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+}
+.reuseHeading .reuseActions {
+  gap: 6px;
+  flex: none;
+}
+.reuseHeading .reuseActions button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
+  gap: 5px;
+  white-space: nowrap;
+}
+.reuseHeading .reuseActions button svg {
+  width: 14px;
+  height: 14px;
 }
 .reuseHeading .filters {
-  margin: 10px 0 0;
+  margin: 0;
   gap: 6px;
+  flex: none;
+  max-width: 100%;
 }
 .reuseHeading .filters button {
+  height: 28px;
+  padding: 0 10px;
   font-size: 12.5px;
+  border-radius: 8px;
+  gap: 5px;
   white-space: nowrap;
+}
+.reuseHeading .filters button svg {
+  width: 14px;
+  height: 14px;
+}
+.reuseHeading .filters button.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent-border);
 }
 .reuseBody {
   background: var(--bg-subtle);
@@ -2281,7 +2380,7 @@ body.retrieve {
   grid-column: 2 / -1;
   grid-row: 2;
   display: grid;
-  grid-template-columns: clamp(296px, 27vw, 390px) 1fr;
+  grid-template-columns: var(--list-w) 1fr;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -2296,6 +2395,22 @@ body.retrieve {
   padding: 2px 8px 12px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 8px;
+}
+.reportHead h2 {
+  white-space: nowrap;
+}
+.reportHead > .row button.primary {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+  gap: 4px;
+  white-space: nowrap;
+  flex: none;
+}
+.reportHead > .row button.primary svg {
+  width: 13.5px;
+  height: 13.5px;
 }
 .reportHead .switcher {
   margin: 10px 0 8px;
@@ -2692,4 +2807,312 @@ body.retrieve {
   .card .item b {
     padding-right: 91px;
   }
+}
+
+/* === 项目（Project 聚合） === */
+#projectAddBtn {
+  width: auto;
+  margin: 0;
+  padding: 2px 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--m);
+  border-radius: 6px;
+  gap: 3px;
+}
+#projectAddBtn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+aside #projects button.active {
+  box-shadow: var(--nav-active-shadow);
+}
+.projDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+  margin: 0 2px;
+}
+.sideMutedHint {
+  display: block;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--m);
+}
+.projHeadCard {
+  padding: 12px 12px 10px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  margin-bottom: 10px;
+  box-shadow: var(--card-shadow);
+}
+.projHeadTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.projHeadDesc {
+  font-size: 12.5px;
+  color: var(--m);
+  margin: 6px 0 8px;
+  line-height: 1.55;
+}
+.projHeadStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.projStatPill {
+  font-size: 11.5px;
+  color: var(--text-2);
+  background: var(--bg-subtle);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+.projHeadBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.projHeadBtns button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.projItemRow {
+  position: relative;
+}
+.projItemRow .item {
+  padding-right: 68px;
+}
+.projItemOrder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  color: var(--m);
+  font-size: 11px;
+  font-weight: 600;
+  margin-right: 6px;
+  flex: none;
+}
+.projSortBtns {
+  position: absolute;
+  right: 6px;
+  top: 8px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 2px;
+  box-shadow: var(--shadow-sm);
+}
+.projItemRow:is(:hover, :focus-within) .projSortBtns {
+  opacity: 1;
+  pointer-events: auto;
+}
+.projSortBtns button {
+  padding: 3px 5px;
+  min-width: 22px;
+  height: 22px;
+  font-size: 11px;
+  color: var(--m);
+  border-radius: 5px;
+}
+.projSortBtns button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.projSortBtns button.danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.projChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  border: 1px solid var(--line-strong);
+}
+.projChip:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.projChip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  flex: none;
+}
+.cardProjects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+.cardProjectTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  color: var(--m);
+  border: 1px solid var(--line);
+}
+.cardProjectTag i {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  flex: none;
+}
+.bulkToggleBtn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-elevated);
+  color: var(--text-2);
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--card-shadow);
+  white-space: nowrap;
+  flex: none;
+}
+.bulkToggleBtn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  color: var(--text);
+  border-color: var(--accent-border);
+}
+.bulkToggleBtn.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
+.bulkBar {
+  position: sticky;
+  bottom: 0;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-border);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  z-index: 4;
+  flex-wrap: wrap;
+}
+.bulkBar small {
+  font-weight: 600;
+  color: var(--text);
+}
+.bulkBar button {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.bulkCheck {
+  position: absolute;
+  left: 10px;
+  top: 14px;
+  z-index: 2;
+  width: 16px !important;
+  height: 16px;
+  cursor: pointer;
+}
+.card.bulkItem .item {
+  padding-left: 34px;
+}
+.projectCrumb {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--m);
+  flex-wrap: wrap;
+}
+.projectCrumbLeft {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.projectCrumbBack {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  flex: none;
+}
+.projectCrumbBack:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.projectCrumbTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.projectCrumbNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.projectCrumbNav button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  color: var(--text-2);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+}
+.projectCrumbNav button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--text);
 }

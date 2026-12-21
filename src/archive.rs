@@ -36,6 +36,30 @@ fn extract(kind: &str, data: &[u8]) -> (String, String) {
             String::new(),
             pdf_extract::extract_text_from_mem(data).unwrap_or_default(),
         ),
+        "markdown" => {
+            let text = std::str::from_utf8(data)
+                .unwrap_or_default()
+                .trim_start_matches('\u{feff}')
+                .to_owned();
+            let title = text
+                .lines()
+                .map(str::trim)
+                .find_map(|line| {
+                    let hashes = line.bytes().take_while(|&b| b == b'#').count();
+                    if (1..=6).contains(&hashes) {
+                        let rest = &line[hashes..];
+                        if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+                            let heading = rest.trim().trim_end_matches('#').trim();
+                            if !heading.is_empty() {
+                                return Some(heading.to_owned());
+                            }
+                        }
+                    }
+                    None
+                })
+                .unwrap_or_default();
+            (title, text)
+        }
         _ => Default::default(),
     }
 }
@@ -60,6 +84,14 @@ fn kind(name: &str, data: &[u8]) -> Result<&'static str> {
         {
             return Ok("html");
         }
+    }
+    if matches!(
+        name.to_ascii_lowercase().rsplit('.').next(),
+        Some("md" | "markdown")
+    ) && !data.contains(&0)
+        && std::str::from_utf8(data).is_ok()
+    {
+        return Ok("markdown");
     }
     Err("UNSUPPORTED")
 }

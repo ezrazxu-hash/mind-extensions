@@ -179,7 +179,11 @@ function testBackup() {
 }
 function runBackupNow() {
   return runBackupAction('backup', async () => {
-    const res = await call<BackupRunResult>('backup_now', backupPayload())
+    const remote = backupStatus.value?.remote_newer
+    if (remote && !confirm(
+      `云端最新快照（${formatTime(remote.created_at)} · ${remote.device}）与本地版本不一致。继续会将本地数据设为最新版本，不会合并内容，旧快照按保留数量清理。确定继续？`,
+    )) return
+    const res = await call<BackupRunResult>('backup_now', backupPayload({ confirmed_head: remote?.id }))
     if (res.ok && res.result) {
       const r = res.result
       backupFeedback.value = {
@@ -187,8 +191,9 @@ function runBackupNow() {
         text: `备份完成 · ${r.snapshot.item_count} 条记录 · 快照 ${formatBytes(r.snapshot.db_bytes)} · 新增附件块 ${r.uploaded_blobs}（去重跳过 ${r.skipped_blobs}）· ${r.ms}ms`,
       }
       await loadBackupStatus()
-      await loadSnapshots(true)
+      snapshots.value = r.snapshots
     } else {
+      await loadBackupStatus()
       backupFeedback.value = { ok: false, text: error(res.error || 'BACKUP_FAILED') }
     }
   })
@@ -218,7 +223,7 @@ function loadSnapshots(silent = false) {
 async function restoreSnapshot(snap: BackupSnapshot) {
   if (!info.value || backupBusy.value) return
   const ok = confirm(
-    `确定将本地库恢复到 ${formatTime(snap.created_at)}（${snap.device} · ${snap.item_count} 条记录）？\n\n恢复前会自动在本地库目录留一份当前数据库的备份文件（items.before-restore-*.db），不会静默丢失现有数据。`,
+    `确定将本地库恢复到 ${formatTime(snap.created_at)}（${snap.device} · ${snap.item_count} 条记录）？\n\n恢复前会自动在本地库目录留一份当前数据库的备份文件（items.before-restore-*.db），副本创建失败时会中止恢复。`,
   )
   if (!ok) return
   await runBackupAction('restore', async () => {
@@ -573,7 +578,8 @@ function resetShortcuts() {
               {{ backupFeedback.text }}
             </small>
 
-            <div v-if="backupStatus && (backupStatus.last_backup_at || backupStatus.last_error)" class="llm-queue">
+            <div v-if="backupStatus && (backupStatus.last_backup_at || backupStatus.last_error || backupStatus.remote_newer)" class="llm-queue">
+              <small v-if="backupStatus.remote_newer">云端版本与本地不一致，自动备份已暂停。请查看历史快照或手动备份。</small>
               <small v-if="backupStatus.last_backup_at">
                 最近成功备份：{{ formatTime(backupStatus.last_backup_at) }}
               </small>

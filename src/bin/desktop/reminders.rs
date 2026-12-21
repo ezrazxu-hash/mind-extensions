@@ -134,43 +134,49 @@ pub fn start(app: AppHandle) {
                 .unwrap_or_else(|e| e.into_inner())
                 .config
                 .clone();
-            if let Ok(db) = c.open() {
-                if let Ok(d) = organize::scan(&db, &c) {
-                    if d.total > 0 || d.review {
-                        let _ = app.emit_to("main", "due", (d.total, d.review));
-                        let mut popup = d.popup;
-                        if d.system > 0
-                            && system(app.clone(), &format!("有 {} 条提醒已到期", d.system))
-                                .is_err()
-                        {
-                            popup += d.system;
-                        }
-                        if popup > 0 {
-                            toast(&app, &format!("有 {popup} 条提醒已到期，请打开拾念查看"));
-                        }
-                        if d.total > 0 && c.bark_enabled && !c.bark_url.trim().is_empty() {
-                            let url = c.bark_url.clone();
-                            let group = c.bark_group.clone();
-                            let body = if c.bark_include_body {
-                                let titles = organize::due_titles(&db, 3);
-                                if titles.is_empty() {
-                                    format!("有 {} 条提醒已到期，请打开拾念查看", d.total)
-                                } else if d.total > titles.len() {
-                                    format!(
-                                        "{} 等 {} 条提醒已到期",
-                                        titles.join("；"),
-                                        d.total
-                                    )
-                                } else {
-                                    titles.join("；")
-                                }
-                            } else {
+            let scan_res = with_db(&app, &c, |db| {
+                let d = organize::scan(db, &c)?;
+                let titles = if d.total > 0 && c.bark_enabled && c.bark_include_body {
+                    organize::due_titles(db, 3)
+                } else {
+                    Vec::new()
+                };
+                Ok((d, titles))
+            });
+            if let Ok((d, titles)) = scan_res {
+                if d.total > 0 || d.review {
+                    let _ = app.emit_to("main", "due", (d.total, d.review));
+                    let mut popup = d.popup;
+                    if d.system > 0
+                        && system(app.clone(), &format!("有 {} 条提醒已到期", d.system))
+                            .is_err()
+                    {
+                        popup += d.system;
+                    }
+                    if popup > 0 {
+                        toast(&app, &format!("有 {popup} 条提醒已到期，请打开拾念查看"));
+                    }
+                    if d.total > 0 && c.bark_enabled && !c.bark_url.trim().is_empty() {
+                        let url = c.bark_url.clone();
+                        let group = c.bark_group.clone();
+                        let body = if c.bark_include_body {
+                            if titles.is_empty() {
                                 format!("有 {} 条提醒已到期，请打开拾念查看", d.total)
-                            };
-                            std::thread::spawn(move || {
-                                let _ = bark(&url, &group, "拾念提醒", &body);
-                            });
-                        }
+                            } else if d.total > titles.len() {
+                                format!(
+                                    "{} 等 {} 条提醒已到期",
+                                    titles.join("；"),
+                                    d.total
+                                )
+                            } else {
+                                titles.join("；")
+                            }
+                        } else {
+                            format!("有 {} 条提醒已到期，请打开拾念查看", d.total)
+                        };
+                        std::thread::spawn(move || {
+                            let _ = bark(&url, &group, "拾念提醒", &body);
+                        });
                     }
                 }
             }

@@ -36,7 +36,7 @@ async function transfer(commit: boolean) {
 <template>
   <dialog ref="dialog" @cancel.prevent="!busy && emit('close')">
     <h2>思维存档</h2>
-    <p>将原件保存为独立记录。支持 PNG、JPEG、HTML 和 PDF，单个文件最大 64 MB。</p>
+    <p>将原件保存为独立记录。支持 PNG、JPEG、HTML、PDF 和 Markdown，单个文件最大 64 MB。</p>
     <button class="primary" @click="emit('attach')" :disabled="busy">导入原件</button>
     <button @click="emit('export')" :disabled="busy">导出全部记录</button>
     <button @click="transfer(false)" :disabled="busy">选择存档包目录</button>

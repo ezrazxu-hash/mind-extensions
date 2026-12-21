@@ -38,7 +38,7 @@ const emit = defineEmits<{
 }>()
 
 const area = ref<HTMLTextAreaElement>()
-const renderedHtml = computed(() => renderMarkdown(props.modelValue))
+const renderedHtml = computed(() => (props.mode === 'edit' ? '' : renderMarkdown(props.modelValue)))
 
 function toggleMode(target: 'split' | 'preview') {
   const next: EditorMode = props.mode === target ? 'edit' : target
@@ -250,7 +250,7 @@ function onKeydown(e: KeyboardEvent) {
         :inert="mode === 'edit'"
         @click="handleMarkdownClick($event, (msg) => emit('notify', msg))"
       >
-        <div class="mdPreview">
+        <div v-if="mode !== 'edit'" class="mdPreview">
           <div v-if="modelValue.trim()" class="markdown" v-html="renderedHtml"></div>
           <p v-else class="mdPreviewEmpty">暂无内容，在左侧输入 Markdown 将实时预览渲染效果。</p>
         </div>

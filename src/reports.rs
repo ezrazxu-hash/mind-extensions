@@ -465,29 +465,41 @@ pub fn delete_report(db: &Connection, id: &str) -> Result<()> {
 }
 
 pub fn source_summaries(db: &Connection, ids: &[String]) -> Result<Vec<Value>> {
-    let mut out = Vec::new();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids_json = serde_json::to_string(ids).map_err(|_| "READ_FAILED")?;
     let mut stmt = db
-        .prepare("SELECT id, body, created_at FROM item WHERE id=?1 AND deleted_at IS NULL")
+        .prepare(
+            "SELECT id, body, created_at FROM item
+             WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?1))",
+        )
         .map_err(|_| "READ_FAILED")?;
+    let mut map = std::collections::HashMap::with_capacity(ids.len());
+    let rows = stmt
+        .query_map([&ids_json], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(|_| "READ_FAILED")?;
+    for row in rows {
+        let (iid, body_raw, created_at) = row.map_err(|_| "READ_FAILED")?;
+        let body: Value = serde_json::from_str(&body_raw).unwrap_or_else(|_| json!({}));
+        let entry = json!({
+            "id": iid,
+            "title": display_title(&body, 60),
+            "type": body["type"].as_str().unwrap_or(""),
+            "created_at": created_at
+        });
+        map.insert(iid, entry);
+    }
+    let mut out = Vec::with_capacity(map.len());
     for id in ids {
-        if let Some((iid, body_raw, created_at)) = stmt
-            .query_row([id], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })
-            .optional()
-            .map_err(|_| "READ_FAILED")?
-        {
-            let body: Value = serde_json::from_str(&body_raw).unwrap_or_else(|_| json!({}));
-            out.push(json!({
-                "id": iid,
-                "title": display_title(&body, 60),
-                "type": body["type"].as_str().unwrap_or(""),
-                "created_at": created_at
-            }));
+        if let Some(entry) = map.get(id) {
+            out.push(entry.clone());
         }
     }
     Ok(out)

@@ -589,3 +589,131 @@ fn task_reminders_and_unified_feed() {
     let after = get(&db, key, false).unwrap();
     assert_eq!(after["tasks"][0]["state"], "done");
 }
+
+#[test]
+fn markdown_attachment_round_trip() {
+    let cfg = library();
+    let db = cfg.open().unwrap();
+
+    // 1. Standalone .md import extracts heading as title and full text for search
+    let md1 = "# 项目方案\n\n包含关键检索词：架构演进。";
+    let file1 = cfg.path.join("plan.md");
+    fs::write(&file1, md1).unwrap();
+    let id = archive::attach(&db, None, &file1).unwrap();
+    let id = id.as_str().unwrap();
+    let item = get(&db, id, false).unwrap();
+    assert_eq!(item["title"], "项目方案");
+    assert_eq!(item["assets"][0]["kind"], "markdown");
+    assert_eq!(item["assets"][0]["text"], md1);
+    assert_eq!(
+        list(&db, "all", &json!({"query": "架构演进"})).unwrap()["items"][0]["id"],
+        id
+    );
+
+    // 2. Attach a second .markdown file to the same item (multiple attachments)
+    let md2 = "\u{feff}补充说明：第二份 Markdown 附件。";
+    let file2 = cfg.path.join("notes.markdown");
+    fs::write(&file2, md2).unwrap();
+    archive::attach(&db, Some(id), &file2).unwrap();
+    let item = get(&db, id, false).unwrap();
+    assert_eq!(item["assets"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        list(&db, "all", &json!({"query": "第二份"})).unwrap()["items"][0]["id"],
+        id
+    );
+
+    // 3. Export & import round-trip preserves both markdown attachments
+    let dir = archive::export(&db, &cfg.path, Some(id)).unwrap();
+    let dir = Path::new(dir.as_str().unwrap());
+    let dest = library().open().unwrap();
+    assert_eq!(
+        archive::import(&dest, dir, Some(&json!({}))).unwrap()[0]["state"],
+        "imported"
+    );
+    let restored = get(&dest, id, false).unwrap();
+    assert_eq!(restored["assets"].as_array().unwrap().len(), 2);
+    assert_eq!(restored["assets"][0]["kind"], "markdown");
+    assert_eq!(restored["assets"][1]["kind"], "markdown");
+    assert_eq!(
+        archive::asset(&dest, restored["assets"][0]["id"].as_str().unwrap()).unwrap(),
+        md1.as_bytes()
+    );
+
+    // 4. Binary file disguised as .md is rejected
+    let fake_md = cfg.path.join("fake.md");
+    fs::write(&fake_md, b"\x00\x01\x02\xffbinary").unwrap();
+    assert_eq!(archive::attach(&db, Some(id), &fake_md), Err("UNSUPPORTED"));
+}
+
+#[test]
+fn projects_aggregation_and_ordering() {
+    let cfg = library();
+    let mut db = cfg.open().unwrap();
+
+    let a = capture(&mut db, "manual", json!({"request_id": uuid(), "title":"想法A","content":"内容A","type":"想法"}))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let b = capture(&mut db, "manual", json!({"request_id": uuid(), "title":"问题B","content":"内容B","type":"问题"}))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let c = capture(&mut db, "manual", json!({"request_id": uuid(), "title":"参考C","content":"内容C","type":"参考"}))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Create project with initial items
+    let pid = projects::create_project(
+        &db,
+        &json!({"name":"游戏设计","description":"核心机制推演","color":"#0ea5e9","item_ids":[a, b]}),
+    )
+    .unwrap()["id"]
+    .as_str()
+    .unwrap()
+    .to_owned();
+
+    // Add third item
+    projects::add_items(&db, &json!({"project_id": pid, "item_ids": [c]})).unwrap();
+    let detail = projects::get_project(&db, &pid).unwrap();
+    let ids: Vec<&str> = detail["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec![a.as_str(), b.as_str(), c.as_str()]);
+
+    // Reorder: move c up
+    projects::reorder_item(&db, &json!({"project_id": pid, "item_id": c, "dir": -1})).unwrap();
+    let detail2 = projects::get_project(&db, &pid).unwrap();
+    let ids2: Vec<&str> = detail2["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids2, vec![a.as_str(), c.as_str(), b.as_str()]);
+
+    // Update project metadata and summary
+    projects::update_project(
+        &db,
+        &json!({"id": pid, "name": "游戏设计 V2", "description": "更新简介", "color": "#6366f1"}),
+    )
+    .unwrap();
+    projects::save_summary(&db, &pid, "项目综述内容").unwrap();
+    let list = projects::list_projects(&db).unwrap();
+    assert_eq!(list[0]["name"], "游戏设计 V2");
+    assert_eq!(list[0]["summary"], "项目综述内容");
+    assert_eq!(list[0]["item_count"], 3);
+
+    // Delete project does NOT delete items
+    projects::delete_project(&db, &pid).unwrap();
+    assert!(projects::get_project(&db, &pid).is_err());
+    assert!(get(&db, &a, false).is_ok());
+    assert!(get(&db, &b, false).is_ok());
+    assert!(get(&db, &c, false).is_ok());
+}

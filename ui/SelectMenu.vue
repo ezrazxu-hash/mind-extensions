@@ -335,6 +335,10 @@ function showGroupHeader(index: number) {
   color: var(--text-2);
   justify-content: space-between;
 }
+.smTrigger.variant-filter .smLabel {
+  flex: 1;
+  text-align: left;
+}
 .smTrigger.variant-filter:hover:not(:disabled),
 .smTrigger.variant-filter.open {
   border-color: var(--line-strong);

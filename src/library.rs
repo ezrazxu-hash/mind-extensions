@@ -404,6 +404,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (4, include_str!("llm.sql")),
     (5, include_str!("reports.sql")),
     (6, include_str!("task_reminders.sql")),
+    (7, include_str!("projects.sql")),
 ];
 
 #[cfg(test)]
@@ -415,20 +416,53 @@ pub(crate) fn init_memory_db() -> Connection {
     db
 }
 
+const PERF_INDEXES: &str = "
+CREATE INDEX IF NOT EXISTS idx_item_status_recent ON item(status, created_at DESC, id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_item_stage_recent ON item(stage, created_at DESC, id DESC) WHERE deleted_at IS NULL;
+";
+
+#[derive(Default)]
+pub struct CachedDb {
+    key: Option<(PathBuf, String)>,
+    conn: Option<Connection>,
+}
+
+impl CachedDb {
+    pub fn open(&mut self, settings: &Settings) -> Result<&mut Connection> {
+        if settings.library_id.is_empty() {
+            self.invalidate();
+            return Err(UNAVAILABLE);
+        }
+        let want = (settings.path.clone(), settings.library_id.clone());
+        if self.key.as_ref() != Some(&want) || self.conn.is_none() {
+            let conn = settings.open()?;
+            self.conn = Some(conn);
+            self.key = Some(want);
+        }
+        self.conn.as_mut().ok_or(UNAVAILABLE)
+    }
+
+    pub fn invalidate(&mut self) {
+        self.conn = None;
+        self.key = None;
+    }
+}
+
 fn open(path: &Path) -> Result<(Connection, String)> {
     let db = Connection::open_with_flags(path.join("items.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|_| UNAVAILABLE)?;
-    db.busy_timeout(Duration::from_millis(350))
+    db.busy_timeout(Duration::from_millis(5000))
         .map_err(|_| UNAVAILABLE)?;
     db.pragma_update(None, "foreign_keys", true)
         .map_err(|_| UNAVAILABLE)?;
+    let _ = db.pragma_update(None, "synchronous", "NORMAL");
     if db.is_readonly("main").map_err(|_| UNAVAILABLE)? {
         return Err(UNAVAILABLE);
     }
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|_| UNAVAILABLE)?;
-    if (1..=6).contains(&version) {
+    if (1..=7).contains(&version) {
         db.backup(
             "main",
             path.join(format!("backup-v{version}-{}.db", uuid())),
@@ -443,11 +477,12 @@ fn open(path: &Path) -> Result<(Connection, String)> {
     }
     let id = db
         .query_row(
-            "SELECT id FROM library,pragma_user_version WHERE user_version=7",
+            "SELECT id FROM library,pragma_user_version WHERE user_version=8",
             [],
             |r| r.get(0),
         )
         .map_err(|_| UNAVAILABLE)?;
+    let _ = db.execute_batch(PERF_INDEXES);
     Ok((db, id))
 }
 

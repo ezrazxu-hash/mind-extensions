@@ -61,7 +61,30 @@ struct State {
     warning: String,
 }
 type Shared = Mutex<State>;
+type DbPool = Mutex<shinian::library::CachedDb>;
 static MAIN_SHOWN: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn with_db<T>(
+    app: &AppHandle,
+    c: &Settings,
+    f: impl FnOnce(&mut rusqlite::Connection) -> Result<T>,
+) -> Result<T> {
+    let pool = app.state::<DbPool>();
+    let mut guard = pool.lock().unwrap_or_else(|e| e.into_inner());
+    let db = guard.open(c)?;
+    let res = f(db);
+    if matches!(res, Err("READ_FAILED" | "WRITE_FAILED" | "LIBRARY_UNAVAILABLE")) {
+        guard.invalidate();
+    }
+    res
+}
+
+fn invalidate_db(app: &AppHandle) {
+    app.state::<DbPool>()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .invalidate();
+}
 
 fn window(app: &AppHandle, name: &str) -> WebviewWindow {
     if let Some(w) = app.get_webview_window(name) {
@@ -235,6 +258,8 @@ fn trigger(app: &AppHandle, action: &str) {
                 return;
             }
             let selected = action == "selection";
+            let cfg = s.config.clone();
+            drop(s);
             let anchor = native::flash_anchor(selected);
             if selected {
                 if let Err(msg) = target.copy_selection() {
@@ -245,11 +270,11 @@ fn trigger(app: &AppHandle, action: &str) {
                 Ok(value) => value,
                 Err(msg) => return toast(&app, &format!("未保存：{msg}")),
             };
-            match snapshot.save(&s.config) {
+            match snapshot.save(&cfg) {
                 Ok(saved) => {
                     if snapshot.is_text() {
                         if let Some(id) = saved["id"].as_str() {
-                            llm_worker::enqueue_if_active(&s.config, id);
+                            llm_worker::enqueue_if_active(&cfg, id);
                         }
                     }
                     let _ = app.emit_to("main", "refresh", ());
@@ -257,7 +282,11 @@ fn trigger(app: &AppHandle, action: &str) {
                 }
                 Err(code) => {
                     snapshot.code = code;
-                    s.failed.push(snapshot);
+                    state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .failed
+                        .push(snapshot);
                     toast(&app, "未保存，请从托盘打开待重试");
                 }
             }
@@ -465,12 +494,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         && matches!(op.as_str(), "llm_regenerate_title" | "llm_generate_summary")
     {
         let id = data["id"].as_str().ok_or(INVALID)?.to_owned();
-        let (cfg, endpoint, content, source_app) = {
-            let s = state.lock().unwrap();
+        let (cfg, endpoint) = {
+            let s = state.lock().unwrap_or_else(|e| e.into_inner());
             let c = &s.config;
-            let endpoint = c.llm_endpoint()?;
-            let db = c.open()?;
-            let item = get(&db, &id, false)?;
+            (c.clone(), c.llm_endpoint()?)
+        };
+        let (content, source_app) = with_db(app, &cfg, |db| {
+            let item = get(db, &id, false)?;
             if item["format"] == "image" {
                 return Err("LLM_IMAGE_UNSUPPORTED");
             }
@@ -483,8 +513,8 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 return Err("LLM_EMPTY_CONTENT");
             }
             let source_app = item["source"]["app"].as_str().map(str::to_owned);
-            (c.clone(), endpoint, content, source_app)
-        };
+            Ok((content, source_app))
+        })?;
         let is_title = op == "llm_regenerate_title";
         let result = tauri::async_runtime::spawn_blocking(move || {
             if is_title {
@@ -497,12 +527,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         .map_err(|_| "LLM_FAILED")?;
         return match result {
             Ok(text) => {
-                let db = cfg.open()?;
-                let updated = if is_title {
-                    llm::save_ai_title(&db, &id, &text)?
-                } else {
-                    llm::save_ai_summary(&db, &id, &text)?
-                };
+                let updated = with_db(app, &cfg, |db| {
+                    if is_title {
+                        llm::save_ai_title(db, &id, &text)
+                    } else {
+                        llm::save_ai_summary(db, &id, &text)
+                    }
+                })?;
                 if !updated {
                     return Err("NOT_FOUND");
                 }
@@ -546,8 +577,9 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 if !backup_worker::try_start(app) {
                     return Ok(json!({ "ok": false, "error": "已有备份或恢复任务正在进行，请稍后再试" }));
                 }
+                invalidate_db(app);
                 let res = match run_blocking("BACKUP_FAILED", move || {
-                    backup::run_backup(&settings_copy, &cfg)
+                    backup::run_backup(&settings_copy, &cfg, true, data["confirmed_head"].as_str())
                 })
                 .await
                 {
@@ -558,7 +590,12 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     }
                 };
                 return match res {
-                    Ok(r) => {
+                    Ok(backup::BackupOutcome::Conflict(remote)) => {
+                        backup_worker::mark_checked(app, Some(remote));
+                        Ok(json!({ "ok": false, "error": "云端版本与本地不一致，已暂停。请查看历史快照，或再次点击立即备份并确认。" }))
+                    }
+                    Ok(backup::BackupOutcome::Unchanged) => unreachable!(),
+                    Ok(backup::BackupOutcome::Saved(r)) => {
                         backup_worker::mark_backed_up(app, &r);
                         Ok(json!({ "ok": true, "result": r }))
                     }
@@ -576,6 +613,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 if !backup_worker::try_start(app) {
                     return Ok(json!({ "ok": false, "error": "已有备份或恢复任务正在进行，请稍后再试" }));
                 }
+                invalidate_db(app);
                 let res = match run_blocking("BACKUP_FAILED", move || {
                     backup::restore_snapshot(&settings_copy, &cfg, snap_id.as_deref())
                 })
@@ -600,12 +638,8 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                             backup_worker::mark_error(app, msg.clone());
                             return Ok(json!({ "ok": false, "error": msg }));
                         }
-                        let fp = next
-                            .open()
-                            .ok()
-                            .and_then(|db| backup::db_fingerprint(&db).ok());
                         state.lock().unwrap_or_else(|e| e.into_inner()).config = next;
-                        backup_worker::mark_restored(app, &r.snapshot_id, fp);
+                        backup_worker::mark_restored(app, &r.snapshot_id);
                         let _ = app.emit_to("main", "refresh", ());
                         Ok(json!({ "ok": true, "result": r }))
                     }
@@ -621,21 +655,19 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
     if window.label() == "main" && matches!(op.as_str(), "report_generate" | "report_push_bark") {
         if op == "report_push_bark" {
             let id = data["id"].as_str().ok_or(INVALID)?.to_owned();
-            let (bark_url, bark_group, title, body) = {
-                let s = state.lock().unwrap();
+            let cfg = {
+                let s = state.lock().unwrap_or_else(|e| e.into_inner());
                 let c = &s.config;
                 if !c.bark_enabled || c.bark_url.trim().is_empty() {
                     return Err("BARK_INVALID_URL");
                 }
-                let db = c.open()?;
-                let rep = reports::get_report(&db, &id)?;
-                (
-                    c.bark_url.clone(),
-                    c.bark_group.clone(),
-                    rep.title,
-                    reports::bark_preview(&rep.content),
-                )
+                c.clone()
             };
+            let rep = with_db(app, &cfg, |db| reports::get_report(db, &id))?;
+            let bark_url = cfg.bark_url;
+            let bark_group = cfg.bark_group;
+            let title = rep.title;
+            let body = reports::bark_preview(&rep.content);
             run_blocking("BARK_FAILED", move || {
                 reminders::bark(&bark_url, &bark_group, &title, &body)
             })
@@ -665,21 +697,14 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned);
 
-        let (cfg, endpoint, ctx) = {
-            let s = state.lock().unwrap();
+        let (cfg, endpoint) = {
+            let s = state.lock().unwrap_or_else(|e| e.into_inner());
             let c = &s.config;
-            let endpoint = c.llm_endpoint()?;
-            let db = c.open()?;
-            let ctx = reports::collect_sources(
-                &db,
-                &date_from,
-                &date_to,
-                &types,
-                &tag,
-                include_done_tasks,
-            )?;
-            (c.clone(), endpoint, ctx)
+            (c.clone(), c.llm_endpoint()?)
         };
+        let ctx = with_db(app, &cfg, |db| {
+            reports::collect_sources(db, &date_from, &date_to, &types, &tag, include_done_tasks)
+        })?;
 
         let gen_period = period.clone();
         let gen_from = date_from.clone();
@@ -715,14 +740,16 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     content,
                     created_at: shinian::now(),
                 };
-                let mut db = cfg.open()?;
-                reports::save_report(&db, &rep)?;
-                let mut saved_note_id: Option<String> = None;
-                if auto_save_note {
-                    if let Ok(note_res) = reports::save_report_as_note(&mut db, &rep) {
-                        saved_note_id = note_res["id"].as_str().map(str::to_owned);
+                let saved_note_id = with_db(app, &cfg, |db| {
+                    reports::save_report(db, &rep)?;
+                    if auto_save_note {
+                        Ok(reports::save_report_as_note(db, &rep)
+                            .ok()
+                            .and_then(|v| v["id"].as_str().map(str::to_owned)))
+                    } else {
+                        Ok(None)
                     }
-                }
+                })?;
                 let mut pushed_bark = false;
                 if push_bark && cfg.bark_enabled && !cfg.bark_url.trim().is_empty() {
                     let url = cfg.bark_url.clone();
@@ -747,9 +774,242 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             Err(err) => Ok(json!({ "ok": false, "error": err })),
         };
     }
-    let mut s = state.lock().unwrap();
+    if window.label() == "main"
+        && matches!(
+            op.as_str(),
+            "test_notification"
+                | "test_llm"
+                | "project_ai_summary"
+                | "backup_pick_dir"
+                | "select"
+                | "attach"
+                | "asset"
+                | "export"
+                | "preview_import"
+                | "import"
+                | "copy_image"
+        )
+    {
+        match op.as_str() {
+            "test_notification" => {
+                match data["method"].as_str() {
+                    Some("system") => {
+                        reminders::system(app.clone(), "测试提醒 · 已开启 Windows 通知")
+                            .map_err(|_| "NOTIFICATIONS_OFF")?;
+                    }
+                    Some("popup") => toast(app, "测试提醒 · 拾念桌面浮窗"),
+                    Some("bark") => {
+                        let (url, group) = {
+                            let s = state.lock().unwrap_or_else(|e| e.into_inner());
+                            let c = &s.config;
+                            (
+                                data["url"]
+                                    .as_str()
+                                    .filter(|v| !v.trim().is_empty())
+                                    .unwrap_or(&c.bark_url)
+                                    .to_owned(),
+                                data["group"]
+                                    .as_str()
+                                    .unwrap_or(&c.bark_group)
+                                    .to_owned(),
+                            )
+                        };
+                        run_blocking("BARK_FAILED", move || {
+                            reminders::bark(
+                                &url,
+                                &group,
+                                "拾念 · 测试推送",
+                                "Bark 已连通，提醒到期时将推送到你的 iPhone",
+                            )
+                        })
+                        .await??;
+                    }
+                    _ => return Err(INVALID),
+                }
+                return Ok(Value::Null);
+            }
+            "test_llm" => {
+                let (provider, base_url, model, api_key) = {
+                    let s = state.lock().unwrap_or_else(|e| e.into_inner());
+                    let c = &s.config;
+                    (
+                        data["provider"]
+                            .as_str()
+                            .unwrap_or(&c.llm_provider)
+                            .to_owned(),
+                        data["base_url"]
+                            .as_str()
+                            .unwrap_or(&c.llm_base_url)
+                            .to_owned(),
+                        data["model"].as_str().unwrap_or(&c.llm_model).to_owned(),
+                        data["api_key"]
+                            .as_str()
+                            .unwrap_or(&c.llm_api_key)
+                            .to_owned(),
+                    )
+                };
+                let endpoint = llm::resolve_endpoint(&provider, &base_url, &model, &api_key)?;
+                let res = run_blocking("LLM_FAILED", move || {
+                    llm::chat_completion(
+                        &endpoint,
+                        "You are a helpful assistant.",
+                        "请只回复两个字母：OK",
+                        16,
+                    )
+                    .map(|(reply, ms)| (reply, ms, endpoint.model))
+                })
+                .await?;
+                return match res {
+                    Ok((reply, ms, model)) => Ok(json!({
+                        "ok": true,
+                        "reply": reply.trim(),
+                        "model": model,
+                        "ms": ms
+                    })),
+                    Err(err) => Ok(json!({
+                        "ok": false,
+                        "error": err
+                    })),
+                };
+            }
+            "project_ai_summary" => {
+                let id = data["id"].as_str().ok_or(INVALID)?.to_owned();
+                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
+                if !cfg.llm_enabled {
+                    return Err("LLM_DISABLED");
+                }
+                let endpoint = llm::resolve_endpoint(
+                    &cfg.llm_provider,
+                    &cfg.llm_base_url,
+                    &cfg.llm_model,
+                    &cfg.llm_api_key,
+                )?;
+                let prompt = with_db(app, &cfg, |db| projects::build_summary_prompt(db, &id))?;
+                let res = run_blocking("LLM_FAILED", move || {
+                    projects::generate_ai_summary(&endpoint, &prompt)
+                })
+                .await?;
+                return match res {
+                    Ok(summary) => {
+                        with_db(app, &cfg, |db| projects::save_summary(db, &id, &summary))?;
+                        let _ = app.emit_to("main", "refresh", ());
+                        Ok(json!({ "ok": true, "summary": summary }))
+                    }
+                    Err(err) => Ok(json!({ "ok": false, "error": err })),
+                };
+            }
+            "backup_pick_dir" => {
+                let dir = run_blocking("CANCEL", || rfd::FileDialog::new().pick_folder())
+                    .await?
+                    .ok_or("CANCEL")?;
+                return Ok(json!({ "path": dir.to_string_lossy() }));
+            }
+            "select" => {
+                let (mode, old) = {
+                    let s = state.lock().unwrap_or_else(|e| e.into_inner());
+                    if s.draft || !s.failed.is_empty() {
+                        return Err("UNSAVED");
+                    }
+                    (data["mode"].as_str().ok_or(INVALID)?.to_owned(), s.config.clone())
+                };
+                let path = if mode == "default" {
+                    old.path.clone()
+                } else {
+                    run_blocking("CANCEL", || rfd::FileDialog::new().pick_folder())
+                        .await?
+                        .ok_or("CANCEL")?
+                };
+                invalidate_db(app);
+                let next = run_blocking("LIBRARY_UNAVAILABLE", move || {
+                    old.select(path, if mode == "default" { "create" } else { &mode })
+                })
+                .await??;
+                next.save()?;
+                let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+                s.config = next;
+                s.package = None;
+                return Ok(Value::Null);
+            }
+            "attach" => {
+                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
+                let parent = data["id"].as_str().map(str::to_owned);
+                let app_h = app.clone();
+                return run_blocking("WRITE_FAILED", move || {
+                    let path = rfd::FileDialog::new()
+                        .add_filter(
+                            "原件",
+                            &["png", "jpg", "jpeg", "html", "htm", "pdf", "md", "markdown"],
+                        )
+                        .pick_file()
+                        .ok_or("CANCEL")?;
+                    with_db(&app_h, &cfg, |db| {
+                        archive::attach(db, parent.as_deref(), &path)
+                    })
+                })
+                .await?;
+            }
+            "asset" => {
+                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
+                let id = data["id"].as_str().ok_or(INVALID)?.to_owned();
+                let app_h = app.clone();
+                return run_blocking("READ_FAILED", move || {
+                    let bytes = with_db(&app_h, &cfg, |db| archive::asset(db, &id))?;
+                    Ok(json!(STANDARD.encode(bytes)))
+                })
+                .await?;
+            }
+            "export" => {
+                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
+                let only = data["id"].as_str().map(str::to_owned);
+                let app_h = app.clone();
+                return run_blocking("WRITE_FAILED", move || {
+                    let dir = rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?;
+                    with_db(&app_h, &cfg, |db| {
+                        archive::export(db, &dir, only.as_deref())
+                    })
+                })
+                .await?;
+            }
+            "preview_import" => {
+                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
+                let app_h = app.clone();
+                let (path, report) = run_blocking("READ_FAILED", move || {
+                    let path = rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?;
+                    let report = with_db(&app_h, &cfg, |db| archive::import(db, &path, None))?;
+                    Ok::<_, &'static str>((path, report))
+                })
+                .await??;
+                state.lock().unwrap_or_else(|e| e.into_inner()).package = Some(path);
+                return Ok(report);
+            }
+            "import" => {
+                let (cfg, path) = {
+                    let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+                    (s.config.clone(), s.package.take().ok_or(INVALID)?)
+                };
+                let app_h = app.clone();
+                return run_blocking("WRITE_FAILED", move || {
+                    with_db(&app_h, &cfg, |db| archive::import(db, &path, Some(&data)))
+                })
+                .await?;
+            }
+            "copy_image" => {
+                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
+                let id = data["id"].as_str().ok_or(INVALID)?.to_owned();
+                let app_h = app.clone();
+                run_blocking("CLIPBOARD_FAILED", move || {
+                    let bytes = with_db(&app_h, &cfg, |db| image_bytes(db, &id))?;
+                    clipboard::copy_image(&bytes)
+                })
+                .await??;
+                return Ok(Value::Null);
+            }
+            _ => unreachable!(),
+        }
+    }
+    let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
     if window.label() == "quick" {
-        let mut notify_saved = false;
+        let target = s.target;
         match op.as_str() {
             "save" => {
                 if s.config.source && data["keep"] == true {
@@ -758,41 +1018,46 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     }
                 }
                 data.as_object_mut().ok_or(INVALID)?.remove("keep");
-                capture(&mut s.config.open()?, "quick", data)?;
-                s.draft = false;
+                let cfg = s.config.clone();
+                drop(s);
+                with_db(app, &cfg, |db| capture(db, "quick", data))?;
+                state.lock().unwrap_or_else(|e| e.into_inner()).draft = false;
                 let _ = app.emit_to("main", "refresh", ());
-                notify_saved = true;
+                toast(app, "已保存到收件箱");
             }
-            "hide" => s.draft = data["draft"] == true,
+            "hide" => {
+                s.draft = data["draft"] == true;
+                drop(s);
+            }
             _ => return Err("FORBIDDEN"),
-        }
-        let target = s.target;
-        drop(s);
-        if notify_saved {
-            toast(app, "已保存到收件箱");
         }
         hide_and_restore(&window, target);
         return Ok(Value::Null);
     }
     if window.label() == "retrieve" {
+        if op == "hide" {
+            let target = s.target;
+            drop(s);
+            hide_and_restore(&window, target);
+            return Ok(Value::Null);
+        }
+        let cfg = s.config.clone();
+        let target = s.target;
+        drop(s);
         match op.as_str() {
-            "hide" => {
-                let target = s.target;
-                drop(s);
-                hide_and_restore(&window, target);
-                return Ok(Value::Null);
-            }
             "paste" | "copy_only" => {
-                let db = s.config.open()?;
                 let id = data["id"].as_str().ok_or(INVALID)?;
-                let item = get(&db, id, false)?;
-                let text = item["content"].as_str().ok_or(INVALID)?;
-                copy(text)?;
-                let target = s.target;
+                let text = with_db(app, &cfg, |db| {
+                    let item = get(db, id, false)?;
+                    item["content"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .ok_or(INVALID)
+                })?;
+                copy(&text)?;
                 let do_paste = op == "paste" && target.can_paste();
                 let app = app.clone();
                 let _ = window.hide();
-                drop(s);
                 std::thread::spawn(move || {
                     target.restore();
                     if do_paste && target.paste() {
@@ -803,27 +1068,21 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 });
                 return Ok(Value::Null);
             }
-            "list" => {
-                let db = s.config.open()?;
-                return list(&db, "reuse", &data["params"]);
-            }
+            "list" => return with_db(app, &cfg, |db| list(db, "reuse", &data["params"])),
             "get" => {
-                let db = s.config.open()?;
                 let id = data["id"].as_str().ok_or(INVALID)?;
-                return get(&db, id, false);
+                return with_db(app, &cfg, |db| get(db, id, false));
             }
             "change" => {
                 if data["action"].as_str() != Some("star") {
                     return Err("FORBIDDEN");
                 }
-                let db = s.config.open()?;
-                change(&db, &data)?;
+                with_db(app, &cfg, |db| change(db, &data))?;
                 let _ = app.emit_to("main", "refresh", ());
                 return Ok(Value::Null);
             }
             "create" => {
-                let mut db = s.config.open()?;
-                let created = capture(&mut db, "manual", data)?;
+                let created = with_db(app, &cfg, |db| capture(db, "manual", data))?;
                 let _ = app.emit_to("main", "refresh", ());
                 return Ok(created);
             }
@@ -835,111 +1094,55 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
     }
     let c = &s.config;
     match op.as_str() {
-        "test_notification" => match data["method"].as_str() {
-            Some("system") => {
-                drop(s);
-                reminders::system(app.clone(), "测试提醒 · 已开启 Windows 通知")
-                    .map_err(|_| "NOTIFICATIONS_OFF")?
-            }
-            Some("popup") => {
-                drop(s);
-                toast(app, "测试提醒 · 拾念桌面浮窗");
-            }
-            Some("bark") => {
-                let url = data["url"]
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or(&c.bark_url)
-                    .to_owned();
-                let group = data["group"]
-                    .as_str()
-                    .unwrap_or(&c.bark_group)
-                    .to_owned();
-                drop(s);
-                reminders::bark(&url, &group, "拾念 · 测试推送", "Bark 已连通，提醒到期时将推送到你的 iPhone")?;
-            }
-            _ => return Err(INVALID),
-        },
-        "test_llm" => {
-            let provider = data["provider"]
-                .as_str()
-                .unwrap_or(&c.llm_provider)
-                .to_owned();
-            let base_url = data["base_url"]
-                .as_str()
-                .unwrap_or(&c.llm_base_url)
-                .to_owned();
-            let model = data["model"].as_str().unwrap_or(&c.llm_model).to_owned();
-            let api_key = data["api_key"]
-                .as_str()
-                .unwrap_or(&c.llm_api_key)
-                .to_owned();
-            drop(s);
-            let endpoint = llm::resolve_endpoint(&provider, &base_url, &model, &api_key)?;
-            return match llm::chat_completion(
-                &endpoint,
-                "You are a helpful assistant.",
-                "请只回复两个字母：OK",
-                16,
-            ) {
-                Ok((reply, ms)) => Ok(json!({
-                    "ok": true,
-                    "reply": reply.trim(),
-                    "model": endpoint.model,
-                    "ms": ms
-                })),
-                Err(err) => Ok(json!({
-                    "ok": false,
-                    "error": err
-                })),
-            };
-        }
         "llm_status" => {
-            let db = c.open()?;
-            return llm::queue_stats(&db);
+            let cfg = c.clone();
+            drop(s);
+            return with_db(app, &cfg, |db| llm::queue_stats(db));
         }
         "llm_retry" => {
-            let db = c.open()?;
-            let count = llm::retry_failed(&db)?;
+            let cfg = c.clone();
+            drop(s);
+            let count = with_db(app, &cfg, |db| llm::retry_failed(db))?;
             llm_worker::wake();
             return Ok(json!({ "count": count }));
         }
         "llm_clear_summary" => {
             let id = data["id"].as_str().ok_or(INVALID)?;
-            let db = c.open()?;
-            llm::clear_ai_summary(&db, id)?;
+            let cfg = c.clone();
+            drop(s);
+            with_db(app, &cfg, |db| llm::clear_ai_summary(db, id))?;
             let _ = app.emit_to("main", "refresh", ());
             return Ok(Value::Null);
         }
         "report_list" => {
-            let db = c.open()?;
+            let cfg = c.clone();
+            drop(s);
             let period = data["period"].as_str();
-            let list = reports::list_reports(&db, period)?;
+            let list = with_db(app, &cfg, |db| reports::list_reports(db, period))?;
             return Ok(json!({
                 "reports": list,
-                "schedules": c.report_schedules
+                "schedules": cfg.report_schedules
             }));
         }
         "report_sources" => {
-            let db = c.open()?;
+            let cfg = c.clone();
+            drop(s);
             let ids = str_array(&data["ids"], false);
-            return Ok(json!(reports::source_summaries(&db, &ids)?));
+            return Ok(json!(with_db(app, &cfg, |db| reports::source_summaries(
+                db, &ids
+            ))?));
         }
         "report_preview" => {
-            let db = c.open()?;
+            let cfg = c.clone();
+            drop(s);
             let date_from = data["date_from"].as_str().ok_or(INVALID)?;
             let date_to = data["date_to"].as_str().ok_or(INVALID)?;
             let types = str_array(&data["types"], false);
             let tag = data["tag"].as_str().unwrap_or("");
             let include_done_tasks = data["include_done_tasks"].as_bool().unwrap_or(true);
-            let ctx = reports::collect_sources(
-                &db,
-                date_from,
-                date_to,
-                &types,
-                tag,
-                include_done_tasks,
-            )?;
+            let ctx = with_db(app, &cfg, |db| {
+                reports::collect_sources(db, date_from, date_to, &types, tag, include_done_tasks)
+            })?;
             return Ok(json!({
                 "item_count": ctx.items.len(),
                 "done_task_count": ctx.done_tasks.len()
@@ -947,16 +1150,20 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         }
         "report_delete" => {
             let id = data["id"].as_str().ok_or(INVALID)?;
-            let db = c.open()?;
-            reports::delete_report(&db, id)?;
+            let cfg = c.clone();
+            drop(s);
+            with_db(app, &cfg, |db| reports::delete_report(db, id))?;
             let _ = app.emit_to("main", "reports_updated", ());
             return Ok(Value::Null);
         }
         "report_save_note" => {
             let id = data["id"].as_str().ok_or(INVALID)?;
-            let mut db = c.open()?;
-            let rep = reports::get_report(&db, id)?;
-            let created = reports::save_report_as_note(&mut db, &rep)?;
+            let cfg = c.clone();
+            drop(s);
+            let created = with_db(app, &cfg, |db| {
+                let rep = reports::get_report(db, id)?;
+                reports::save_report_as_note(db, &rep)
+            })?;
             let _ = app.emit_to("main", "refresh", ());
             return Ok(created);
         }
@@ -970,10 +1177,66 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             llm_worker::wake();
             return Ok(json!({ "ok": true }));
         }
-        "backup_pick_dir" => {
+        "project_list" => {
+            let cfg = c.clone();
             drop(s);
-            let dir = rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?;
-            return Ok(json!({ "path": dir.to_string_lossy() }));
+            return with_db(app, &cfg, |db| projects::list_projects(db));
+        }
+        "project_detail" => {
+            let id = data["id"].as_str().ok_or(INVALID)?;
+            let cfg = c.clone();
+            drop(s);
+            return with_db(app, &cfg, |db| projects::get_project(db, id));
+        }
+        "project_create" => {
+            let cfg = c.clone();
+            drop(s);
+            let res = with_db(app, &cfg, |db| projects::create_project(db, &data))?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(res);
+        }
+        "project_update" => {
+            let cfg = c.clone();
+            drop(s);
+            let res = with_db(app, &cfg, |db| projects::update_project(db, &data))?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(res);
+        }
+        "project_delete" => {
+            let id = data["id"].as_str().ok_or(INVALID)?;
+            let cfg = c.clone();
+            drop(s);
+            let res = with_db(app, &cfg, |db| projects::delete_project(db, id))?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(res);
+        }
+        "project_add_items" => {
+            let cfg = c.clone();
+            drop(s);
+            let res = with_db(app, &cfg, |db| projects::add_items(db, &data))?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(res);
+        }
+        "project_remove_item" => {
+            let cfg = c.clone();
+            drop(s);
+            let res = with_db(app, &cfg, |db| projects::remove_item(db, &data))?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(res);
+        }
+        "project_set_item" => {
+            let cfg = c.clone();
+            drop(s);
+            let res = with_db(app, &cfg, |db| projects::set_item_projects(db, &data))?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(res);
+        }
+        "project_reorder" => {
+            let cfg = c.clone();
+            drop(s);
+            let res = with_db(app, &cfg, |db| projects::reorder_item(db, &data))?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(res);
         }
         "backup_status" => {
             drop(s);
@@ -990,48 +1253,46 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             backup_worker::start(app.clone());
         }
         "bootstrap" => {
-            let db = c.open().ok();
-            let info = info_json(&s, db.is_some());
-            if let Some(db) = db {
-                let overview = organize::run(&db, "overview", &Value::Null)?;
-                let mut page = list(&db, "inbox", &json!({}))?;
-                page["programs"] = json!(inbox_sources(&db)?);
-                let detail = if let Some(first_id) = page["items"]
-                    .as_array()
-                    .and_then(|arr| arr.first())
-                    .and_then(|item| item["id"].as_str())
-                {
-                    Some(get_item_with_image(&db, first_id, false)?)
-                } else {
-                    None
-                };
+            let cfg = c.clone();
+            let mut info = info_json(&s, false);
+            drop(s);
+            let ready = with_db(app, &cfg, |_| Ok(())).is_ok();
+            info["ready"] = json!(ready);
+            if ready {
+                let (overview, page, detail, latest) = with_db(app, &cfg, |db| {
+                    let overview = organize::run(db, "overview", &Value::Null)?;
+                    let mut page = list(db, "inbox", &json!({}))?;
+                    page["programs"] = json!(inbox_sources(db)?);
+                    let detail = if let Some(first_id) = page["items"]
+                        .as_array()
+                        .and_then(|arr| arr.first())
+                        .and_then(|item| item["id"].as_str())
+                    {
+                        Some(get_item_with_image(db, first_id, false)?)
+                    } else {
+                        None
+                    };
+                    let latest: Option<i64> = db
+                        .query_row("SELECT max(rowid) FROM item", [], |r| r.get(0))
+                        .unwrap_or(None);
+                    Ok((overview, page, detail, latest))
+                })?;
                 return Ok(json!({
                     "info": info,
                     "overview": overview,
                     "page": page,
-                    "detail": detail
+                    "detail": detail,
+                    "latest": latest
                 }));
             }
             return Ok(json!({ "info": info }));
         }
-        "info" => return Ok(info_json(&s, c.open().is_ok())),
-        "select" => {
-            if s.draft || !s.failed.is_empty() {
-                return Err("UNSAVED");
-            }
-            let mode = data["mode"].as_str().ok_or(INVALID)?.to_owned();
-            let old = c.clone();
+        "info" => {
+            let cfg = c.clone();
+            let mut info = info_json(&s, false);
             drop(s);
-            let path = if mode == "default" {
-                old.path.clone()
-            } else {
-                rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?
-            };
-            let next = old.select(path, if mode == "default" { "create" } else { &mode })?;
-            next.save()?;
-            let mut s = state.lock().unwrap();
-            s.config = next;
-            s.package = None;
+            info["ready"] = json!(with_db(app, &cfg, |_| Ok(())).is_ok());
+            return Ok(info);
         }
         "folder" => {
             std::process::Command::new("explorer.exe")
@@ -1127,77 +1388,48 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             let _ = window.hide();
         }
         _ => {
-            let mut db = c.open()?;
-            match op.as_str() {
-                "attach" => {
-                    drop(s);
-                    let path = rfd::FileDialog::new()
-                        .add_filter("原件", &["png", "jpg", "jpeg", "html", "htm", "pdf"])
-                        .pick_file()
-                        .ok_or("CANCEL")?;
-                    return archive::attach(&db, data["id"].as_str(), &path);
-                }
-                "asset" => {
-                    return Ok(json!(STANDARD.encode(archive::asset(
-                        &db,
-                        data["id"].as_str().ok_or(INVALID)?
-                    )?)))
-                }
-                "export" => {
-                    drop(s);
-                    let dir = rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?;
-                    return archive::export(&db, &dir, data["id"].as_str());
-                }
-                "preview_import" => {
-                    drop(s);
-                    let path = rfd::FileDialog::new().pick_folder().ok_or("CANCEL")?;
-                    let report = archive::import(&db, &path, None)?;
-                    state.lock().unwrap().package = Some(path);
-                    return Ok(report);
-                }
-                "import" => {
-                    return archive::import(&db, &s.package.take().ok_or(INVALID)?, Some(&data))
-                }
-                "latest" => {
-                    return db
-                        .query_row("SELECT max(rowid) FROM item", [], |r| {
-                            r.get::<_, Option<i64>>(0)
-                        })
-                        .map(|id| json!(id))
-                        .map_err(|_| "READ_FAILED")
-                }
+            let cfg = c.clone();
+            drop(s);
+            return with_db(app, &cfg, |db| match op.as_str() {
+                "latest" => db
+                    .query_row("SELECT max(rowid) FROM item", [], |r| {
+                        r.get::<_, Option<i64>>(0)
+                    })
+                    .map(|id| json!(id))
+                    .map_err(|_| "READ_FAILED"),
                 "list" => {
                     let view = data["view"].as_str().ok_or(INVALID)?;
                     let params = &data["params"];
-                    let mut page = list(&db, view, params)?;
+                    let mut page = list(db, view, params)?;
                     if params["cursor"].is_null()
                         && params["query"].as_str().unwrap_or("").is_empty()
                     {
                         if view == "inbox" {
-                            page["programs"] = json!(inbox_sources(&db)?);
+                            page["programs"] = json!(inbox_sources(db)?);
                         } else if view == "all" {
-                            page["programs"] = json!(all_sources(&db)?);
+                            page["programs"] = json!(all_sources(db)?);
                         }
                     }
-                    return Ok(page);
+                    Ok(page)
                 }
-                "sources" => return Ok(json!(sources(&db)?)),
+                "sources" => Ok(json!(sources(db)?)),
                 "get" => {
                     let id = data["id"].as_str().ok_or(INVALID)?;
-                    return get_item_with_image(&db, id, data["trash"] == true);
-                }
-                "copy_image" => {
-                    clipboard::copy_image(&image_bytes(&db, data["id"].as_str().ok_or(INVALID)?)?)?
+                    get_item_with_image(db, id, data["trash"] == true)
                 }
                 "copy_item" => {
                     let id = data["id"].as_str().ok_or(INVALID)?;
-                    let item = get(&db, id, false)?;
+                    let item = get(db, id, false)?;
                     copy(item["content"].as_str().ok_or(INVALID)?)?;
+                    Ok(Value::Null)
                 }
-                "create" => return capture(&mut db, "manual", data),
-                "change" => change(&db, &data)?,
-                _ => return organize::run(&db, &op, &data),
-            }
+                "create" => capture(db, "manual", data),
+                "change" => {
+                    change(db, &data)?;
+                    Ok(Value::Null)
+                }
+                _ => organize::run(db, &op, &data),
+            });
         }
     }
     Ok(Value::Null)
@@ -1210,6 +1442,7 @@ fn main() {
             config: config.clone(),
             ..Default::default()
         }))
+        .manage(DbPool::default())
         .invoke_handler(tauri::generate_handler![call])
         .plugin(tauri_plugin_single_instance::init(|a, _, _| {
             show(&window(a, "main"))

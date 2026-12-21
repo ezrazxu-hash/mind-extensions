@@ -38,6 +38,21 @@ export type Detail = Summary & {
   channel: string
   context: Record<string, string>
 }
+export type Project = {
+  id: string
+  name: string
+  description: string
+  color: string
+  summary: string
+  item_count: number
+  item_ids: string[]
+  created_at: string
+  updated_at: string
+}
+export type ProjectDetail = {
+  project: Project
+  items: Detail[]
+}
 export type Info = {
   config: {
     path: string
@@ -109,6 +124,8 @@ const messages: Record<string, string> = {
   LLM_NO_KEY: '请填写 API Key / Token',
   LLM_INVALID_URL: 'API 地址格式不正确，请填写 http:// 或 https:// 开头的地址',
   LLM_NO_MODEL: '请填写模型名称',
+  LLM_DISABLED: '请先在设置中启用 LLM 能力',
+  INVALID_PROJECT: '项目名称需为 1–48 个字符',
   LLM_IMAGE_UNSUPPORTED: '图片记录暂不支持 AI 生成标题或总结',
   LLM_EMPTY_CONTENT: '当前记录没有可分析的正文内容',
   LLM_FAILED: 'AI 生成失败，请稍后重试',
@@ -118,7 +135,7 @@ const messages: Record<string, string> = {
   DUPLICATE_TAG: '标签名已存在',
   INVALID_TAG: '标签需为 1–32 个字符，不能含逗号',
   FILE_LIMIT: '请选择不超过 64 MB 的普通文件',
-  UNSUPPORTED: '请选择 PNG、JPEG、HTML 或 PDF 原件',
+  UNSUPPORTED: '请选择 PNG、JPEG、HTML、PDF 或 Markdown 原件',
   EMPTY: '没有可导出的记录',
   REVIEW_DATE: '请选择明天或之后的日期',
   PAST_DUE: '请选择未来时间',
@@ -158,7 +175,8 @@ export const cleanTag = (s: string) =>
 export const tagKey = (s: string) => cleanTag(s).replace(/[A-Z]/g, (c) => c.toLowerCase())
 
 export type PlanKind = 'tasks' | 'reminders' | 'starred'
-export const planNames = { tasks: '新建待办', reminders: '新建提醒', starred: '添加重点关注' }
+export const planNames: Record<PlanKind, string> = { tasks: '新建待办', reminders: '新建提醒', starred: '添加重点关注' }
+export const planButtonNames: Record<PlanKind, string> = { tasks: '新建待办', reminders: '新建提醒', starred: '添加关注' }
 export const methods: Record<string, string> = {
   app: '仅应用内',
   popup: '应用内 + 桌面浮窗',
@@ -376,6 +394,7 @@ export type BackupRunResult = {
   ok: boolean
   result?: {
     snapshot: BackupSnapshot
+    snapshots: BackupSnapshot[]
     uploaded_blobs: number
     skipped_blobs: number
     pruned: number

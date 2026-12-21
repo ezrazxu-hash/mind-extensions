@@ -245,7 +245,11 @@ kbd{font:11.5px ui-sans-serif,'Segoe UI',sans-serif;border:1px solid var(--line-
 h2,h3,h1,p{margin:0}
 h2{font-size:16px;font-weight:650;letter-spacing:-.01em}
 h1{font-size:clamp(22px,2vw,28px);font-weight:650;line-height:1.38;margin:18px 0 12px;letter-spacing:-.02em;color:var(--text)}
-.listHeading{padding:2px 8px 10px}
+.listHeading{padding:2px 8px 10px;gap:8px}
+.listHeading h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.listHeadingActions{gap:6px;flex:none}
+.listHeadAction{height:28px;padding:0 10px;font-size:12px;border-radius:8px;gap:4px;white-space:nowrap;flex:none}
+.listHeadAction svg{width:13.5px;height:13.5px}
 .item{display:block;text-align:left;width:100%;padding:12px 13px;border-radius:12px;margin:5px 0;color:var(--text);background:var(--bg-card);border:1px solid var(--line);box-shadow:var(--card-shadow);transition:background .14s,border-color .14s,box-shadow .14s,transform .14s}
 .item:hover{background:var(--bg-elevated);border-color:var(--line-strong);box-shadow:var(--card-hover-shadow)}
 .item.chosen{background:var(--bg-item-chosen);border-color:var(--accent-border);box-shadow:var(--card-chosen-shadow)}
@@ -324,13 +328,15 @@ button.destructive:hover{opacity:.9}
 .preferences .grow{flex:1;min-width:0}
 #prefError{color:var(--danger);margin-top:10px}
 @media(max-width:540px){.prefTabs button{padding:6px}.preferences .grow{flex-basis:100%}.preferences .row{flex-wrap:wrap}}
-.programFilter{position:relative;min-width:0;max-width:58%;margin-left:auto;color:var(--m);gap:0}
-.programFilter svg{position:absolute;left:10px;width:15px;pointer-events:none}
-.programFilter select{width:100%;padding:5px 8px 5px 30px;font-size:12.5px;cursor:pointer;text-overflow:ellipsis;background:var(--bg-subtle);border-color:var(--line);border-radius:8px}
+.inboxHeading{display:flex;flex-direction:column;gap:8px}
+.inboxToolbar{justify-content:space-between;gap:8px}
+.programFilter{position:relative;flex:0 1 auto;min-width:0;max-width:184px;color:var(--m);gap:0}
+.programFilter svg{position:absolute;left:10px;width:14px;height:14px;pointer-events:none}
+.programFilter select{max-width:100%;height:28px;padding:0 8px 0 28px;font-size:12.5px;cursor:pointer;text-overflow:ellipsis;background:var(--bg-subtle);border-color:var(--line);border-radius:8px}
 .programFilter select:hover{border-color:var(--line-strong)}
 .programFilter.filtered{background:var(--accent-soft);color:var(--accent);border-radius:8px}
 .programFilter.filtered select{background:transparent;border-color:transparent;font-weight:600;color:var(--accent)}
-.inboxHeading h2,.inboxHeading small{white-space:nowrap}
+.inboxHeading h2,.inboxHeading small{white-space:nowrap;flex:none}
 .card .item{padding:12px 13px;min-height:78px}
 .card .item b{padding-right:62px;width:100%}
 .card .item>.row{margin-top:5px}
@@ -365,7 +371,8 @@ button.destructive:hover{opacity:.9}
 .tagLine.muted>:first-child{padding-left:10px;color:var(--m);font-weight:500}
 .tagLine button{padding:6px 10px}
 .reviewHead{padding:2px 8px 14px;border-bottom:1px solid var(--line);margin-bottom:10px}
-.reviewHead button,.reviewPlan button{font-size:12.5px;padding:6px 10px}
+.reviewHead>button,.reviewPlan button{height:28px;font-size:12.5px;padding:0 10px;border-radius:8px;gap:5px}
+.reviewHead>button svg,.reviewPlan button svg{width:14px;height:14px}
 .reviewHead small{display:block;line-height:1.7;margin:6px 0}
 .switcher{display:flex;padding:3px;background:var(--bg-track);border-radius:10px;margin-bottom:12px;gap:2px}
 .switcher button{flex:1;font-size:12.5px;padding:6px 8px;border-radius:8px;color:var(--m)}
@@ -398,8 +405,10 @@ body.managing #list,body.managing #detail,#manager[hidden]{display:none!importan
 .reuseEntry .copyFast{position:absolute;right:8px;bottom:8px;background:var(--bg-subtle);border:1px solid var(--line);color:var(--text);padding:4px 9px;font-size:12px;border-radius:999px}
 .reuseEntry .copyFast:hover{background:var(--btn-primary-bg);color:var(--btn-primary-text)}
 .reuseEntry .item time{margin-right:48px}.reuseEntry .item .line{margin-right:-45px}
-.reuseHeading{padding:2px 8px 10px}.reuseHeading p{margin:6px 0 10px}.reuseHeading .filters{margin:10px 0 0;gap:6px}
-.reuseHeading .filters select{flex:1}.reuseHeading .filters button{font-size:12.5px;white-space:nowrap}
+.reuseHeading{padding:2px 8px 10px}.reuseHeading h2,.reuseHeading small{white-space:nowrap}.reuseHeading p{margin:3px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reuseToolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 10px}
+.reuseHeading .reuseActions{gap:6px;flex:none}.reuseHeading .reuseActions button{height:28px;padding:0 10px;font-size:12.5px;border-radius:8px;gap:5px;white-space:nowrap}.reuseHeading .reuseActions button svg{width:14px;height:14px}
+.reuseHeading .filters{margin:0;gap:6px;flex:none;max-width:100%}.reuseHeading .filters select{flex:0 1 auto;min-width:98px;max-width:156px;height:28px;padding:0 8px 0 10px;font-size:12.5px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--line);color:var(--text-2)}.reuseHeading .filters button{height:28px;padding:0 10px;font-size:12.5px;border-radius:8px;gap:5px;white-space:nowrap}.reuseHeading .filters button svg{width:14px;height:14px}.reuseHeading .filters button.active{background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-border)}
 .reuseBody{background:var(--bg-subtle);border:1px solid var(--line);border-radius:14px;padding:18px 20px;font:14px/1.85 ui-sans-serif,'Segoe UI','Microsoft YaHei',sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:20px 0;color:var(--text)}
 .reuseBanner{margin:15px 0 0;padding:12px 15px;border:1px solid var(--line);border-radius:12px;background:var(--bg-subtle)}
 .actions{gap:4px;margin:6px 0}.actions button,.actions select{font-size:12.5px;padding:6px 9px}.actions .pill{overflow-wrap:anywhere}
@@ -498,6 +507,9 @@ small.ok{color:var(--accent)}
 .exchangeRow:last-child{border-bottom:0}
 /* AI Reports workspace & category chips */
 .reportHead{padding:2px 8px 12px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.reportHead h2{white-space:nowrap}
+.reportHead>.row button.primary{height:28px;padding:0 10px;font-size:12px;border-radius:8px;gap:4px;white-space:nowrap;flex:none}
+.reportHead>.row button.primary svg{width:13.5px;height:13.5px}
 .reportHead .switcher{margin:10px 0 8px}
 .reportScheduleStrip{padding:10px 12px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--line);display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .reportScheduleStrip small{line-height:1.5}
@@ -667,6 +679,103 @@ small.ok{color:var(--accent)}
 .rmFootInfo{font-size:12px;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rmFootBtn{height:28px;padding:0 10px;font-size:12px;font-weight:500;color:var(--text);border-radius:999px;flex:none}
 .rmFootBtn:hover{background:var(--bg-hover)}
+/* === 项目 / 专题聚合 === */
+#groupAddBtn{width:auto;margin:0;padding:2px 7px;font-size:11.5px;font-weight:500;color:var(--m);border-radius:6px;gap:3px}
+#groupAddBtn:hover{background:var(--bg-hover);color:var(--text)}
+aside #groups button.active{box-shadow:var(--nav-active-shadow)}
+.groupDot{width:9px;height:9px;border-radius:3px;flex:none;margin:0 3px}
+.groupChip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;border-radius:999px;padding:2px 9px;background:var(--bg-subtle);color:var(--text-2);border:1px solid var(--line-strong)}
+.groupChip:hover{border-color:var(--accent-border);color:var(--accent-ink);background:var(--accent-soft)}
+.groupChip i{width:7px;height:7px;border-radius:2px;flex:none}
+.cardGroups{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px}
+.cardGroupTag{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:1px 6px;border-radius:5px;background:var(--bg-subtle);color:var(--m);border:1px solid var(--line)}
+.cardGroupTag i{width:6px;height:6px;border-radius:2px;flex:none}
+.groupHeadCard{padding:12px 12px 10px;border-radius:12px;background:var(--bg-card);border:1px solid var(--line);margin-bottom:10px;box-shadow:var(--card-shadow)}
+.groupHeadTitle{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--text)}
+.groupHeadDesc{font-size:12.5px;color:var(--m);margin:6px 0 8px;line-height:1.55}
+.groupHeadStats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.groupStatPill{font-size:11.5px;color:var(--text-2);background:var(--bg-subtle);padding:2px 8px;border-radius:999px;border:1px solid var(--line)}
+.groupHeadBtns{display:flex;flex-wrap:wrap;gap:6px}
+.groupHeadBtns button{height:28px;padding:0 10px;font-size:12px;border-radius:8px}
+.groupItemRow{position:relative}
+.groupItemRow .item{padding-right:66px}
+.groupItemOrder{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:5px;background:var(--bg-subtle);color:var(--m);font-size:11px;font-weight:600;margin-right:6px;flex:none}
+.groupSortBtns{position:absolute;right:6px;top:8px;display:flex;gap:2px;opacity:0;pointer-events:none;transition:opacity .14s;background:var(--bg-elevated);border:1px solid var(--line);border-radius:7px;padding:2px;box-shadow:var(--shadow-sm)}
+.groupItemRow:is(:hover,:focus-within) .groupSortBtns{opacity:1;pointer-events:auto}
+.groupSortBtns button{padding:3px 5px;min-width:22px;height:22px;font-size:11px;color:var(--m);border-radius:5px}
+.groupSortBtns button:hover{background:var(--bg-hover);color:var(--text)}
+.groupSortBtns button.danger:hover{background:var(--danger-soft);color:var(--danger)}
+.groupWorkspace{display:flex;flex-direction:column;gap:16px}
+.groupTopBar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.projectCrumb{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;margin-bottom:12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--line);font-size:12.5px;color:var(--m);flex-wrap:wrap}
+.projectCrumbLeft{display:flex;align-items:center;gap:7px;min-width:0;flex:1}
+.projectCrumbBack{height:26px;padding:0 9px;font-size:12px;font-weight:600;border-radius:7px;background:var(--bg-elevated);border:1px solid var(--line-strong);color:var(--text);flex:none}
+.projectCrumbBack:hover{border-color:var(--accent-border);color:var(--accent-ink);background:var(--accent-soft)}
+.projectCrumbTitle{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--text-2);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.projectCrumbNav{display:inline-flex;align-items:center;gap:4px;flex:none}
+.projectCrumbNav button{height:24px;padding:0 8px;font-size:12px;border-radius:6px;color:var(--text-2);background:var(--bg-elevated);border:1px solid var(--line)}
+.projectCrumbNav button:hover:not(:disabled){border-color:var(--line-strong);color:var(--text)}
+.segSwitch{display:inline-flex;gap:2px;padding:3px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--line)}
+.segSwitch button{height:28px;padding:0 11px;font-size:12.5px;font-weight:500;color:var(--m);border-radius:6px;border:1px solid transparent}
+.segSwitch button:hover:not(.active){color:var(--text);background:var(--bg-hover)}
+.segSwitch button.active{background:var(--bg-active);color:var(--accent-ink);border-color:var(--line);box-shadow:var(--shadow-sm);font-weight:600}
+.groupHero{padding:18px 20px;border-radius:14px;background:var(--ai-bg);border:1px solid var(--accent-border)}
+.groupHeroTop{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.groupHero h1{margin:0 0 6px;font-size:21px;display:flex;align-items:center;gap:10px}
+.groupHeroBadge{width:12px;height:12px;border-radius:4px;flex:none}
+.groupHero p{font-size:13.5px;color:var(--text-2);line-height:1.65;margin:0}
+.groupMetrics{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.groupMetric{font-size:12px;color:var(--text-2);background:var(--bg-elevated);border:1px solid var(--line);padding:3px 10px;border-radius:999px}
+.groupAiBox{margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--line);font-size:13px;line-height:1.7;color:var(--text-2)}
+.groupAiBox b{display:flex;align-items:center;gap:6px;color:var(--accent-ink);font-size:12.5px;margin-bottom:6px}
+.docFlow{display:flex;flex-direction:column;gap:12px;position:relative}
+.docFlowCard{display:grid;grid-template-columns:28px 1fr;gap:12px;padding:15px 16px;border-radius:12px;background:var(--bg-card);border:1px solid var(--line);box-shadow:var(--card-shadow);transition:border-color .14s,box-shadow .14s}
+.docFlowCard:hover{border-color:var(--accent-border);box-shadow:var(--card-hover-shadow)}
+.docFlowIdx{width:26px;height:26px;border-radius:8px;background:var(--accent-soft);color:var(--accent-ink);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:2px}
+.docFlowHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.docFlowHead b{font-size:15px;color:var(--text);cursor:pointer}
+.docFlowHead b:hover{color:var(--accent-ink);text-decoration:underline}
+.docFlowBody{font-size:13.5px;line-height:1.75;color:var(--text-2);white-space:pre-wrap}
+.docFlowNote{margin-top:8px;padding:8px 11px;border-radius:8px;background:var(--note-bg);border-left:3px solid var(--accent);font-size:12.5px;color:var(--text-2)}
+.docFlowFoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--m);flex-wrap:wrap}
+.docFlowFoot button{padding:3px 9px;font-size:12px;border-radius:7px}
+.boardGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;align-items:start}
+.boardCol{padding:12px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.boardColHead{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:650;color:var(--text-2);padding:0 2px 4px;border-bottom:1px solid var(--line)}
+.boardCard{padding:11px 12px;border-radius:10px;background:var(--bg-card);border:1px solid var(--line);cursor:pointer;transition:border-color .14s,transform .12s}
+.boardCard:hover{border-color:var(--accent-border);transform:translateY(-1px)}
+.boardCard b{display:block;font-size:13.5px;color:var(--text);margin-bottom:4px;line-height:1.4}
+.boardCard p{font-size:12px;color:var(--m);line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.boardCardMeta{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:11.5px;color:var(--m)}
+.groupSubSection{padding:14px 16px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--line)}
+.groupSubSection h3{font-size:13px;font-weight:650;color:var(--text-2);margin:0 0 10px;display:flex;align-items:center;gap:6px}
+.bulkToggleBtn{height:28px;padding:0 10px;font-size:12px;font-weight:500;background:var(--bg-elevated);color:var(--text-2);border-radius:8px;border:1px solid var(--line-strong);box-shadow:var(--card-shadow);white-space:nowrap;flex:none}
+.bulkToggleBtn:hover:not(:disabled){background:var(--bg-subtle);color:var(--text);border-color:var(--accent-border)}
+.bulkToggleBtn.active{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border);font-weight:600}
+.bulkBar{position:sticky;bottom:0;margin-top:10px;padding:9px 11px;border-radius:11px;background:var(--bg-elevated);border:1px solid var(--accent-border);box-shadow:var(--shadow-md);display:flex;align-items:center;justify-content:space-between;gap:6px;z-index:4;flex-wrap:wrap}
+.bulkBar small{font-weight:600;color:var(--text)}
+.bulkBar button{height:28px;padding:0 9px;font-size:12px;border-radius:7px}
+.bulkCheck{position:absolute;left:10px;top:14px;z-index:2;width:16px!important;height:16px;cursor:pointer}
+.entry.bulkItem .item{padding-left:34px}
+.colorSwatches{display:flex;gap:8px;margin-top:6px}
+.colorSwatch{width:24px;height:24px;border-radius:7px;padding:0!important;border:2px solid transparent}
+.colorSwatch.active{border-color:var(--text);transform:scale(1.1)}
+.pickerList{max-height:240px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin:10px 0;padding:2px}
+.pickerRow{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg-subtle);cursor:pointer;margin:0}
+.pickerRow:hover{border-color:var(--accent-border)}
+.pickerRow input{width:auto;margin:0;flex:none}
+.pickerRow span{font-size:13px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.pickerRow small{flex:none}
+.assetSection{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}
+.assetSecHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.assetSecTitle{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--m)}
+.assetFoldCard{border:1px solid var(--line);border-radius:9px;background:var(--bg-card);overflow:hidden;margin-bottom:8px}
+.assetFoldCard.open{border-color:var(--accent-border)}
+.assetFoldHead{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border:0;border-radius:0;background:transparent;text-align:left}
+.assetFoldHead:hover{background:var(--bg-subtle)}
+.assetFoldBody{padding:12px 14px;border-top:1px solid var(--line);background:var(--bg);font-size:13.5px;line-height:1.7;color:var(--text-2);white-space:pre-wrap}
+.metaJump{color:var(--accent-ink);text-decoration:none}
+.metaJump:hover{text-decoration:underline}
 </style>
 <aside>
   <div class="brand">
@@ -692,6 +801,8 @@ small.ok{color:var(--accent)}
   </div>
   <div class="sideScroll">
     <div id="nav"></div>
+    <div class="sideTagHead"><span class="cap">项目</span><button id="groupAddBtn" onclick="openGroupModal()">＋ 新建</button></div>
+    <div id="groups"></div>
     <div class="sideTagHead"><span class="cap">标签</span><button id="tagManager" onclick="manageTags()">管理</button></div>
     <div id="tags"></div>
   </div>
@@ -884,7 +995,8 @@ data[3].format='markdown';data[3].sourceUrl='https://example.com/design-notes/pr
 data[5].file=true
 data[5].assets=[
  {id:'a-html-1',name:'idea_collector_discussion.html',kind:'html',text:'想法收集器产品讨论原始快照：围绕轻量采集、收件箱整理、快捷复用、周期回顾与本地优先存储展开，强调不自动执行、不泄露隐私。'},
- {id:'a-png-1',name:'architecture-overview.png',kind:'png',text:''}
+ {id:'a-png-1',name:'architecture-overview.png',kind:'png',text:''},
+ {id:'a-md-1',name:'design-spec.md',kind:'markdown',text:'## 设计约束\n\n- 本地优先：所有记录与附件保存在单库 `items.db`\n- 轻量聚合：通过**项目**把零散想法串联成专题，不破坏原有扁平收集流\n- 可折叠预览：点开即看，再点收起'}
 ]
 data[6].arch=true
 // Demo assets are ordinary Items, not a separate store.
@@ -975,12 +1087,20 @@ let aiReports=[
 ]
 let reportFilter='all',reportId=aiReports[0].id,reportGenerating=false
 const planNames={重点关注:'添加重点关注',提醒:'新建提醒',待办:'新建待办'}
+const planButtonNames={重点关注:'添加关注',提醒:'新建提醒',待办:'新建待办'}
 let source=true,view='收件箱',id=1,rows=[],tags=[],filter={},draft='',why='',timer,memory=false,back,searchActive=false,searchFiltersOpen=false
 let mdPreview=false,assetTab='body',assetSelected='',aiBusy=null
+const groupColors=['#6366f1','#0ea5e9','#10b981','#f59e0b','#ec4899','#8b5cf6']
+let groups=[
+ {id:'grp-arch',name:'架构与 Agent 演进',color:'#6366f1',desc:'沉淀上下文压缩、登录会话架构与工程化实践，梳理未决问题并形成技术规范。',itemIds:[1,2,5,13,15],summary:'本项目共聚合 5 条核心架构记录，聚焦 Agent 上下文约束遗忘、跨项目 Session 复用及 Rust Workspace 依赖治理；当前仍有 2 项登录与高 DPI 验证待办待推进。'},
+ {id:'grp-product',name:'拾念产品与交互设计',color:'#0ea5e9',desc:'围绕轻采集、渐进式披露与 AI 辅助闭环，持续迭代产品体验。',itemIds:[3,4,6,11,14],summary:''},
+ {id:'grp-prompt',name:'高频 AI Prompt 资产',color:'#f59e0b',desc:'常用的代码审查、第一性原理与最小化重构指令集，随时一键复用。',itemIds:[8,9,10],summary:''}
+]
+let groupViewMode='overview',groupLayout='flow',bulkMode=false,bulkIds=new Set(),assetExpanded={},groupAiBusy=''
 let todoView='day',todoDay=fmtDay(now),todoFilter='all',alarmTab='due',alarmDrawerOpen=false
-try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;agentPrefs=saved.agentPrefs||agentPrefs;libraryPrefs=saved.libraryPrefs||libraryPrefs;shortcutPrefs=saved.shortcutPrefs||shortcutPrefs;llmPrefs=saved.llmPrefs||llmPrefs;reportSchedules=saved.reportSchedules||reportSchedules;aiReports=saved.aiReports||aiReports;tags=saved.tags||[]}}catch{memory=true}
+try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;agentPrefs=saved.agentPrefs||agentPrefs;libraryPrefs=saved.libraryPrefs||libraryPrefs;shortcutPrefs=saved.shortcutPrefs||shortcutPrefs;llmPrefs=saved.llmPrefs||llmPrefs;reportSchedules=saved.reportSchedules||reportSchedules;aiReports=saved.aiReports||aiReports;tags=saved.tags||[];if(Array.isArray(saved.groups))groups=saved.groups}}catch{memory=true}
 data.forEach(x=>{x.tasks=(x.tasks||[]).map(t=>normalizeTask(t,x.time))})
-function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,reviewPrefs,reminderMethod,barkPrefs,agentPrefs,libraryPrefs,shortcutPrefs,llmPrefs,reportSchedules,aiReports}));memory=false}catch{memory=true}draw()}
+function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,groups,reviewPrefs,reminderMethod,barkPrefs,agentPrefs,libraryPrefs,shortcutPrefs,llmPrefs,reportSchedules,aiReports}));memory=false}catch{memory=true}draw()}
 const taskState=t=>typeof t==='string'?(t.startsWith('✓ ')?'done':'active'):(t?.status==='done'||t?.status==='stopped'?t.status:'active')
 const taskText=t=>typeof t==='string'?t.replace(/^(✓ |▶ )/,'') : String(t?.text||'')
 const taskDue=t=>typeof t==='object'&&t?.dueDate?t.dueDate:''
@@ -1482,15 +1602,191 @@ function setTaskState(n,index,next){
  save()
 }
 function setAssetTab(t){assetTab=t;draw()}
-function previewAsset(aid){assetSelected=assetSelected===aid?'':aid;draw()}
+function previewAsset(aid){assetExpanded[aid]=!assetExpanded[aid];draw()}
+function scrollToAssets(){document.getElementById('detail-assets')?.scrollIntoView({behavior:'smooth',block:'nearest'})}
 function renderAssetsBlock(x,innerHtml){
- const hasAssets=!!(x.assets?.length||x.png)
- if(!hasAssets)return innerHtml
- const tabsHtml=`<div class="row wrap assetTabs">${[['body','可检索正文'],['snapshot','原始快照'],['assets','附件']].map(([k,label])=>`<button type="button" class="${assetTab===k?'active':''}" onclick="setAssetTab('${k}')">${label}</button>`).join('')}</div>`
- if(assetTab==='body')return tabsHtml+innerHtml
- const list=(x.assets||[]).filter(a=>assetTab==='assets'||a.kind==='html')
- const body=list.map(a=>`<div class="assetCard"><b>${esc(a.name)}</b>${!a.text?.trim()?'<p class="muted">未提取到文本，仅支持元数据检索</p>':(assetTab==='snapshot'||assetSelected===a.id)?'<p>'+esc(a.text)+'</p>':''}${assetTab==='assets'&&(a.text||['png','jpeg'].includes(a.kind))?`<button type="button" class="outline" onclick="previewAsset('${esc(a.id)}')">${assetSelected===a.id?'收起预览':'预览'}</button>`:''}${assetSelected===a.id&&['png','jpeg'].includes(a.kind)?'<p class="muted">原型演示 · 桌面版在此直接渲染本地图片原件</p>':''}</div>`).join('')
- return tabsHtml+(assetTab==='snapshot'?'<p class="meta">离线纯文本预览，不加载脚本、外部资源或原始排版。</p>':'')+(body||'<p class="muted">暂无原件</p>')
+
+ const list=x.assets||[]
+ if(!list.length)return innerHtml
+ const cards=list.map(a=>{
+  const open=!!assetExpanded[a.id],isImg=['png','jpeg'].includes(a.kind),canPrev=!!a.text?.trim()||isImg
+  const badge=a.kind==='markdown'?'MD':a.kind.toUpperCase()
+  const bodyHtml=!open?'':isImg?'<div class="assetFoldBody"><span class="muted">原型演示 · 桌面版在此直接渲染本地图片原件</span></div>':a.kind==='markdown'?`<div class="assetFoldBody"><div class="markdown">${renderMarkdown(a.text)}</div></div>`:`<div class="assetFoldBody">${esc(a.text)}</div>`
+  return `<div class="assetFoldCard ${open?'open':''}"><button type="button" class="assetFoldHead" ${canPrev?'':'disabled'} onclick="previewAsset('${esc(a.id)}')"><span class="row" style="min-width:0;gap:7px"><b style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}</b><span class="pill tag" style="font-size:10.5px;padding:1px 6px">${badge}</span>${!a.text?.trim()&&!isImg?'<small>未提取到文本</small>':''}</span>${canPrev?`<span class="pill" style="font-size:11.5px;padding:1px 8px">${open?'收起 ▲':'预览 ▼'}</span>`:''}</button>${bodyHtml}</div>`
+ }).join('')
+ return `${innerHtml}<section id="detail-assets" class="assetSection"><div class="assetSecHead"><span class="assetSecTitle">附件 · ${list.length}</span></div>${cards}</section>`
+}
+/* === 项目 / 专题聚合引擎 === */
+const isGroupView=()=>!searchActive&&view.startsWith('group:')
+const currentGroup=()=>isGroupView()?groups.find(g=>g.id===view.slice(6)):null
+const groupsOfItem=itemId=>groups.filter(g=>g.itemIds.includes(itemId))
+function groupItemsOf(g){
+ if(!g)return []
+ const map=new Map(data.filter(x=>!x.deletedAt).map(x=>[x.id,x]))
+ return g.itemIds.map(n=>map.get(n)).filter(Boolean)
+}
+function openGroup(gid,mode='overview'){
+ bulkMode=false;bulkIds.clear()
+ view='group:'+gid;groupViewMode=mode;filter={};q.value='';searchActive=false;searchFiltersOpen=false;back=null;planning=false;mdPreview=false;assetExpanded={}
+ const g=groups.find(v=>v.id===gid)
+ const list=groupItemsOf(g)
+ if(!list.some(x=>x.id===id))id=list[0]?.id
+ document.body.classList.add('read')
+ draw();$('list').scrollTop=0;$('detail').scrollTop=0
+}
+function setGroupView(mode,itemId){
+ if(itemId)id=itemId
+ groupViewMode=mode;document.body.classList.add('read');draw();$('detail').scrollTop=0
+}
+function setGroupLayout(layout){groupLayout=layout;draw()}
+function moveInGroup(gid,itemId,dir){
+ const g=groups.find(v=>v.id===gid);if(!g)return
+ const i=g.itemIds.indexOf(itemId),j=i+dir
+ if(i<0||j<0||j>=g.itemIds.length)return
+ ;[g.itemIds[i],g.itemIds[j]]=[g.itemIds[j],g.itemIds[i]]
+ save();say('已调整项目内顺序')
+}
+function removeFromGroup(gid,itemId){
+ const g=groups.find(v=>v.id===gid);if(!g)return
+ g.itemIds=g.itemIds.filter(n=>n!==itemId)
+ save();say('已移出项目（原记录仍保留）')
+}
+function toggleBulkMode(){
+ bulkMode=!bulkMode
+ if(!bulkMode)bulkIds.clear()
+ draw()
+}
+function toggleBulkItem(n){
+ if(bulkIds.has(n))bulkIds.delete(n)
+ else bulkIds.add(n)
+ draw()
+}
+function openGroupModal(gid='',presetIds=[]){
+ const editing=gid?groups.find(v=>v.id===gid):null
+ const initIds=new Set(editing?editing.itemIds:presetIds)
+ let chosenColor=editing?.color||groupColors[groups.length%groupColors.length]
+ const activeItems=data.filter(x=>!x.deletedAt)
+ m.className=''
+ m.innerHTML=`<form method="dialog"><h2>${editing?'编辑项目':'新建项目'}</h2>
+  <label>项目名称</label><input id="gName" required maxlength="40" placeholder="例如：游戏设计重构、登录架构方案…" value="${esc(editing?.name||'')}">
+  <label>项目目标 / 简介（可选）</label><textarea id="gDesc" rows="2" placeholder="一句话说明这组记录围绕什么主题推进…">${esc(editing?.desc||'')}</textarea>
+  <label>标识颜色</label><div class="colorSwatches" id="gColors">${groupColors.map(c=>`<button type="button" class="colorSwatch ${c===chosenColor?'active':''}" data-c="${c}" style="background:${c}" onclick="this.parentNode.querySelectorAll('button').forEach(b=>b.classList.remove('active'));this.classList.add('active')"></button>`).join('')}</div>
+  <label>纳入记录（已选 <span id="gPickCount">${initIds.size}</span> 条）</label>
+  <div class="pickerList" id="gPicker">${activeItems.map(x=>`<label class="pickerRow"><input type="checkbox" value="${x.id}" ${initIds.has(x.id)?'checked':''} onchange="$('gPickCount').textContent=$('gPicker').querySelectorAll('input:checked').length"><span>${esc(title(x))}</span><small>${esc(assetType(x)||'未分类')}</small></label>`).join('')}</div>
+  <footer>${editing?`<button type="button" class="danger" style="margin-right:auto" onclick="deleteGroup('${esc(editing.id)}')">解散项目</button>`:''}<button value="cancel">取消</button><button type="button" class="primary" id="gSaveBtn">${editing?'保存修改':'创建项目'}</button></footer></form>`
+ m.showModal();$('gName').focus()
+ $('gSaveBtn').onclick=()=>{
+  const name=$('gName').value.trim()
+  if(!name){$('gName').focus();return}
+  const desc=$('gDesc').value.trim()
+  const color=m.querySelector('#gColors .active')?.dataset.c||chosenColor
+  const picked=[...m.querySelectorAll('#gPicker input:checked')].map(el=>Number(el.value))
+  if(editing){
+   editing.name=name;editing.desc=desc;editing.color=color;editing.itemIds=picked
+   m.close();save();say('已更新项目「'+name+'」')
+  }else{
+   const ng={id:'grp-'+Date.now(),name,desc,color,itemIds:picked,summary:''}
+   groups.unshift(ng)
+   bulkMode=false;bulkIds.clear()
+   m.close();save();openGroup(ng.id,'overview');say('已创建项目「'+name+'」')
+  }
+ }
+}
+function deleteGroup(gid){
+ const g=groups.find(v=>v.id===gid);if(!g)return
+ if(!confirm(`解散项目「${g.name}」？里面的记录不会被删除。`))return
+ groups=groups.filter(v=>v.id!==gid)
+ if(view==='group:'+gid)view='全部内容'
+ m.close();save();say('已解散项目')
+}
+function groupPickerForItem(itemId){
+ const x=data.find(v=>v.id===itemId);if(!x)return
+ m.className=''
+ m.innerHTML=`<form method="dialog"><h2>加入项目</h2><p class="muted" style="margin-top:-4px">${esc(title(x))}</p>
+  <div class="pickerList" id="itemGrpList">${groups.length?groups.map(g=>`<label class="pickerRow"><input type="checkbox" value="${esc(g.id)}" ${g.itemIds.includes(itemId)?'checked':''}><i class="groupDot" style="background:${g.color}"></i><span>${esc(g.name)}</span><small>${groupItemsOf(g).length} 条</small></label>`).join(''):'<p class="muted">还没有项目，点击下方新建一个。</p>'}</div>
+  <footer><button type="button" class="outline" style="margin-right:auto" onclick="m.close();openGroupModal('',[${itemId}])">＋ 新建项目</button><button value="cancel">取消</button><button type="button" class="primary" id="saveItemGrps">保存</button></footer></form>`
+ m.showModal()
+ $('saveItemGrps').onclick=()=>{
+  const picked=new Set([...m.querySelectorAll('#itemGrpList input:checked')].map(el=>el.value))
+  groups.forEach(g=>{
+   const has=g.itemIds.includes(itemId)
+   if(picked.has(g.id)&&!has)g.itemIds.push(itemId)
+   if(!picked.has(g.id)&&has)g.itemIds=g.itemIds.filter(n=>n!==itemId)
+  })
+  m.close();save();say('已更新所属项目')
+ }
+}
+function bulkAddToGroup(){
+ const ids=[...bulkIds]
+ if(!ids.length){say('请先勾选要聚合的记录');return}
+ m.className=''
+ m.innerHTML=`<form method="dialog"><h2>将 ${ids.length} 条记录加入项目</h2>
+  <div class="pickerList" id="bulkGrpList">${groups.length?groups.map(g=>`<label class="pickerRow"><input type="checkbox" value="${esc(g.id)}"><i class="groupDot" style="background:${g.color}"></i><span>${esc(g.name)}</span><small>${groupItemsOf(g).length} 条</small></label>`).join(''):'<p class="muted">还没有已有项目，可直接建为新项目。</p>'}</div>
+  <footer><button type="button" class="outline" style="margin-right:auto" onclick="m.close();openGroupModal('',${JSON.stringify(ids)})">＋ 建为新项目</button><button value="cancel">取消</button><button type="button" class="primary" id="bulkGrpSave">加入选中项目</button></footer></form>`
+ m.showModal()
+ $('bulkGrpSave').onclick=()=>{
+  const picked=[...m.querySelectorAll('#bulkGrpList input:checked')].map(el=>el.value)
+  if(!picked.length){say('请至少选择一个项目，或点「建为新项目」');return}
+  picked.forEach(gid=>{
+   const g=groups.find(v=>v.id===gid);if(!g)return
+   ids.forEach(n=>{if(!g.itemIds.includes(n))g.itemIds.push(n)})
+  })
+  bulkMode=false;bulkIds.clear()
+  m.close();save();openGroup(picked[0],'overview');say(`已将 ${ids.length} 条记录聚合到项目`)
+ }
+}
+function generateGroupSummary(gid){
+ const g=groups.find(v=>v.id===gid);if(!g||groupAiBusy)return
+ const list=groupItemsOf(g)
+ if(!list.length){say('项目内暂无记录');return}
+ groupAiBusy=gid;draw()
+ setTimeout(()=>{
+  groupAiBusy=''
+  const types=[...new Set(list.map(x=>assetType(x)||'未分类'))]
+  const openTodos=list.flatMap(x=>x.tasks.filter(t=>taskState(t)==='active'))
+  const totalAssets=list.reduce((s,x)=>s+(x.assets?.length||0),0)
+  g.summary=`本项目共聚合 ${list.length} 条记录（覆盖 ${types.join(' / ')}），核心脉络围绕「${list.slice(0,3).map(title).join('」「')}」展开。当前沉淀附件 ${totalAssets} 个，尚有 ${openTodos.length} 项待办待推进${openTodos.length?'（优先：'+taskText(openTodos[0])+'）':''}。`
+  save();say('已生成 AI 项目综述')
+ },550)
+}
+function renderGroupOverview(g,list){
+ const openTodos=list.flatMap(x=>x.tasks.map((t,idx)=>({x,t,idx})).filter(e=>taskState(e.t)==='active'))
+ const allAssets=list.flatMap(x=>(x.assets||[]).map(a=>({x,a})))
+ const flowHtml=list.map((x,idx)=>{
+  const bodyHtml=x.format==='markdown'?`<div class="markdown">${renderMarkdown(x.body)}</div>`:`<div class="docFlowBody">${esc(x.body)}</div>`
+  return `<div class="docFlowCard"><div class="docFlowIdx">${idx+1}</div><div style="min-width:0">
+   <div class="docFlowHead"><b onclick="setGroupView('item',${x.id})">${esc(title(x))}</b><div class="row" style="gap:5px"><span class="pill tag">${esc(assetType(x)||'未分类')}</span><span class="pill">${state(x)}</span></div></div>
+   ${bodyHtml}
+   ${x.note?`<div class="docFlowNote"><b>思考：</b>${esc(x.note)}</div>`:''}
+   <div class="docFlowFoot"><span>${esc(x.src)} · ${date(x.time)}${x.assets?.length?` · ${x.assets.length} 个附件`:''}${x.tasks.length?` · ${x.tasks.length} 条待办`:''}</span><div class="row" style="gap:4px"><button type="button" class="outline" onclick="setGroupView('item',${x.id})">编辑 / 详情</button></div></div>
+  </div></div>`
+ }).join('')
+ const byType=new Map()
+ list.forEach(x=>{const k=assetType(x)||'未分类';if(!byType.has(k))byType.set(k,[]);byType.get(k).push(x)})
+ const boardHtml=`<div class="boardGrid">${[...byType.entries()].map(([cat,arr])=>`<div class="boardCol"><div class="boardColHead"><span>${esc(cat)}</span><small>${arr.length}</small></div>${arr.map(x=>`<div class="boardCard" onclick="setGroupView('item',${x.id})"><b>${esc(title(x))}</b><p>${esc(x.summary||x.body)}</p><div class="boardCardMeta"><span>${esc(x.src)}</span>${x.assets?.length?`<span>· 附件 ${x.assets.length}</span>`:''}${x.tasks.length?`<span>· 待办 ${x.tasks.length}</span>`:''}</div></div>`).join('')}</div>`).join('')}</div>`
+ const todosHtml=openTodos.length?`<div class="groupSubSection"><h3>汇总待办 · ${openTodos.length} 条进行中</h3>${openTodos.map(e=>`<div class="row between" style="padding:5px 0;border-bottom:1px solid var(--line);gap:8px"><label class="row" style="margin:0;color:var(--text);cursor:pointer;flex:1"><input type="checkbox" onchange="setTaskState(${e.x.id},${e.idx},'done')"><span>${esc(taskText(e.t))}</span></label><button type="button" style="font-size:12px;color:var(--m);padding:2px 7px" onclick="setGroupView('item',${e.x.id})">来自：${esc(title(e.x).slice(0,18))}</button></div>`).join('')}</div>`:''
+ const assetsHtml=allAssets.length?`<div class="groupSubSection"><h3>汇总附件 · ${allAssets.length} 个</h3>${allAssets.map(({x,a})=>{const open=!!assetExpanded[a.id];return `<div class="assetFoldCard ${open?'open':''}"><button type="button" class="assetFoldHead" onclick="previewAsset('${esc(a.id)}')"><span class="row" style="min-width:0;gap:7px"><b style="font-size:13px">${esc(a.name)}</b><span class="pill tag" style="font-size:10.5px;padding:1px 6px">${a.kind==='markdown'?'MD':a.kind.toUpperCase()}</span><small>来自 ${esc(title(x))}</small></span><span class="pill" style="font-size:11.5px;padding:1px 8px">${open?'收起 ▲':'预览 ▼'}</span></button>${open?`<div class="assetFoldBody">${a.kind==='markdown'?`<div class="markdown">${renderMarkdown(a.text)}</div>`:a.text?esc(a.text):'<span class="muted">原型演示 · 桌面版在此直接渲染本地图片原件</span>'}</div>`:''}</div>`}).join('')}</div>`:''
+ return `<div class="groupWorkspace">
+  <div class="groupTopBar">
+   <div class="segSwitch"><button type="button" class="${groupLayout==='flow'?'active':''}" onclick="setGroupLayout('flow')">串联文档流</button><button type="button" class="${groupLayout==='board'?'active':''}" onclick="setGroupLayout('board')">类型看板</button></div>
+   <div class="row" style="gap:6px">
+    <button type="button" class="outline" onclick="openGroupModal('${esc(g.id)}')">管理</button>
+   </div>
+  </div>
+  <div class="groupHero">
+   <div class="groupHeroTop">
+    <div style="flex:1;min-width:220px">
+     <h1><span class="groupHeroBadge" style="background:${g.color}"></span>${esc(g.name)}</h1>
+     <p>${esc(g.desc||'把相关的零散想法、资料与待办聚合在一起，形成可演进的专题。')}</p>
+    </div>
+    <button type="button" class="primary" ${groupAiBusy?'disabled':''} onclick="generateGroupSummary('${esc(g.id)}')">${icon('AI')}${groupAiBusy===g.id?'汇总中…':g.summary?'重新生成综述':'AI 聚合综述'}</button>
+   </div>
+   <div class="groupMetrics"><span class="groupMetric">共 ${list.length} 条记录</span><span class="groupMetric">${byType.size} 种类型</span><span class="groupMetric">${openTodos.length} 条待办</span><span class="groupMetric">${allAssets.length} 个附件</span></div>
+   ${g.summary?`<div class="groupAiBox"><b>${icon('AI')}AI 项目综述</b>${esc(g.summary)}</div>`:''}
+  </div>
+  ${!list.length?`<div class="empty"><p>这个项目还没有收入记录</p><button class="primary" onclick="openGroupModal('${esc(g.id)}')">＋ 收入已有记录</button></div>`:(groupLayout==='flow'?`<div class="docFlow">${flowHtml}</div>`:boardHtml)}
+  ${todosHtml}${assetsHtml}
+ </div>`
 }
 function renderAgendaList(isTasks,inline=false,listRows=rows){
  const groups=isTasks?[['pending','待执行'],['doing','执行中'],['done','已完成']]:[['due','已到期'],['scheduled','待触发'],['inactive','待重新启用'],['done','已处理']]
@@ -1522,8 +1818,8 @@ function nextAlarmTime(ts,repeat){
 }
 function say(s,action=''){clearTimeout(timer);$('toast').innerHTML=esc(s)+action;timer=setTimeout(()=>$('toast').textContent='',3500)}
 const title=x=>x.title||x.body.trim().split('\n')[0],current=()=>data.find(x=>x.id===id),date=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),state=x=>x.arch?'归档':x.status
-function go(v,n){if(v==='提醒'){openAlarmDrawer(alarmTab);if(n)pick(n);return}view=v;id=n;filter={};q.value='';searchActive=false;searchFiltersOpen=false;back=null;planning=false;mdPreview=false;assetTab='body';assetSelected='';if(v==='周期回顾')startRound();document.body.classList.toggle('read',!!n);draw();$('list').scrollTop=0;$('detail').scrollTop=0}
-function pick(n){planning=false;if(id!==n){mdPreview=false;assetTab='body';assetSelected=''}id=n;document.body.classList.add('read');draw();$('detail').scrollTop=0}
+function go(v,n){if(v==='提醒'){openAlarmDrawer(alarmTab);if(n)pick(n);return}view=v;id=n;filter={};q.value='';searchActive=false;searchFiltersOpen=false;back=null;planning=false;mdPreview=false;assetTab='body';assetSelected='';assetExpanded={};bulkMode=false;bulkIds.clear();if(v==='周期回顾')startRound();document.body.classList.toggle('read',!!n);draw();$('list').scrollTop=0;$('detail').scrollTop=0}
+function pick(n){planning=false;if(id!==n){mdPreview=false;assetTab='body';assetSelected='';assetExpanded={}}id=n;if(isGroupView())groupViewMode='item';document.body.classList.add('read');draw();$('detail').scrollTop=0}
 function choose(k,opts){return '<select class="'+(filter[k]?'filtered':'')+'" aria-label="按'+k+'筛选" onchange="setSearchFilter(\''+k+'\',this.value)"><option value="">'+(k==='时间'?'不限时间':'全部'+k)+'</option>'+opts.map(o=>'<option '+(filter[k]===o?'selected':'')+'>'+esc(o)+'</option>').join('')+'</select>'}
 function setProgram(value){
  filter.程序=value
@@ -1533,11 +1829,11 @@ function setProgram(value){
 }
 function inboxHeading(programs){
  const selected=filter.程序
- return `<div class="row listHeading inboxHeading"><h2>收件箱</h2><small>${rows.length} 条</small>
+ return `<div class="listHeading inboxHeading"><div class="row between"><h2>${esc(view)}</h2><small>${rows.length} 条</small></div><div class="row inboxToolbar">
  <div class="row programFilter ${selected?'filtered':''}">${icon('来源')}
  <select id="program" aria-label="按来源程序筛选" onchange="setProgram(this.value)">
  <option value="">全部程序</option>${options([...programs],selected)}</select>
- </div></div>`
+ </div>${rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'批量聚合'}</button>`:''}</div></div>`
 }
 const searchFilterCount=()=>(filter.来源?1:0)+(filter.时间?1:0)+(filter.状态?1:0)
 const hasSearchCriteria=()=>q.value.trim().length>0||searchFilterCount()>0
@@ -1698,6 +1994,7 @@ renderAlarmBell()
 renderAlarmDrawer()
 $('nav').innerHTML=['收件箱','全部内容','快捷复用','重点关注','待办','周期回顾','AI 报告','归档','回收站'].map(v=>'<button class="'+(!searchActive&&v==view?'active':'')+'" onclick="go(\''+v+'\')">'+icon(v)+v+(v==='待办'&&todoTodayDue?'<small>'+todoTodayDue+' 待办</small>':'')+(v==='周期回顾'&&reviewDue?'<small>'+reviewDue+' 到期</small>':'')+(v==='AI 报告'?'<small class="right">'+aiReports.length+'</small>':'')+'</button>').join('')
 $('tags').innerHTML=tags.map((t,i)=>'<button class="'+(!searchActive&&view=='#'+t?'active':'')+'" onclick="go(\'#\'+tags['+i+'])"><i class="dot" style="background:'+['#519889','#8785c7','#dca057','#628eb7'][i%4]+'"></i>'+esc(t)+'<small class="right">'+data.filter(x=>!x.arch&&!x.deletedAt&&x.tags.includes(t)).length+'</small></button>').join('')
+if($('groups'))$('groups').innerHTML=groups.length?groups.map(g=>`<button class="${!searchActive&&view==='group:'+g.id?'active':''}" onclick="openGroup('${esc(g.id)}')"><i class="groupDot" style="background:${g.color}"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left">${esc(g.name)}</span><small class="right">${groupItemsOf(g).length}</small></button>`).join(''):'<small style="display:block;padding:4px 10px">暂无项目</small>'
 const managing=!searchActive&&view==='标签管理'
 document.body.classList.toggle('managing',managing)
 $('tagManager').classList.toggle('active',managing)
@@ -1711,6 +2008,7 @@ if(x.deletedAt)return false
 if(!s&&view==='快捷复用')return reusable(x)&&(!filter.类型||assetType(x)===filter.类型)&&(!filter.收藏||x.star)
 if(s)return (!filter.来源||filter.来源===x.src)&&(!filter.状态||filter.状态===state(x))&&(!filter.时间||x.time>=new Date().setHours(0,0,0,0)-(filter.时间=='今天'?0:6*day))&&words.every(w=>[x.title,x.body,x.note,x.src,x.type,...x.tags].some(v=>String(v??'').toLowerCase().includes(w)))
 if(view.startsWith('#'))return x.tags.includes(view.slice(1))&&!x.arch
+if(view.startsWith('group:')){const g=currentGroup();return !!g&&g.itemIds.includes(x.id)}
 return {'收件箱':!x.arch&&x.status=='未整理','归档':x.arch,'全部内容':true,'重点关注':x.star&&!x.arch,'待办':x.tasks.length,'提醒':x.alarm,'周期回顾':!x.arch&&roundIds.includes(x.id),'思维存档':x.file}[view]})
 if(review){
  rows.sort((a,b)=>roundIds.indexOf(a.id)-roundIds.indexOf(b.id))
@@ -1719,10 +2017,20 @@ if(review){
  if(!rows.length)document.body.classList.remove('read')
 }
 if(!s&&view==='快捷复用')rows.sort(assetSort)
+if(isGroupView()){const g=currentGroup();if(g)rows.sort((a,b)=>g.itemIds.indexOf(a.id)-g.itemIds.indexOf(b.id))}
 if(!s&&view==="回收站")rows.sort((a,b)=>b.deletedAt-a.deletedAt)
-let heading=s?'':review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():tasks?renderTodoHead():planNames[view]?`<div class="row between listHeading"><h2>${esc(view)}</h2><button class="primary" onclick="planNew('${view}')">${icon('加')}${planNames[view]}</button></div>`:''
+const canBulk=!s&&!review&&!tasks&&!isGroupView()&&view!=='回收站'
+let heading=s?'':review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():tasks?renderTodoHead():planNames[view]?`<div class="row between listHeading"><h2>${esc(view)}</h2><div class="row listHeadingActions">${canBulk&&rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'批量聚合'}</button>`:''}<button class="primary listHeadAction" title="${planNames[view]}" onclick="planNew('${view}')">${icon('加')}${planButtonNames[view]||planNames[view]}</button></div></div>`:''
 if(!s&&view==='快捷复用')heading=reuseHeading()
-if(!s&&view==='收件箱'){
+if(isGroupView()){
+ const g=currentGroup()
+ if(g){
+  const openT=rows.reduce((sum,r)=>sum+r.tasks.filter(t=>taskState(t)==='active').length,0)
+  const assetC=rows.reduce((sum,r)=>sum+(r.assets?.length||0),0)
+  heading=`<div class="groupHeadCard"><div class="groupHeadTitle"><i class="groupDot" style="background:${g.color};width:11px;height:11px"></i><span>${esc(g.name)}</span></div>${g.desc?`<p class="groupHeadDesc">${esc(g.desc)}</p>`:''}<div class="groupHeadStats"><span class="groupStatPill">${rows.length} 条记录</span><span class="groupStatPill">${openT} 条待办</span><span class="groupStatPill">${assetC} 个附件</span></div><div class="groupHeadBtns"><button type="button" class="${groupViewMode==='overview'?'primary':'outline'}" onclick="setGroupView('overview')">聚合总览</button><button type="button" class="outline" onclick="openGroupModal('${esc(g.id)}')">管理</button></div></div>`
+ }
+}
+if(!s&&(view==='收件箱'||view==='全部内容')){
  const programs=new Set(rows.map(x=>x.src))
  if(filter.程序){
   programs.add(filter.程序)
@@ -1733,28 +2041,36 @@ if(!s&&view==='收件箱'){
 if(!rows.some(x=>x.id==id))id=rows[0]?.id
 let prev=''
 const searchHead=`<div class="searchHeading"><div class="row between listHeading"><div class="row searchHeadingTitle"><h2>搜索结果</h2><small>${rows.length} 条</small></div><span class="searchScope">全部 · 含归档</span></div><div class="row searchFilters">${choose('来源',[...new Set(data.filter(x=>!x.deletedAt).map(x=>x.src))])}${choose('时间',['今天','最近七天'])}${choose('状态',['未整理','已整理','孵化','归档'])}${searchFilterCount()?'<button type="button" class="searchResetBtn" onclick="resetSearchFilters()">重置</button>':''}</div></div>`
-const listBody=(!rows.length&&!s&&filter.程序)?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:tasks?renderTodoList(rows):rows.map(x=>{
+const listBody=(!rows.length&&!s&&filter.程序)?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:tasks?renderTodoList(rows):isGroupView()?rows.map((x,idx)=>{
+ const g=currentGroup()
+ return `<div class="entry card groupItemRow"><button class="item ${groupViewMode==='item'&&x.id==id?'chosen':''}" onclick="pick(${x.id})"><b class="row" style="gap:0"><span class="groupItemOrder">${idx+1}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(title(x))}</span></b><span class="line">${esc(x.body)}</span><small class="row">${esc(assetType(x)||'未分类')} · ${esc(x.src)}${x.assets?.length?` · 附件 ${x.assets.length}`:''}${x.tasks.some(t=>taskState(t)==='active')?icon('待办'):''}</small></button><div class="groupSortBtns"><button type="button" title="上移" ${idx===0?'disabled':''} onclick="moveInGroup('${esc(g.id)}',${x.id},-1)">↑</button><button type="button" title="下移" ${idx===rows.length-1?'disabled':''} onclick="moveInGroup('${esc(g.id)}',${x.id},1)">↓</button><button type="button" class="danger" title="移出项目" onclick="removeFromGroup('${esc(g.id)}',${x.id})">×</button></div></div>`
+}).join(''):rows.map(x=>{
 let d=new Date(x.deletedAt||x.time),delta=Math.round((new Date().setHours(0,0,0,0)-new Date(x.deletedAt||x.time).setHours(0,0,0,0))/day),group=review?'本轮记录':delta==0?'今天':delta==1?'昨天':'更早',head=review||group==prev?'':'<div class="cap">'+group+'</div>';prev=group
-return (!s&&view==='快捷复用'?'':head)+`<div class="entry card ${!s&&view==='快捷复用'?'reuseEntry':''}">
+return (!s&&view==='快捷复用'?'':head)+`<div class="entry card ${!s&&view==='快捷复用'?'reuseEntry':''} ${canBulk&&bulkMode?'bulkItem':''}">${canBulk&&bulkMode?`<input type="checkbox" class="bulkCheck" ${bulkIds.has(x.id)?'checked':''} onchange="toggleBulkItem(${x.id})">`:''}
  <button class="item ${x.id==id?'chosen':''}" onclick="pick(${x.id})">
  ${review?'<small class="reason">'+esc(reason(x))+'</small>':''}
  <b>${esc(title(x))}</b>
- <span class="line">${esc(s&&words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body)}</span>
+ <span class="line">${esc(s&&words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body)}</span>${!isGroupView()&&groupsOfItem(x.id).length?`<div class="cardGroups">${groupsOfItem(x.id).map(g=>`<span class="cardGroupTag"><i style="background:${g.color}"></i>${esc(g.name)}</span>`).join('')}</div>`:''}
  <small class="row">${!s&&view==='快捷复用'?esc(assetType(x))+' · ':''}${esc(x.src)}${x.format==='image'?'<span class="pill">图片</span>':''}${x.arch?' · 已归档':''}${hasActiveAlarm(x)?icon('提醒'):''}${x.tasks.some(t=>taskState(t)==='active')?icon('待办'):''}
  <time class="right">${delta>1?date(+d).split(' ')[0]:d.toTimeString().slice(0,5)}</time></small></button>
  ${x.deletedAt?'':starButton(x)+(!s&&view==='快捷复用'?`<button class="copyFast" onclick="copyAsset(${x.id})" title="复制内容">${icon('复制')}复制</button>`:'<div class="quickActions">'+miniButtons(x,false)+'</div>')}
  ${moreButton(x,x.deletedAt?'purge':'record')}</div>`
 }).join('')
-$('list').innerHTML=(s?searchHead:(heading||'<div class="row between listHeading"><h2>'+esc(view)+'</h2><small>'+rows.length+' 条</small></div>'))+
-(listBody||(review?reviewEmpty():!s&&view==='快捷复用'?`<div class="empty"><p>没有匹配的可复用内容</p><button class="primary" onclick="newPrompt()">＋ 新建 Prompt</button><button onclick="filter={};draw()">清除筛选</button></div>`:s?`<div class="empty"><p>没有符合条件的记录</p><button class="outline" onclick="clearSearch(false)">清空搜索</button></div>`:planNames[view]?`<div class="empty"><p>点击上方「${planNames[view]}」直接新建，或从已有记录中选择。</p></div>`:`<div class="empty"><p>这里还没有记录</p><button class="outline" onclick="go('全部内容')">浏览全部内容</button></div>`))
+$('list').innerHTML=(s?searchHead:(heading||'<div class="row between listHeading"><h2>'+esc(view)+'</h2><div class="row" style="gap:6px"><small>'+rows.length+' 条</small>'+(canBulk&&rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'批量聚合'}</button>`:'')+'</div></div>'))+
+(listBody||(isGroupView()?`<div class="empty"><p>项目里还没有记录</p><button class="primary" onclick="openGroupModal('${esc(currentGroup()?.id||'')}')">＋ 收入已有记录</button></div>`:review?reviewEmpty():!s&&view==='快捷复用'?`<div class="empty"><p>没有匹配的可复用内容</p><button class="primary" onclick="newPrompt()">＋ 新建 Prompt</button><button onclick="filter={};draw()">清除筛选</button></div>`:s?`<div class="empty"><p>没有符合条件的记录</p><button class="outline" onclick="clearSearch(false)">清空搜索</button></div>`:planNames[view]?`<div class="empty"><p>点击上方「${planNames[view]}」直接新建，或从已有记录中选择。</p></div>`:`<div class="empty"><p>这里还没有记录</p><button class="outline" onclick="go('全部内容')">浏览全部内容</button></div>`))+(canBulk&&bulkMode?`<div class="bulkBar"><small>已选 ${bulkIds.size} 条</small><div class="row" style="gap:5px"><button type="button" class="primary" ${bulkIds.size?'':'disabled'} onclick="bulkAddToGroup()">加入 / 建项目</button><button type="button" onclick="toggleBulkMode()">取消</button></div></div>`:'')
 let x=current()
+if(isGroupView()&&groupViewMode==='overview'){
+ const g=currentGroup()
+ $('detail').innerHTML='<button class="mobile" onclick="document.body.classList.remove(\'read\')">‹ 返回列表</button>'+(g?renderGroupOverview(g,rows):'<div class="empty">项目不存在</div>')
+ return
+}
 const detailMain=x?renderAssetsBlock(x,`${x.format==='markdown'?`<button type="button" class="outline" style="margin-top:14px" onclick="mdPreview=!mdPreview;draw()">${mdPreview?'查看源码':'预览 Markdown'}</button>`:''}${x.png?`<img src="data:image/png;base64,${x.png}" alt="${esc(title(x))}" style="max-width:100%;display:block;margin-top:14px">`:''}${mdPreview&&x.format==='markdown'?`<div class="markdown">${renderMarkdown(x.body)}</div>`:`<div class="${reusable(x)?'reuseBody':'body'}">${esc(x.body)}</div>`}`):''
 const contextRows=x?[['project','项目'],['session_ref','会话'],['location','位置'],['evidence','依据']].filter(([k])=>x.context?.[k]).map(([k,label])=>`<p class="contextMeta"><b>${label}</b>${esc(x.context[k])}</p>`).join(''):''
 $('detail').innerHTML='<button class="mobile" onclick="document.body.classList.remove(\'read\')">‹ 返回列表</button>'+(!x?'<div class="empty">'+(review?(later?'可在记录详情安排下次回顾':'本轮已看 '+seen+' 条，跳过 '+skipped+' 条'):'选择一条记录查看详情')+'</div>':x.deletedAt?recycleDetail(x):`
-<div class="row tools"><span class="pill">${state(x)}</span><div class="row miniTools">${starButton(x)}${miniButtons(x,true)}</div>
+${(()=>{if(!isGroupView())return '';const g=currentGroup();if(!g)return '';const idx=rows.findIndex(r=>r.id===x.id);const prevId=idx>0?rows[idx-1].id:0,nextId=idx>=0&&idx<rows.length-1?rows[idx+1].id:0;return `<div class="projectCrumb"><div class="projectCrumbLeft"><button type="button" class="projectCrumbBack" onclick="setGroupView('overview')">← 项目总览</button><span class="projectCrumbTitle"><i class="groupDot" style="background:${g.color}"></i>${esc(g.name)}</span><span>· 第 ${idx+1} / ${rows.length} 条</span></div><div class="projectCrumbNav"><button type="button" ${prevId?'':'disabled'} onclick="pick(${prevId})">‹ 上一条</button><button type="button" ${nextId?'':'disabled'} onclick="pick(${nextId})">下一条 ›</button></div></div>`})()}<div class="row tools"><span class="pill">${state(x)}</span><div class="row miniTools">${starButton(x)}${miniButtons(x,true)}</div>
 <button class="right ${!x.png&&reusable(x)?'primary':''}" onclick="${x.png?'say(\'原型演示 · 桌面版支持复制图片到剪贴板\')':reusable(x)?`copyAsset(${x.id})`:'copy()'}">${icon('复制')}${x.png?'复制图片':reusable(x)?'复制内容':'原文'}</button><button onclick="edit()">编辑</button><button onclick="archive()">${x.arch?'恢复':'归档'}</button>${moreButton(x,'record')}</div>
-<h1>${esc(title(x))}</h1><div class="row wrap meta">${icon('来源')}${esc(x.src)} · ${date(x.time)} · ${x.src=='Codex'?'Agent':'本人'}</div>
-<div class="row wrap actions"><select aria-label="类型" onchange="setItemField('type',this.value)"><option value="">未分类</option>${itemTypes.map(t=>`<option value="${esc(t)}" ${assetType(x)===t?'selected':''}>${esc(t)}</option>`).join('')}${assetType(x)&&!itemTypes.includes(assetType(x))?`<option value="${esc(assetType(x))}" selected>${esc(assetType(x))}</option>`:''}</select>${x.arch?'':`<select aria-label="整理状态" onchange="setItemField('status',this.value)">${['未整理','已整理','孵化中'].map(s=>`<option value="${s}" ${(x.status==='孵化'?'孵化中':x.status)===s?'selected':''}>${s}</option>`).join('')}</select>`}${x.tags.map(t=>'<button class="pill tag" onclick="tagPicker()"># '+esc(t)+'</button>').join('')}<button class="outline" onclick="tagPicker()">＋ 添加标签</button></div>
+<h1>${esc(title(x))}</h1><div class="row wrap meta">${icon('来源')}${esc(x.src)} · ${date(x.time)} · ${x.src=='Codex'?'Agent':'本人'}${x.assets?.length?` · <a href="#detail-assets" class="metaJump" onclick="event.preventDefault();scrollToAssets()">${x.assets.length} 个附件</a>`:''}</div>
+<div class="row wrap actions"><select aria-label="类型" onchange="setItemField('type',this.value)"><option value="">未分类</option>${itemTypes.map(t=>`<option value="${esc(t)}" ${assetType(x)===t?'selected':''}>${esc(t)}</option>`).join('')}${assetType(x)&&!itemTypes.includes(assetType(x))?`<option value="${esc(assetType(x))}" selected>${esc(assetType(x))}</option>`:''}</select>${x.arch?'':`<select aria-label="整理状态" onchange="setItemField('status',this.value)">${['未整理','已整理','孵化中'].map(s=>`<option value="${s}" ${(x.status==='孵化'?'孵化中':x.status)===s?'selected':''}>${s}</option>`).join('')}</select>`}${groupsOfItem(x.id).map(g=>`<button type="button" class="groupChip" title="打开项目" onclick="openGroup('${esc(g.id)}')"><i style="background:${g.color}"></i>${esc(g.name)}</button>`).join('')}<button type="button" class="outline" onclick="groupPickerForItem(${x.id})">＋ 项目</button>${x.tags.map(t=>'<button class="pill tag" onclick="tagPicker()"># '+esc(t)+'</button>').join('')}<button class="outline" onclick="tagPicker()">＋ 添加标签</button></div>
 <div class="row wrap actions">${review||x.arch?'':`<button class="scheduleLink" onclick="planning=!planning;draw()">${icon('周期回顾')}${x.next_review?'下次回顾 · '+esc(x.next_review):x.next_review===null?'重新安排回顾':'安排回顾'}</button>`}<button onclick="say('原型演示 · 桌面版支持附加 PNG / JPEG / HTML / PDF 原件')">${icon('思维存档')}添加原件</button><button onclick="download()">导出</button>${x.format!=='image'&&x.body.trim()?`<button ${aiBusy?'disabled':''} onclick="runAi(${x.id},'title')">${icon('AI')}${isAiBusy(x.id,'title')?'生成标题中…':'AI 重拟标题'}</button><button ${aiBusy?'disabled':''} onclick="runAi(${x.id},'summary')">${icon('AI')}${isAiBusy(x.id,'summary')?'生成总结中…':x.summary?'AI 重新总结':'AI 总结'}</button>`:''}</div>
 ${x.tasks.length||x.alarm?`<details class="links" ${tasks||alarms?'open':''}><summary>${x.alarm?'提醒 · '+date(x.alarm)+(repeatLabel(x.alarmRepeat)?' · '+repeatLabel(x.alarmRepeat):''):''} ${x.tasks.length?'待办 · '+x.tasks.length+' 条':''}</summary>
 ${x.alarm?renderAgendaList(false,true,[x]):''}${x.tasks.length?renderTodoInline(x):''}</details>`:''}
@@ -2934,7 +3250,7 @@ function assetType(x){return String(x.type||'').trim().toLowerCase()==='prompt'?
 function reusable(x){return !!x&&!x.arch&&!x.deletedAt&&reusableTypes.includes(assetType(x))}
 function assetSort(a,b){return Number(!!b.star)-Number(!!a.star)||(b.time||0)-(a.time||0)||b.id-a.id}
 function nextItemId(){return Math.max(Date.now(),...data.map(x=>x.id+1))}
-function reuseHeading(){return `<div class="reuseHeading"><div class="row between"><h2>快捷复用</h2><small>${rows.length} 条</small></div><p class="muted">常用 Prompt、代码、模板与知识。收藏优先，随时复制。</p><div class="row wrap"><button class="primary" onclick="newPrompt()">${icon('加')}新建 Prompt</button><button class="outline" onclick="quickRetrieve()">${icon('搜索')}快速调用</button></div><div class="row filters">${choose('类型',reusableTypes)}<button class="${filter.收藏?'active':'outline'}" aria-pressed="${!!filter.收藏}" onclick="filter.收藏=!filter.收藏;draw()">${icon('重点关注')}仅收藏</button></div></div>`}
+function reuseHeading(){return `<div class="reuseHeading"><div class="row between"><h2>快捷复用</h2><small>${rows.length} 条</small></div><p class="muted">Prompt、代码与模板，随时复制</p><div class="reuseToolbar"><div class="row reuseActions"><button class="primary" onclick="newPrompt()">${icon('加')}新建 Prompt</button><button class="outline" onclick="quickRetrieve()">${icon('搜索')}快速调用</button></div><div class="row filters">${choose('类型',reusableTypes)}<button class="${filter.收藏?'active':'outline'}" aria-pressed="${!!filter.收藏}" onclick="filter.收藏=!filter.收藏;draw()">${icon('重点关注')}仅收藏</button></div></div></div>`}
 function markPrompt(n){
  const x=data.find(v=>v.id===n);if(!x||x.arch||x.deletedAt)return
  const old=x.type;x.type='Prompt';save();if(memory){x.type=old;draw();say('保存失败，原记录未修改');return}

@@ -3,6 +3,7 @@ pub mod backup;
 pub mod library;
 pub mod llm;
 pub mod organize;
+pub mod projects;
 pub mod reports;
 mod search;
 use chrono::{SecondsFormat, Utc};
@@ -273,6 +274,9 @@ fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Value> {
         if let Some(raw) = row.get::<_, Option<String>>(k)? {
             v[k] = serde_json::from_str(&raw).map_err(|_| rusqlite::Error::InvalidQuery)?;
         }
+    }
+    if let Some(arr) = v["tags"].as_array_mut() {
+        arr.sort_by(|a, b| a.as_str().unwrap_or("").cmp(b.as_str().unwrap_or("")));
     }
     v["revision"] = json!(row.get::<_, i64>("revision")?);
     Ok(v)

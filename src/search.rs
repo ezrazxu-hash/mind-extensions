@@ -5,7 +5,7 @@ fn source_counts(db: &Connection, extra_where: &str) -> Result<Vec<(String, u64)
     query_rows(
         db,
         &format!(
-            "SELECT {SOURCE}, count(*) FROM records
+            "SELECT {SOURCE}, count(*) FROM item
              WHERE deleted_at IS NULL {extra_where} GROUP BY 1 ORDER BY 1"
         ),
         |row| Ok((row.get(0)?, row.get(1)?)),
@@ -20,7 +20,7 @@ pub fn all_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
 pub fn sources(db: &Connection) -> Result<Vec<String>> {
     query_rows(
         db,
-        &format!("SELECT DISTINCT {SOURCE} FROM records WHERE deleted_at IS NULL ORDER BY 1"),
+        &format!("SELECT DISTINCT {SOURCE} FROM item WHERE deleted_at IS NULL ORDER BY 1"),
         |row| row.get(0),
     )
 }
@@ -179,6 +179,38 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         )
     };
     let cursor_cond = cursor_cond.replace("{key}", key);
+    let mut sql_args: Vec<rusqlite::types::Value> = vec![
+        status.map(str::to_owned).into(),
+        f["source"].as_str().map(str::to_owned).into(),
+        from.into(),
+        to.into(),
+        time.into(),
+        id.into(),
+        f["tag"].as_str().map(str::to_owned).into(),
+        f["round"].as_str().map(str::to_owned).into(),
+        item_type.into(),
+        only_starred.into(),
+    ];
+    if view == "reuse" {
+        sql_args.push(cursor_star.into());
+    }
+    let mut word_clauses = String::new();
+    for word in &words {
+        // Skip JSON-escaped characters so raw `body` pre-filtering never misses a valid match.
+        if word.contains('"') || word.contains('\\') {
+            continue;
+        }
+        sql_args.push(word.clone().into());
+        let idx = sql_args.len();
+        word_clauses.push_str(&format!(
+            " AND (instr(lower(body), ?{idx})>0 OR EXISTS(SELECT 1 FROM item_tag it JOIN tag t ON t.id=it.tag_id WHERE it.item_id=records.id AND instr(lower(t.name), ?{idx})>0) OR EXISTS(SELECT 1 FROM asset a WHERE a.item_id=records.id AND (instr(lower(a.name), ?{idx})>0 OR instr(lower(a.extracted), ?{idx})>0)))"
+        ));
+    }
+    let limit_clause = if words.is_empty() {
+        format!(" LIMIT {}", limit + 1)
+    } else {
+        String::new()
+    };
     let sql = format!(
         "SELECT id,body,status,created_at,updated_at,deleted_at,stage,reviewed,revision,
                 tags,tasks,reminder,{assets} AS assets FROM records WHERE {condition}
@@ -188,24 +220,11 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
  AND (?8 IS NULL OR id IN (SELECT value FROM json_each(?8)))
  AND (?9 IS NULL OR lower(trim(coalesce(body->>'$.type','')))=?9)
  AND (?10 IS NULL OR coalesce(body->>'$.starred',0)=1)
- AND {cursor_cond} ORDER BY {order_by}"
+ AND {cursor_cond}{word_clauses} ORDER BY {order_by}{limit_clause}"
     );
     let mut stmt = db.prepare(&sql).map_err(|_| "READ_FAILED")?;
-    let args = params![
-        status,
-        f["source"].as_str(),
-        from,
-        to,
-        time,
-        id,
-        f["tag"].as_str(),
-        f["round"].as_str(),
-        item_type,
-        only_starred,
-        cursor_star
-    ];
     let rows = stmt
-        .query_map(&args[..stmt.parameter_count()], read_row)
+        .query_map(rusqlite::params_from_iter(sql_args.iter()), read_row)
         .map_err(|_| "READ_FAILED")?;
     let mut items: Vec<Value> = vec![];
     let mut cursor = None;

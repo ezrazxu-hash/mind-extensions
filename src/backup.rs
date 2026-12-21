@@ -136,11 +136,11 @@ pub struct SnapshotMeta {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BackupResult {
     pub snapshot: SnapshotMeta,
+    pub snapshots: Vec<SnapshotMeta>,
     pub uploaded_blobs: usize,
     pub skipped_blobs: usize,
     pub pruned: usize,
     pub ms: u64,
-    pub fingerprint: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -216,11 +216,7 @@ impl BackupStorage for LocalDirStorage {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("创建备份目录失败: {e}"))?;
         }
-        let tmp_name = format!(
-            ".{}.tmp.{}",
-            dest.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
-            uuid()
-        );
+        let tmp_name = format!(".{}.tmp", uuid());
         let tmp = dest.with_file_name(tmp_name);
         {
             let mut f = fs::File::create(&tmp).map_err(|e| format!("写入临时文件失败: {e}"))?;
@@ -267,6 +263,7 @@ struct S3Storage {
     secret_key: String,
     path_style: bool,
     agent: ureq::Agent,
+    manifest_etag: std::sync::OnceLock<String>,
 }
 
 impl S3Storage {
@@ -322,6 +319,7 @@ impl S3Storage {
             secret_key,
             path_style: cfg.s3_path_style,
             agent,
+            manifest_etag: Default::default(),
         })
     }
 
@@ -406,6 +404,13 @@ impl S3Storage {
         if method == "PUT" {
             req = req.set("Content-Type", "application/octet-stream");
         }
+        // Each backup owns one storage instance. Reuse the GET response for conditional PUT.
+        if method == "PUT" && key == MANIFEST_KEY {
+            req = match self.manifest_etag.get() {
+                Some(tag) => req.set("If-Match", tag),
+                None => req.set("If-None-Match", "*"),
+            };
+        }
         let resp = if method == "PUT" {
             req.send_bytes(payload)
         } else {
@@ -416,9 +421,18 @@ impl S3Storage {
             Err(ureq::Error::Status(code, r)) => (code, r),
             Err(ureq::Error::Transport(t)) => return Err(format!("网络连接失败: {t}")),
         };
+        if method == "GET" && key == MANIFEST_KEY && status == 200 {
+            if let Some(tag) = r.header("ETag") {
+                let _ = self.manifest_etag.set(tag.to_owned());
+            }
+        }
+        if key == MANIFEST_KEY && matches!(status, 409 | 412) {
+            return Err("云端快照已变化，已停止提交，请刷新后重试".into());
+        }
         let mut buf = Vec::new();
         if method != "HEAD" {
-            let _ = r.into_reader().read_to_end(&mut buf);
+            r.into_reader().read_to_end(&mut buf)
+                .map_err(|e| format!("读取云端响应失败: {e}"))?;
         }
         Ok((status, buf))
     }
@@ -605,37 +619,30 @@ fn load_manifest(storage: &dyn BackupStorage) -> std::result::Result<Option<Mani
     }
 }
 
-pub fn db_fingerprint(db: &Connection) -> std::result::Result<String, String> {
-    let row = db
-        .query_row(
-            "SELECT
-                (SELECT COUNT(*) FROM item),
-                (SELECT COALESCE(MAX(updated_at), '') FROM item),
-                (SELECT COALESCE(SUM(revision), 0) FROM item),
-                (SELECT COUNT(*) FROM item WHERE deleted_at IS NOT NULL),
-                (SELECT COUNT(*) FROM asset),
-                (SELECT COUNT(*) FROM image),
-                (SELECT COUNT(*) FROM task),
-                (SELECT COUNT(*) FROM reminder),
-                (SELECT COUNT(*) FROM tag)",
-            [],
-            |r| {
-                Ok(format!(
-                    "{}|{}|{}|{}|{}|{}|{}|{}|{}",
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, i64>(3)?,
-                    r.get::<_, i64>(4)?,
-                    r.get::<_, i64>(5)?,
-                    r.get::<_, i64>(6)?,
-                    r.get::<_, i64>(7)?,
-                    r.get::<_, i64>(8)?,
-                ))
-            },
-        )
-        .map_err(|e| format!("读取本地库摘要失败: {e}"))?;
-    Ok(sha256_hex(row.as_bytes()))
+// Created once on first backup. Changes roll back with the original transaction.
+fn track_changes(db: &Connection) -> rusqlite::Result<()> {
+    if db.table_exists(None, "_backup_state")? {
+        return Ok(());
+    }
+    let tx = db.unchecked_transaction()?;
+    tx.execute_batch("CREATE TABLE _backup_state(rev INTEGER, saved INTEGER, head TEXT);
+                      INSERT INTO _backup_state VALUES(0, -1, '');")?;
+    for table in ["item", "tag", "item_tag", "task", "reminder", "asset", "image",
+                  "review_prompt", "project", "project_item", "ai_report", "ai_report_run"] {
+        for op in ["INSERT", "UPDATE", "DELETE"] {
+            tx.execute_batch(&format!(
+                "CREATE TRIGGER backup_{table}_{op} AFTER {op} ON {table}
+                 BEGIN UPDATE _backup_state SET rev=rev+1; END;"
+            ))?;
+        }
+    }
+    tx.commit()
+}
+
+pub enum BackupOutcome {
+    Saved(BackupResult),
+    Unchanged,
+    Conflict(SnapshotMeta),
 }
 
 pub fn test_connection(cfg: &BackupConfig) -> TestResult {
@@ -749,31 +756,51 @@ fn sqlite_backup_to_path(src: &Connection, dst_path: &Path) -> std::result::Resu
     run_sqlite_backup(src, &mut dst)
 }
 
+struct BlobTable<'a> {
+    kind: &'a str,
+    label: &'a str,
+    ids_sql: &'a str,
+    fetch_sql: &'a str,
+    clear_sql: &'a str,
+}
+
 fn offload_blobs(
     tmp_db: &Connection,
     storage: &dyn BackupStorage,
     enc_key: Option<&[u8; 32]>,
-    seen_hashes: &mut HashSet<String>,
-    kind: &str,
-    label: &str,
-    select_sql: &str,
-    clear_sql: &str,
+    blob_dir: &str,
+    seen_keys: &mut HashSet<String>,
+    table: &BlobTable<'_>,
 ) -> std::result::Result<(usize, usize), String> {
-    let rows: Vec<(String, Vec<u8>)> = {
+    let label = table.label;
+    let ids: Vec<String> = {
         let mut stmt = tmp_db
-            .prepare(select_sql)
-            .map_err(|e| format!("读取{label}失败: {e}"))?;
+            .prepare(table.ids_sql)
+            .map_err(|e| format!("读取{label}列表失败: {e}"))?;
         let iter = stmt
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))
+            .query_map([], |r| r.get::<_, String>(0))
             .map_err(|e| format!("遍历{label}失败: {e}"))?;
         iter.collect::<rusqlite::Result<_>>()
-            .map_err(|e| format!("读取{label}数据失败: {e}"))?
+            .map_err(|e| format!("读取{label}索引失败: {e}"))?
     };
+    let mut fetch_stmt = tmp_db
+        .prepare(table.fetch_sql)
+        .map_err(|e| format!("准备读取{label}失败: {e}"))?;
+    let mut index_stmt = tmp_db
+        .prepare("INSERT OR REPLACE INTO _backup_blobs(kind, ref_id, sha256) VALUES(?1, ?2, ?3)")
+        .map_err(|e| format!("准备记录{label}索引失败: {e}"))?;
+    let mut clear_stmt = tmp_db
+        .prepare(table.clear_sql)
+        .map_err(|e| format!("准备清理{label}失败: {e}"))?;
+
     let (mut uploaded, mut skipped) = (0usize, 0usize);
-    for (id, data) in rows {
+    for id in ids {
+        let data: Vec<u8> = fetch_stmt
+            .query_row([&id], |r| r.get(0))
+            .map_err(|e| format!("读取{label}数据失败: {e}"))?;
         let hash = sha256_hex(&data);
-        let blob_key = blob_object_key(&hash, enc_key.is_some());
-        if seen_hashes.insert(hash.clone()) {
+        let blob_key = blob_object_key(blob_dir, &hash, enc_key.is_some());
+        if seen_keys.insert(blob_key.clone()) {
             if storage.exists(&blob_key)? {
                 skipped += 1;
             } else {
@@ -785,24 +812,29 @@ fn offload_blobs(
                 uploaded += 1;
             }
         }
-        tmp_db
-            .execute(
-                "INSERT OR REPLACE INTO _backup_blobs(kind, ref_id, sha256) VALUES(?1, ?2, ?3)",
-                params![kind, id, hash],
-            )
+        index_stmt
+            .execute(params![table.kind, &id, &hash])
             .map_err(|e| format!("记录{label}索引失败: {e}"))?;
-        tmp_db
-            .execute(clear_sql, [&id])
+        clear_stmt
+            .execute([&id])
             .map_err(|e| format!("清理快照{label}失败: {e}"))?;
     }
     Ok((uploaded, skipped))
 }
 
-pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Result<BackupResult, String> {
+pub fn run_backup(
+    settings: &Settings,
+    cfg: &BackupConfig,
+    manual: bool,
+    confirmed_head: Option<&str>,
+) -> std::result::Result<BackupOutcome, String> {
     let started = Instant::now();
     let storage = build_storage(cfg)?;
     let src_db = settings.open().map_err(|e| format!("无法打开本地库: {e}"))?;
-    let fingerprint = db_fingerprint(&src_db)?;
+    track_changes(&src_db).map_err(|e| format!("启用备份变更记录失败: {e}"))?;
+    let (head, clean): (String, bool) = src_db
+        .query_row("SELECT head, rev=saved FROM _backup_state", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(|e| format!("读取备份状态失败: {e}"))?;
 
     let mut manifest = load_manifest(storage.as_ref())?.unwrap_or_else(|| Manifest {
         version: 1,
@@ -816,17 +848,34 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
         manifest.library_id = settings.library_id.clone();
     }
 
+    if let Some(latest) = manifest.snapshots.first() {
+        if latest.id != head && !(manual && confirmed_head == Some(latest.id.as_str())) {
+            return Ok(BackupOutcome::Conflict(latest.clone()));
+        }
+        if !manual && clean {
+            return Ok(BackupOutcome::Unchanged);
+        }
+    }
+    if !manual && cfg.interval_min == 0 {
+        return Ok(BackupOutcome::Unchanged);
+    }
+    if !manual && manifest.encrypted && cfg.password.is_empty() {
+        return Err("BACKUP_PASSWORD_REQUIRED".into());
+    }
     let enc_key = prepare_backup_key(&cfg.password, &mut manifest)?;
     let encrypted = enc_key.is_some();
 
     let tmp_path = std::env::temp_dir().join(format!("shinian-backup-{}.db", uuid()));
     let _cleanup = TempFileGuard(tmp_path.clone());
     sqlite_backup_to_path(&src_db, &tmp_path)?;
-    drop(src_db);
+    let snapshot_rev: i64;
 
     let (item_count, asset_count, image_count, uploaded_blobs, skipped_blobs, blob_keys) = {
         let tmp_db =
             Connection::open(&tmp_path).map_err(|e| format!("打开临时快照库失败: {e}"))?;
+        // Capture the revision actually copied, before stripping attachments.
+        snapshot_rev = tmp_db.query_row("SELECT rev FROM _backup_state", [], |r| r.get(0))
+            .map_err(|e| format!("读取快照版本失败: {e}"))?;
         tmp_db
             .execute_batch(
                 "PRAGMA journal_mode=DELETE;
@@ -852,33 +901,40 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
             .query_row("SELECT COUNT(*) FROM image", [], |r| r.get(0))
             .unwrap_or(0);
 
-        let mut seen_hashes = HashSet::new();
+        // A failed first commit can leave ciphertext produced with a different salt.
+        let blob_dir = blob_directory(manifest.enc_salt.as_deref().filter(|_| encrypted));
+        let mut seen_keys = HashSet::new();
         let (up_a, sk_a) = offload_blobs(
             &tmp_db,
             storage.as_ref(),
             enc_key.as_ref(),
-            &mut seen_hashes,
-            "asset",
-            "附件",
-            "SELECT id, data FROM asset WHERE length(data) > 0",
-            "UPDATE asset SET data = X'' WHERE id = ?1",
+            &blob_dir,
+            &mut seen_keys,
+            &BlobTable {
+                kind: "asset",
+                label: "附件",
+                ids_sql: "SELECT id FROM asset WHERE length(data) > 0",
+                fetch_sql: "SELECT data FROM asset WHERE id = ?1",
+                clear_sql: "UPDATE asset SET data = X'' WHERE id = ?1",
+            },
         )?;
         let (up_i, sk_i) = offload_blobs(
             &tmp_db,
             storage.as_ref(),
             enc_key.as_ref(),
-            &mut seen_hashes,
-            "image",
-            "图片",
-            "SELECT item_id, png FROM image WHERE length(png) > 0",
-            "UPDATE image SET png = X'' WHERE item_id = ?1",
+            &blob_dir,
+            &mut seen_keys,
+            &BlobTable {
+                kind: "image",
+                label: "图片",
+                ids_sql: "SELECT item_id FROM image WHERE length(png) > 0",
+                fetch_sql: "SELECT png FROM image WHERE item_id = ?1",
+                clear_sql: "UPDATE image SET png = X'' WHERE item_id = ?1",
+            },
         )?;
         let (uploaded, skipped) = (up_a + up_i, sk_a + sk_i);
 
-        let mut blob_keys: Vec<String> = seen_hashes
-            .into_iter()
-            .map(|h| blob_object_key(&h, encrypted))
-            .collect();
+        let mut blob_keys: Vec<String> = seen_keys.into_iter().collect();
         blob_keys.sort();
 
         tmp_db
@@ -887,11 +943,11 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
         (item_count, asset_count, image_count, uploaded, skipped, blob_keys)
     };
 
-    let raw_db = fs::read(&tmp_path).map_err(|e| format!("读取快照文件失败: {e}"))?;
+    let mut reader = std::io::BufReader::new(
+        fs::File::open(&tmp_path).map_err(|e| format!("读取快照文件失败: {e}"))?,
+    );
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-    encoder
-        .write_all(&raw_db)
-        .map_err(|e| format!("Gzip 压缩失败: {e}"))?;
+    std::io::copy(&mut reader, &mut encoder).map_err(|e| format!("Gzip 压缩失败: {e}"))?;
     let gz_bytes = encoder
         .finish()
         .map_err(|e| format!("完成 Gzip 压缩失败: {e}"))?;
@@ -943,6 +999,9 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
         serde_json::to_vec_pretty(&manifest).map_err(|e| format!("序列化 manifest 失败: {e}"))?;
     storage.put(MANIFEST_KEY, &manifest_bytes)?;
 
+    src_db.execute("UPDATE _backup_state SET saved=?1, head=?2", params![snapshot_rev, meta.id])
+        .map_err(|e| format!("已上传，但记录本地备份状态失败: {e}"))?;
+
     // Delete pruned snapshot files after manifest update succeeds.
     for old in &pruned_snaps {
         let _ = storage.delete(&old.key);
@@ -969,14 +1028,14 @@ pub fn run_backup(settings: &Settings, cfg: &BackupConfig) -> std::result::Resul
         }
     }
 
-    Ok(BackupResult {
+    Ok(BackupOutcome::Saved(BackupResult {
         snapshot: meta,
+        snapshots: manifest.snapshots,
         uploaded_blobs,
         skipped_blobs,
         pruned,
         ms: started.elapsed().as_millis() as u64,
-        fingerprint,
-    })
+    }))
 }
 
 pub fn restore_snapshot(
@@ -1055,8 +1114,12 @@ pub fn restore_snapshot(
                 rows.collect::<rusqlite::Result<_>>()
                     .map_err(|e| format!("读取附件索引行失败: {e}"))?
             };
+            // Legacy encrypted snapshots list flat keys (or no keys at all).
+            let scoped = target.encrypted && target.blob_keys.first()
+                .is_some_and(|key| key.starts_with("blobs/v2/"));
+            let blob_dir = blob_directory(manifest.enc_salt.as_deref().filter(|_| scoped));
             for (kind, ref_id, hash) in entries {
-                let blob_key = blob_object_key(&hash, target.encrypted);
+                let blob_key = blob_object_key(&blob_dir, &hash, target.encrypted);
                 let payload = storage
                     .get(&blob_key)?
                     .ok_or_else(|| format!("缺少附件数据块: {blob_key}"))?;
@@ -1089,6 +1152,12 @@ pub fn restore_snapshot(
                 .execute_batch("DROP TABLE _backup_blobs;")
                 .map_err(|e| format!("清理临时索引表失败: {e}"))?;
         }
+        // Older libraries install tracking after their normal schema migration.
+        if tmp_db.table_exists(None, "project").map_err(|e| e.to_string())? {
+            track_changes(&tmp_db).map_err(|e| format!("初始化恢复版本失败: {e}"))?;
+            tmp_db.execute("UPDATE _backup_state SET saved=rev, head=?1", [&target.id])
+                .map_err(|e| format!("记录恢复版本失败: {e}"))?;
+        }
         let integrity: String = tmp_db
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .map_err(|e| format!("数据库完整性校验失败: {e}"))?;
@@ -1114,15 +1183,15 @@ pub fn restore_snapshot(
     let mut safety_backup = None;
     if target_db_path.is_file() {
         let backup_name = format!(
-            "items.before-restore-{}.db",
-            Utc::now().format("%Y%m%d-%H%M%S")
+            "items.before-restore-{}-{}.db",
+            Utc::now().format("%Y%m%d-%H%M%S"), uuid()
         );
         let safety_path = settings.path.join(&backup_name);
-        if let Ok(cur_db) = Connection::open(&target_db_path) {
-            if sqlite_backup_to_path(&cur_db, &safety_path).is_ok() {
-                safety_backup = Some(safety_path.to_string_lossy().into_owned());
-            }
-        }
+        let cur_db = Connection::open_with_flags(&target_db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| format!("无法读取原数据库，已中止恢复: {e}"))?;
+        sqlite_backup_to_path(&cur_db, &safety_path)
+            .map_err(|e| format!("安全副本创建失败，已中止恢复: {e}"))?;
+        safety_backup = Some(safety_path.to_string_lossy().into_owned());
     }
 
     // Safely overwrite target items.db using SQLite's native Backup API
@@ -1144,11 +1213,18 @@ pub fn restore_snapshot(
     })
 }
 
-fn blob_object_key(sha256: &str, encrypted: bool) -> String {
+fn blob_directory(salt: Option<&str>) -> String {
+    match salt {
+        Some(salt) => format!("blobs/v2/{}", &sha256_hex(salt.as_bytes())[..32]),
+        None => "blobs".into(),
+    }
+}
+
+fn blob_object_key(dir: &str, sha256: &str, encrypted: bool) -> String {
     if encrypted {
-        format!("blobs/{sha256}.enc")
+        format!("{dir}/{sha256}.enc")
     } else {
-        format!("blobs/{sha256}")
+        format!("{dir}/{sha256}")
     }
 }
 
@@ -1169,6 +1245,94 @@ mod tests {
     fn make_test_settings(dir: &Path) -> Settings {
         let s = Settings::default().select(dir.to_path_buf(), "create").unwrap();
         s
+    }
+
+    #[test]
+    fn manifest_conditional_put_and_interrupted_download() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let cfg = BackupConfig {
+            s3_endpoint: format!("http://{}", listener.local_addr().unwrap()),
+            s3_bucket: "test".into(),
+            s3_access_key: "test".into(),
+            s3_secret_key: "test".into(),
+            s3_path_style: true,
+            ..Default::default()
+        };
+        let server = std::thread::spawn(move || {
+            for (method, condition, response) in [
+                ("GET", "", "404 Not Found\r\nContent-Length: 0\r\n\r\n"),
+                ("PUT", "if-none-match: *", "200 OK\r\nContent-Length: 0\r\n\r\n"),
+                ("GET", "", "200 OK\r\nETag: \"v1\"\r\nContent-Length: 2\r\n\r\n{}"),
+                ("PUT", "if-match: \"v1\"", "412 Precondition Failed\r\nContent-Length: 0\r\n\r\n"),
+                ("GET", "", "200 OK\r\nContent-Length: 12\r\n\r\n{}"),
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert!(line.starts_with(method) && line.contains("/manifest.json "));
+                let mut headers = String::new();
+                loop {
+                    line.clear();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" { break; }
+                    headers.push_str(&line.to_ascii_lowercase());
+                }
+                assert!(headers.contains(condition));
+                if method == "PUT" {
+                    reader.read_exact(&mut [0u8; 2]).unwrap();
+                }
+                write!(socket, "HTTP/1.1 {response}").unwrap();
+            }
+        });
+        let first = S3Storage::new(&cfg).unwrap();
+        assert!(load_manifest(&first).unwrap().is_none());
+        first.put(MANIFEST_KEY, b"{}").unwrap();
+        let next = S3Storage::new(&cfg).unwrap();
+        assert!(load_manifest(&next).unwrap().is_some());
+        assert!(next.put(MANIFEST_KEY, b"{}").unwrap_err().contains("云端快照已变化"));
+        assert!(load_manifest(&S3Storage::new(&cfg).unwrap()).is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn automatic_backup_tracks_edits_and_stops_on_remote_changes() {
+        use BackupOutcome::*;
+        let base = std::env::temp_dir().join(format!("shinian-test-{}", uuid()));
+        let a = make_test_settings(&base.join("a"));
+        let mut b = make_test_settings(&base.join("b"));
+        let cfg = BackupConfig {
+            backend: "local".into(),
+            local_dir: base.join("cloud").to_string_lossy().into_owned(),
+            interval_min: 5,
+            ..Default::default()
+        };
+        let auto = |s: &Settings| run_backup(s, &cfg, false, None).unwrap();
+        a.open().unwrap().execute("INSERT INTO tag VALUES('1','one')", []).unwrap();
+        assert!(matches!(auto(&a), Saved(_)));
+        a.open().unwrap().execute_batch("BEGIN; UPDATE tag SET name='rollback'; ROLLBACK;").unwrap();
+        assert!(matches!(auto(&a), Unchanged));
+        b.library_id = restore_snapshot(&b, &cfg, None).unwrap().library_id;
+        assert!(matches!(auto(&b), Unchanged));
+        a.open().unwrap().execute("UPDATE tag SET name='two'", []).unwrap();
+        let Saved(latest) = auto(&a) else { panic!() };
+        b.open().unwrap().execute("UPDATE tag SET name='three'", []).unwrap();
+        assert!(matches!(auto(&b), Conflict(_)));
+        assert!(matches!(run_backup(&b, &cfg, true, Some("stale")).unwrap(), Conflict(_)));
+        assert_eq!(list_snapshots(&cfg).unwrap().snapshots.len(), 2);
+        assert!(matches!(run_backup(&b, &cfg, true, Some(&latest.snapshot.id)).unwrap(), Saved(_)));
+        // Restoring an older revision must not silently publish it as the latest.
+        restore_snapshot(&b, &cfg, Some(&latest.snapshot.id)).unwrap();
+        assert!(matches!(auto(&b), Conflict(_)));
+        let broken = make_test_settings(&base.join("broken"));
+        let original = broken.path.join("items.db");
+        fs::write(&original, b"unreadable sqlite database").unwrap();
+        assert!(restore_snapshot(&broken, &cfg, None).unwrap_err().contains("已中止恢复"));
+        assert_eq!(fs::read(original).unwrap(), b"unreadable sqlite database");
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
@@ -1289,17 +1453,27 @@ mod tests {
         let test_res = test_connection(&cfg);
         assert!(test_res.ok, "test_connection failed: {:?}", test_res.error);
 
-        // First backup uploads 2 blobs
-        let r1 = run_backup(&settings_a, &cfg).unwrap();
-        assert_eq!(r1.uploaded_blobs, 2);
-        assert_eq!(r1.skipped_blobs, 0);
+        // Simulate losing the first manifest PUT after the encrypted blobs arrived.
+        let _ = run_backup(&settings_a, &cfg, true, None).unwrap();
+        fs::remove_file(backup_dir.join(MANIFEST_KEY)).unwrap();
+
+        // First committed backup must not reuse ciphertext from the abandoned salt.
+        let BackupOutcome::Saved(r1) = run_backup(&settings_a, &cfg, true, None).unwrap() else { panic!() };
         assert_eq!(r1.snapshot.item_count, 1);
         assert!(r1.snapshot.encrypted);
 
         // Second backup skips both existing blobs (deduplication!)
-        let r2 = run_backup(&settings_a, &cfg).unwrap();
+        let BackupOutcome::Saved(r2) = run_backup(&settings_a, &cfg, true, None).unwrap() else { panic!() };
         assert_eq!(r2.uploaded_blobs, 0);
         assert_eq!(r2.skipped_blobs, 2);
+
+        // A missing local password must not silently turn automatic uploads into plaintext.
+        let mut empty = cfg.clone();
+        empty.interval_min = 5;
+        empty.password.clear();
+        settings_a.open().unwrap().execute("INSERT INTO tag VALUES('x','new')", []).unwrap();
+        assert!(matches!(run_backup(&settings_a, &empty, false, None),
+            Err(msg) if msg == "BACKUP_PASSWORD_REQUIRED"));
 
         // Wrong password fails fast on restore
         let mut bad_cfg = cfg.clone();
@@ -1328,9 +1502,22 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
+        assert_eq!(r1.uploaded_blobs, 2);
+        assert_eq!(r1.skipped_blobs, 0);
         assert_eq!(got_pdf, sample_pdf);
         assert_eq!(got_png, sample_png);
 
-        let _ = fs::remove_dir_all(&base);
+        drop(db_b);
+
+        // Recreate the previous flat layout and verify old snapshots still restore.
+        let mut old = list_snapshots(&cfg).unwrap();
+        for key in &mut old.snapshots[0].blob_keys {
+            let flat = format!("blobs/{}", key.rsplit('/').next().unwrap());
+            fs::copy(backup_dir.join(&*key), backup_dir.join(&flat)).unwrap();
+            *key = flat;
+        }
+        fs::write(backup_dir.join(MANIFEST_KEY), serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(restore_snapshot(&updated_b, &cfg, None).unwrap().restored_blobs, 2);
+        fs::remove_dir_all(&base).unwrap();
     }
 }

@@ -59,6 +59,7 @@ import {
   reason,
   stages,
   titleOf,
+  planButtonNames,
   planNames,
   type PlanKind,
   type Tag,
@@ -69,12 +70,15 @@ import {
   type LlmActionResult,
   type BackupStatus,
   type ReminderEntry,
+  type Project,
+  type ProjectDetail,
 } from './api'
 import Brand from './Brand.vue'
 import Assets from './Assets.vue'
-import MarkdownEditor, { type EditorMode } from './MarkdownEditor.vue'
+import type { EditorMode } from './MarkdownEditor.vue'
 import SelectMenu, { type SelectOption } from './SelectMenu.vue'
 import type { TaskAlarmTarget } from './TaskAlarmModal.vue'
+const MarkdownEditor = defineAsyncComponent(() => import('./MarkdownEditor.vue'))
 const Settings = defineAsyncComponent(() => import('./Settings.vue'))
 const ReminderDefaults = defineAsyncComponent(() => import('./ReminderDefaults.vue'))
 const ReminderCenter = defineAsyncComponent(() => import('./ReminderCenter.vue'))
@@ -87,12 +91,15 @@ const Exchange = defineAsyncComponent(() => import('./Exchange.vue'))
 const Retrieve = defineAsyncComponent(() => import('./Retrieve.vue'))
 const PromptDialog = defineAsyncComponent(() => import('./PromptDialog.vue'))
 const Reports = defineAsyncComponent(() => import('./Reports.vue'))
+const ProjectOverview = defineAsyncComponent(() => import('./ProjectOverview.vue'))
+const ProjectModal = defineAsyncComponent(() => import('./ProjectModal.vue'))
 
 type Bootstrap = {
   info: Info
   overview?: { tags: Tag[]; due: number; upcoming?: number; reviewDue: number }
   page?: Page
   detail?: Detail | null
+  latest?: number | null
 }
 const bootPromise = call<Bootstrap>('bootstrap')
 const nav = [
@@ -141,6 +148,159 @@ const target = ref<Summary>(),
   aiBusy = ref<{ id: string; kind: 'title' | 'summary' } | null>(null)
 const isAiBusy = (id: string, kind?: 'title' | 'summary') =>
   aiBusy.value?.id === id && (!kind || aiBusy.value.kind === kind)
+
+// Projects (Project aggregation)
+const projects = ref<Project[]>([])
+const projectItems = ref<Detail[]>([])
+const projectViewMode = ref<'overview' | 'item'>('overview')
+const projectAiBusy = ref(false)
+const projectModal = ref<{
+  mode: 'create' | 'edit' | 'item' | 'bulk'
+  project?: Project
+  item?: Summary
+  presetIds?: string[]
+} | null>(null)
+const bulkMode = ref(false)
+const bulkIds = ref<Set<string>>(new Set())
+
+const inProject = computed(() => !searching.value && view.value.startsWith('project:'))
+const activeProject = computed(() =>
+  inProject.value ? projects.value.find((p) => p.id === view.value.slice(8)) : undefined,
+)
+const canBulk = computed(
+  () =>
+    !searching.value &&
+    !reviewing.value &&
+    !agenda.value &&
+    !inProject.value &&
+    !trash.value &&
+    !managing.value &&
+    !reporting.value,
+)
+const projectsOfItem = (itemId: string) => projects.value.filter((p) => p.item_ids.includes(itemId))
+const projectOpenTodosCount = computed(() =>
+  projectItems.value.reduce((sum, r) => sum + (r.tasks || []).filter((t) => t.state !== 'done').length, 0),
+)
+const projectAssetsCount = computed(() =>
+  projectItems.value.reduce((sum, r) => sum + (r.assets || []).length, 0),
+)
+const projectNav = computed(() => {
+  if (!inProject.value || !item.value) return { idx: -1, total: 0, prevId: '', nextId: '' }
+  const idx = rows.value.findIndex((r) => r.id === item.value?.id)
+  return {
+    idx,
+    total: rows.value.length,
+    prevId: idx > 0 ? rows.value[idx - 1].id : '',
+    nextId: idx >= 0 && idx < rows.value.length - 1 ? rows.value[idx + 1].id : '',
+  }
+})
+
+async function refreshProjects() {
+  if (!info.value?.ready) return
+  try {
+    projects.value = await call<Project[]>('project_list')
+  } catch {
+    // ignore if db not ready
+  }
+}
+async function openProject(pid: string, mode: 'overview' | 'item' = 'overview') {
+  projectViewMode.value = mode
+  await navigate('project:' + pid)
+}
+async function openProjectItem(iid: string) {
+  const row = rows.value.find((r) => r.id === iid)
+  if (row) {
+    projectViewMode.value = 'item'
+    await choose(row)
+  }
+}
+async function moveProjectItem(pid: string, iid: string, dir: -1 | 1) {
+  try {
+    await call('project_reorder', { project_id: pid, item_id: iid, dir })
+    await load(false, item.value?.id)
+  } catch (e) {
+    notify(error(e))
+  }
+}
+async function removeProjectItem(pid: string, iid: string) {
+  try {
+    await call('project_remove_item', { project_id: pid, item_id: iid })
+    notify('已移出项目（原记录仍保留）')
+    await load(false, item.value?.id === iid ? '' : item.value?.id)
+  } catch (e) {
+    notify(error(e))
+  }
+}
+async function runProjectAiSummary() {
+  const proj = activeProject.value
+  if (!proj || projectAiBusy.value) return
+  projectAiBusy.value = true
+  try {
+    const res = await call<{ ok: boolean; summary?: string; error?: string }>('project_ai_summary', {
+      id: proj.id,
+    })
+    if (res.ok) {
+      await load(false, item.value?.id)
+      notify('已生成 AI 项目综述')
+    } else {
+      notify(res.error || 'AI 生成失败')
+    }
+  } catch (e) {
+    if (e === 'LLM_DISABLED') {
+      notify('请先在设置中启用 LLM 能力', () => {
+        settingsTab.value = 'llm'
+        panel.value = 'settings'
+      }, '去设置')
+    } else {
+      notify(error(e))
+    }
+  } finally {
+    projectAiBusy.value = false
+  }
+}
+function toggleBulkMode() {
+  bulkMode.value = !bulkMode.value
+  if (!bulkMode.value) bulkIds.value = new Set()
+}
+function toggleBulkItem(iid: string) {
+  const next = new Set(bulkIds.value)
+  if (next.has(iid)) next.delete(iid)
+  else next.add(iid)
+  bulkIds.value = next
+}
+async function onProjectTaskToggle(targetItem: Detail, taskId: string, done: boolean) {
+  try {
+    await call('task_state', { id: taskId, state: done ? 'done' : 'pending' })
+    await load(false, item.value?.id)
+    notify(done ? '已完成待办' : '已重开待办')
+  } catch (e) {
+    notify(error(e))
+  }
+}
+async function onProjectModalSaved(pid?: string) {
+  const mode = projectModal.value?.mode
+  projectModal.value = null
+  bulkMode.value = false
+  bulkIds.value = new Set()
+  await refreshProjects()
+  if ((mode === 'create' || mode === 'bulk') && pid) {
+    await openProject(pid, 'overview')
+    notify(mode === 'create' ? '已创建项目' : '已加入项目')
+  } else {
+    await load(false, item.value?.id)
+    notify(mode === 'edit' ? '已更新项目' : '已更新所属项目')
+  }
+}
+async function onProjectModalDeleted(pid: string) {
+  projectModal.value = null
+  await refreshProjects()
+  if (view.value === 'project:' + pid) {
+    await navigate('all')
+  } else {
+    await load()
+  }
+  notify('已解散项目（原记录仍保留）')
+}
 const inbox = computed(() => !searching.value && view.value === 'inbox')
 const hasProgramFilter = computed(() => !searching.value && (view.value === 'inbox' || view.value === 'all'))
 const reusing = computed(() => !searching.value && view.value === 'reuse')
@@ -155,9 +315,13 @@ const tags = ref<Tag[]>([]),
 const plan = ref<{ item?: Summary; kind: PlanKind }>()
 const reminderDefaults = ref(false)
 const reminderDrawerOpen = ref(false),
+  reminderDrawerMounted = ref(false),
   reminderDrawerTab = ref<'due' | 'upcoming'>('due'),
   reminderRefreshTick = ref(0),
   taskAlarmTarget = ref<TaskAlarmTarget>()
+watch(reminderDrawerOpen, (open) => {
+  if (open) reminderDrawerMounted.value = true
+})
 const defaultReminderMethod = computed(() => defaultMethodOf(info.value?.config))
 const agenda = computed(() => !searching.value && view.value === 'tasks')
 const managing = computed(() => !searching.value && view.value === 'tags')
@@ -411,6 +575,9 @@ async function refreshSources() {
     fetchingSources.value = false
   }
 }
+function scrollToAssets() {
+  document.getElementById('detail-assets')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+}
 async function attach(id?: string) {
   exchange.value = false
   if (!(await leave())) return
@@ -528,9 +695,13 @@ async function load(
   failure.value = ''
   const position = id ? Math.max(0, index()) : 0
   try {
-    const overview = await call<{ tags: Tag[]; due: number; upcoming?: number; reviewDue: number }>('overview')
+    const [overview, projList] = await Promise.all([
+      call<{ tags: Tag[]; due: number; upcoming?: number; reviewDue: number }>('overview'),
+      call<Project[]>('project_list').catch(() => [] as Project[]),
+    ])
     if (token !== sequence) return
     tags.value = overview.tags
+    projects.value = projList
     dueCount.value = overview.due
     upcomingCount.value = overview.upcoming ?? 0
     reviewDue.value = overview.reviewDue
@@ -539,6 +710,23 @@ async function load(
       rows.value = []
       item.value = undefined
       cursor.value = undefined
+      return
+    }
+    if (inProject.value) {
+      const pid = view.value.slice(8)
+      const pd = await call<ProjectDetail>('project_detail', { id: pid })
+      if (token !== sequence || edit.value) return
+      projectItems.value = pd.items
+      rows.value = pd.items
+      cursor.value = undefined
+      if (projectViewMode.value === 'item') {
+        const selected = pd.items.find((r) => r.id === id) ?? pd.items[Math.min(position, pd.items.length - 1)]
+        item.value = selected
+        if (!selected) projectViewMode.value = 'overview'
+      } else {
+        item.value = pd.items.find((r) => r.id === id) ?? pd.items[0]
+      }
+      document.body.classList.add('read')
       return
     }
     if (reviewing.value) {
@@ -587,6 +775,7 @@ async function choose(row: Summary) {
     if (n !== sequence) return
     item.value = result
     rawView.value = false
+    if (inProject.value) projectViewMode.value = 'item'
     document.body.classList.add('read')
   } catch (e) {
     notify(error(e))
@@ -914,6 +1103,8 @@ async function navigate(name: string) {
   }
   view.value = name
   program.value = ''
+  bulkMode.value = false
+  bulkIds.value = new Set()
   if (name === 'reuse') {
     reuseType.value = ''
     reuseStarred.value = false
@@ -958,11 +1149,14 @@ function winClose() {
 function initColumnGrips() {
   document.querySelectorAll<HTMLElement>('.columnGrip').forEach((grip) => {
     const column = grip.dataset.column
-    const pane = document.querySelector(column === 'sidebar' ? 'aside' : '#app > section')!
+    const getPane = () =>
+      column === 'sidebar'
+        ? document.querySelector('aside')
+        : (document.querySelector('.reportsList') ?? document.querySelector('#app > section'))
     const key = 'shinian-width-' + column
     const prop = '--' + column + '-pref'
     const style = document.body.style
-    const width = () => Math.round(pane.getBoundingClientRect().width)
+    const width = () => Math.round(getPane()?.getBoundingClientRect().width ?? 0)
     function setWidth(px: number) {
       style.setProperty(prop, px + 'px')
     }
@@ -1023,8 +1217,33 @@ onMounted(async () => {
   w.listen('reports_updated', () => {
     reportRefreshTick.value++
   })
+  let today = localDay()
+  let latest: number | null | undefined
+  let lastFocusCheck = 0
+  async function syncExternalChanges() {
+    if (document.hidden || !info.value?.ready || panel.value || edit.value || loading.value) return
+    try {
+      if (today !== localDay()) {
+        today = localDay()
+        if (reviewing.value) await navigate('round')
+        else await load()
+      }
+      const n = await call<number | null>('latest')
+      if (latest === undefined) {
+        latest = n
+      } else if (n !== latest) {
+        latest = n
+        await load()
+      }
+    } catch (e) {
+      failure.value = error(e)
+    }
+  }
   window.addEventListener('focus', () => {
-    if (!panel.value) load()
+    const now = Date.now()
+    if (now - lastFocusCheck < 1000) return
+    lastFocusCheck = now
+    void syncExternalChanges()
   })
   window.onkeydown = async (e) => {
     if (document.querySelector('dialog[open]') || e.isComposing) return
@@ -1075,6 +1294,8 @@ onMounted(async () => {
       rows.value = boot.page.items
       cursor.value = boot.page.next_cursor
       item.value = boot.detail ?? undefined
+      if (boot.latest !== undefined) latest = boot.latest
+      void refreshProjects()
     } else if (!boot.info.ready) {
       panel.value = 'settings'
     } else {
@@ -1102,7 +1323,7 @@ onMounted(async () => {
     if (newer && newer.id !== notifiedRemoteId) {
       notifiedRemoteId = newer.id
       notify(
-        `检测到云端有更新的备份（来自 ${newer.device || '其他设备'}）`,
+        `云端快照与本地版本不一致（来自 ${newer.device || '其他设备'}）`,
         () => {
           settingsTab.value = 'backup'
           panel.value = 'settings'
@@ -1112,25 +1333,9 @@ onMounted(async () => {
     }
   })
   await call('watch')
-  let today = localDay()
-  let latest: number | null | undefined
-  setInterval(async () => {
-    if (document.hidden || !info.value?.ready || panel.value || edit.value || loading.value) return
-    try {
-      if (today !== localDay()) {
-        today = localDay()
-        if (reviewing.value) await navigate('round')
-        else await load()
-      }
-      const n = await call<number | null>('latest')
-      if (n !== latest) {
-        latest = n
-        await load()
-      }
-    } catch (e) {
-      failure.value = error(e)
-    }
-  }, 1500)
+  setInterval(() => {
+    void syncExternalChanges()
+  }, 5000)
 })
 </script>
 <template>
@@ -1152,6 +1357,30 @@ onMounted(async () => {
           {{ name }} <small v-if="key === 'round' && reviewDue">{{ reviewDue }} 到期</small
           ><small v-else-if="key === 'round' && invited">今天回顾</small>
         </button>
+      </div>
+      <div class="sideTagHead">
+        <span class="cap">项目</span>
+        <button
+          id="projectAddBtn"
+          type="button"
+          :disabled="!info?.ready || !!edit"
+          @click="projectModal = { mode: 'create' }"
+        >
+          ＋ 新建
+        </button>
+      </div>
+      <div id="projects">
+        <button
+          v-for="p in projects"
+          :key="p.id"
+          :class="{ active: !searching && view === 'project:' + p.id }"
+          @click="openProject(p.id, 'overview')"
+        >
+          <i class="projDot" :style="{ background: p.color }"></i>
+          <span class="line">{{ p.name }}</span>
+          <small class="right">{{ p.item_count }}</small>
+        </button>
+        <small v-if="!projects.length" class="sideMutedHint">暂无项目</small>
       </div>
       <div class="sideTagHead">
         <span class="cap">标签</span>
@@ -1180,7 +1409,7 @@ onMounted(async () => {
   </aside>
   <div class="columnGrip" data-column="sidebar" role="separator" aria-orientation="vertical" tabindex="0"
     aria-label="调整侧栏宽度" title="拖动或用左右方向键调整宽度，双击或按回车恢复默认"></div>
-  <div v-show="!managing && !reporting" class="columnGrip" data-column="list" role="separator" aria-orientation="vertical" tabindex="0"
+  <div v-show="!managing" class="columnGrip" data-column="list" role="separator" aria-orientation="vertical" tabindex="0"
     aria-label="调整列表宽度" title="拖动或用左右方向键调整宽度，双击或按回车恢复默认"></div>
   <header data-tauri-drag-region>
     <div class="headerBrand" data-tauri-drag-region>
@@ -1334,23 +1563,66 @@ onMounted(async () => {
     "
   />
   <section ref="list" v-show="!managing && !reporting">
-    <div v-if="hasProgramFilter" class="row listHeading inboxHeading">
-      <h2>{{ heading }}</h2>
-      <small v-if="info?.ready && !failure" aria-live="polite">{{ programCount }} 条</small>
-      <div class="row programFilter">
-        <SelectMenu
-          :modelValue="program"
-          :options="programOptions"
-          ariaLabel="按来源程序筛选"
-          :title="program || '全部程序'"
-          variant="filter"
-          :active="!!program"
-          :disabled="!!edit || !info?.ready"
-          :minMenuWidth="180"
-          @change="setProgram(String($event))"
+    <div v-if="inProject && activeProject" class="projHeadCard">
+      <div class="projHeadTitle">
+        <i class="projDot" :style="{ background: activeProject.color }"></i>
+        <span>{{ activeProject.name }}</span>
+      </div>
+      <p v-if="activeProject.description" class="projHeadDesc">{{ activeProject.description }}</p>
+      <div class="projHeadStats">
+        <span class="projStatPill">{{ rows.length }} 条记录</span>
+        <span class="projStatPill">{{ projectOpenTodosCount }} 条待办</span>
+        <span class="projStatPill">{{ projectAssetsCount }} 个附件</span>
+      </div>
+      <div class="projHeadBtns">
+        <button
+          type="button"
+          :class="projectViewMode === 'overview' ? 'primary' : 'outline'"
+          @click="projectViewMode = 'overview'"
         >
-          <template #leading><Monitor aria-hidden="true" /></template>
-        </SelectMenu>
+          聚合总览
+        </button>
+        <button
+          type="button"
+          class="outline"
+          :disabled="!!edit"
+          @click="projectModal = { mode: 'edit', project: activeProject }"
+        >
+          管理
+        </button>
+      </div>
+    </div>
+    <div v-else-if="hasProgramFilter" class="listHeading inboxHeading">
+      <div class="row between">
+        <h2>{{ heading }}</h2>
+        <small v-if="info?.ready && !failure" aria-live="polite">{{ programCount }} 条</small>
+      </div>
+      <div class="row inboxToolbar">
+        <div class="row programFilter">
+          <SelectMenu
+            :modelValue="program"
+            :options="programOptions"
+            ariaLabel="按来源程序筛选"
+            :title="program || '全部程序'"
+            variant="filter"
+            :active="!!program"
+            :disabled="!!edit || !info?.ready"
+            :minMenuWidth="180"
+            @change="setProgram(String($event))"
+          >
+            <template #leading><Monitor aria-hidden="true" /></template>
+          </SelectMenu>
+        </div>
+        <button
+          v-if="canBulk && rows.length"
+          type="button"
+          class="bulkToggleBtn"
+          :class="{ active: bulkMode }"
+          :disabled="!!edit"
+          @click="toggleBulkMode"
+        >
+          {{ bulkMode ? '退出多选' : '批量聚合' }}
+        </button>
       </div>
     </div>
     <div v-else-if="reusing" class="reuseHeading">
@@ -1358,33 +1630,35 @@ onMounted(async () => {
         <h2>快捷复用</h2>
         <small>{{ rows.length }} 条</small>
       </div>
-      <p class="muted">常用 Prompt、代码、模板与知识。收藏优先，随时复制。</p>
-      <div class="row wrap">
-        <button class="primary" :disabled="!!edit || !info?.ready" @click="openNewPrompt()">
-          <Plus />新建 Prompt
-        </button>
-        <button class="outline" :disabled="!!edit || !info?.ready" @click="openRetrieve()">
-          <Search />快速调用
-        </button>
-      </div>
-      <div class="row filters">
-        <SelectMenu
-          :modelValue="reuseType"
-          :options="reuseTypeOptions"
-          ariaLabel="类型"
-          variant="filter"
-          :active="!!reuseType"
-          :disabled="!!edit || !info?.ready"
-          @change="setReuseFilter(String($event), reuseStarred)"
-        />
-        <button
-          :class="reuseStarred ? 'active' : 'outline'"
-          :aria-pressed="reuseStarred"
-          :disabled="!!edit || !info?.ready"
-          @click="setReuseFilter(reuseType, !reuseStarred)"
-        >
-          <Star />仅收藏
-        </button>
+      <p class="muted">Prompt、代码与模板，随时复制</p>
+      <div class="reuseToolbar">
+        <div class="row reuseActions">
+          <button class="primary" :disabled="!!edit || !info?.ready" @click="openNewPrompt()">
+            <Plus />新建 Prompt
+          </button>
+          <button class="outline" :disabled="!!edit || !info?.ready" @click="openRetrieve()">
+            <Search />快速调用
+          </button>
+        </div>
+        <div class="row filters">
+          <SelectMenu
+            :modelValue="reuseType"
+            :options="reuseTypeOptions"
+            ariaLabel="类型"
+            variant="filter"
+            :active="!!reuseType"
+            :disabled="!!edit || !info?.ready"
+            @change="setReuseFilter(String($event), reuseStarred)"
+          />
+          <button
+            :class="reuseStarred ? 'active' : 'outline'"
+            :aria-pressed="reuseStarred"
+            :disabled="!!edit || !info?.ready"
+            @click="setReuseFilter(reuseType, !reuseStarred)"
+          >
+            <Star />仅收藏
+          </button>
+        </div>
       </div>
     </div>
     <div v-else-if="searching" class="searchHeading">
@@ -1404,9 +1678,27 @@ onMounted(async () => {
     </div>
     <div v-else class="row between listHeading">
       <h2>{{ heading }}</h2>
-      <button v-if="planPage" class="primary" :disabled="!!edit || !info?.ready" @click="openPlan(planPage)">
-        <Plus />{{ planNames[planPage] }}
-      </button>
+      <div class="row listHeadingActions">
+        <button
+          v-if="canBulk && rows.length"
+          type="button"
+          class="bulkToggleBtn"
+          :class="{ active: bulkMode }"
+          :disabled="!!edit"
+          @click="toggleBulkMode"
+        >
+          {{ bulkMode ? '退出多选' : '批量聚合' }}
+        </button>
+        <button
+          v-if="planPage"
+          class="primary listHeadAction"
+          :title="planNames[planPage]"
+          :disabled="!!edit || !info?.ready"
+          @click="openPlan(planPage)"
+        >
+          <Plus />{{ planButtonNames[planPage] }}
+        </button>
+      </div>
     </div>
     <div v-if="reviewing" class="reviewHead">
       <div class="switcher">
@@ -1441,11 +1733,17 @@ onMounted(async () => {
       <button v-if="reuseType || reuseStarred" @click="setReuseFilter('', false)">清除筛选</button>
     </div>
     <div v-else-if="!rows.length" class="empty">
-      <p v-if="!reviewing">
+      <template v-if="inProject && activeProject && !loading">
+        <p>项目里还没有记录</p>
+        <button type="button" class="primary" @click="projectModal = { mode: 'edit', project: activeProject }">
+          ＋ 收入已有记录
+        </button>
+      </template>
+      <p v-else-if="!reviewing">
         {{ loading ? '读取中…' : searching ? '没有符合条件的记录' : trash ? '回收站为空' : '暂无记录' }}
       </p>
       <button v-if="searching" class="outline" @click="exitSearch(false)">清空搜索</button>
-      <p v-else-if="planPage && !loading">点击上方「{{ planNames[planPage] }}」直接新建，或从已有记录中选择。</p>
+      <p v-else-if="planPage && !loading">点击上方「{{ planButtonNames[planPage] }}」直接新建，或从已有记录中选择。</p>
       <template v-else-if="reviewing && !loading">
         <p>{{ later ? '还没有未来计划' : total ? '本轮回顾完成' : '暂无待回顾内容' }}</p>
         <button class="primary" @click="navigate('round')">开始新一轮</button>
@@ -1469,6 +1767,52 @@ onMounted(async () => {
       @schedule="openPlan('reminders', $event)"
       @scheduleTask="taskAlarmTarget = $event"
     />
+    <template v-else-if="inProject && activeProject">
+      <div v-for="(r, i) in rows" :key="r.id" class="card projItemRow">
+        <button
+          class="item"
+          :class="{ chosen: projectViewMode === 'item' && r.id === item?.id }"
+          @click="choose(r)"
+        >
+          <b class="row" style="gap: 0">
+            <span class="projItemOrder">{{ i + 1 }}</span>
+            <span class="line" style="margin: 0; color: inherit">{{ titleOf(r) }}</span>
+          </b>
+          <span class="line" v-if="r.preview !== r.title">{{ r.preview }}</span>
+          <span class="row">
+            <small>{{ r.type || '未分类' }} · {{ source(r) }}</small>
+            <Bell v-if="hasReminder(r)" aria-label="有提醒" />
+            <ListChecks v-if="r.tasks.some((t) => t.state !== 'done')" aria-label="有待办" />
+          </span>
+        </button>
+        <div class="projSortBtns" :inert="!!edit">
+          <button
+            type="button"
+            title="上移"
+            :disabled="i === 0"
+            @click="moveProjectItem(activeProject.id, r.id, -1)"
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            title="下移"
+            :disabled="i === rows.length - 1"
+            @click="moveProjectItem(activeProject.id, r.id, 1)"
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            class="danger"
+            title="移出项目"
+            @click="removeProjectItem(activeProject.id, r.id)"
+          >
+            ×
+          </button>
+        </div>
+      </div>
+    </template>
     <template v-else>
       <template v-for="(r, i) in rows" :key="r.id">
         <div
@@ -1481,11 +1825,23 @@ onMounted(async () => {
         >
           {{ day(r.deleted_at || r.created_at) }}
         </div>
-        <div class="card" :class="{ reuseEntry: reusing }">
-          <button class="item" :class="{ chosen: r.id === item?.id }" @click="choose(r)">
+        <div class="card" :class="{ reuseEntry: reusing, bulkItem: canBulk && bulkMode }">
+          <input
+            v-if="canBulk && bulkMode"
+            type="checkbox"
+            class="bulkCheck"
+            :checked="bulkIds.has(r.id)"
+            @change="toggleBulkItem(r.id)"
+          />
+          <button class="item" :class="{ chosen: r.id === item?.id }" @click="canBulk && bulkMode ? toggleBulkItem(r.id) : choose(r)">
             <small v-if="reviewing" class="reason">{{ reason(r) }}</small>
             <b>{{ titleOf(r) }}</b>
             <span class="line" v-if="r.snippet || r.preview !== r.title">{{ r.snippet?.text || r.preview }}</span>
+            <div v-if="projectsOfItem(r.id).length" class="cardProjects">
+              <span v-for="p in projectsOfItem(r.id)" :key="p.id" class="cardProjectTag">
+                <i :style="{ background: p.color }"></i>{{ p.name }}
+              </span>
+            </div>
             <span class="row">
               <small>{{ reusing ? assetType(r) + ' · ' : '' }}{{ source(r) }}</small>
               <small class="pill" v-if="r.format === 'image'">图片</small>
@@ -1520,10 +1876,42 @@ onMounted(async () => {
         </div>
       </template>
       <button v-if="cursor" :disabled="loading" @click="load(true)">加载更多</button>
+      <div v-if="canBulk && bulkMode" class="bulkBar">
+        <small>已选 {{ bulkIds.size }} 条</small>
+        <div class="row" style="gap: 5px">
+          <button
+            type="button"
+            class="primary"
+            :disabled="!bulkIds.size"
+            @click="projectModal = { mode: 'bulk', presetIds: [...bulkIds] }"
+          >
+            加入 / 建项目
+          </button>
+          <button type="button" @click="toggleBulkMode">取消</button>
+        </div>
+      </div>
     </template>
   </section>
   <article
-    v-if="!managing && !reporting && item && !failure"
+    v-if="!managing && !reporting && inProject && activeProject && projectViewMode === 'overview' && !failure"
+    :key="'proj-' + activeProject.id"
+    class="detailPane wide"
+  >
+    <div class="detailShell">
+      <ProjectOverview
+        :project="activeProject"
+        :items="projectItems"
+        :aiBusy="projectAiBusy"
+        @openItem="openProjectItem"
+        @manage="projectModal = { mode: 'edit', project: activeProject }"
+        @aiSummary="runProjectAiSummary"
+        @toggleTask="onProjectTaskToggle"
+        @notify="notify"
+      />
+    </div>
+  </article>
+  <article
+    v-else-if="!managing && !reporting && item && !failure"
     :key="item.id"
     class="detailPane"
     :class="{
@@ -1532,6 +1920,24 @@ onMounted(async () => {
       wide: wideReading || !!edit,
     }"
   >
+    <div v-if="inProject && activeProject && !edit" class="projectCrumb">
+      <div class="projectCrumbLeft">
+        <button type="button" class="projectCrumbBack" @click="projectViewMode = 'overview'">← 项目总览</button>
+        <span class="projectCrumbTitle">
+          <i class="projDot" :style="{ background: activeProject.color }"></i>
+          {{ activeProject.name }}
+        </span>
+        <span v-if="projectNav.idx >= 0">· 第 {{ projectNav.idx + 1 }} / {{ projectNav.total }} 条</span>
+      </div>
+      <div class="projectCrumbNav">
+        <button type="button" :disabled="!projectNav.prevId" @click="openProjectItem(projectNav.prevId)">
+          ‹ 上一条
+        </button>
+        <button type="button" :disabled="!projectNav.nextId" @click="openProjectItem(projectNav.nextId)">
+          下一条 ›
+        </button>
+      </div>
+    </div>
     <div class="row tools wrap">
       <button class="mobile" @click="navigate('backToList')"><ArrowLeft /></button>
       <SelectMenu
@@ -1665,6 +2071,10 @@ onMounted(async () => {
         <p class="detailMeta">
           {{ new Date(item.created_at).toLocaleString() }} · {{ source(item) }} ·
           {{ item.created_by === 'agent' ? 'Agent' : '本人' }}
+          <template v-if="item.assets.length">
+            ·
+            <a href="#detail-assets" class="metaJump" @click.prevent="scrollToAssets">{{ item.assets.length }} 个附件</a>
+          </template>
         </p>
         <template v-if="!trash">
           <div class="row wrap detailProps">
@@ -1689,6 +2099,23 @@ onMounted(async () => {
               @change="setField('stage', $event)"
             />
             <span class="propSep" aria-hidden="true"></span>
+            <button
+              v-for="p in projectsOfItem(item.id)"
+              :key="p.id"
+              type="button"
+              class="projChip"
+              title="打开项目"
+              @click="openProject(p.id, 'overview')"
+            >
+              <i :style="{ background: p.color }"></i>{{ p.name }}
+            </button>
+            <button
+              type="button"
+              class="addTagBtn"
+              @click="projectModal = { mode: 'item', item }"
+            >
+              ＋ 项目
+            </button>
             <button v-for="t in item.tags" :key="t" class="pill tagChip" @click="tagPanel = true"># {{ t }}</button>
             <button class="addTagBtn" @click="tagPanel = true">＋ 添加标签</button>
           </div>
@@ -1898,6 +2325,19 @@ onMounted(async () => {
     </form>
   </dialog>
   <Tags v-if="tagPanel && item" :tags="tags" :item="item" @close="tagPanel = false" @changed="load()" />
+  <ProjectModal
+    v-if="projectModal"
+    :mode="projectModal.mode"
+    :projects="projects"
+    :project="projectModal.project"
+    :item="projectModal.item"
+    :presetIds="projectModal.presetIds"
+    @close="projectModal = null"
+    @saved="onProjectModalSaved"
+    @deleted="onProjectModalDeleted"
+    @switchToCreate="(ids) => (projectModal = { mode: 'create', presetIds: ids })"
+    @notify="notify"
+  />
   <Plan
     v-if="plan"
     :item="plan.item"
@@ -1907,6 +2347,7 @@ onMounted(async () => {
     @saved="planned"
   />
   <ReminderCenter
+    v-if="reminderDrawerMounted"
     :open="reminderDrawerOpen"
     :initialTab="reminderDrawerTab"
     :defaultMethod="defaultReminderMethod"

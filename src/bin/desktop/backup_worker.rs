@@ -13,8 +13,6 @@ pub struct BackupStatus {
     pub last_snapshot_id: Option<String>,
     pub last_error: Option<String>,
     pub remote_newer: Option<SnapshotMeta>,
-    #[serde(skip)]
-    pub last_fingerprint: Option<String>,
 }
 
 static STATUS: OnceLock<Mutex<BackupStatus>> = OnceLock::new();
@@ -67,7 +65,6 @@ pub fn mark_backed_up(app: &AppHandle, res: &BackupResult) {
         st.running = false;
         st.last_backup_at = Some(res.snapshot.created_at.clone());
         st.last_snapshot_id = Some(res.snapshot.id.clone());
-        st.last_fingerprint = Some(res.fingerprint.clone());
         st.last_error = None;
         st.remote_newer = None;
     });
@@ -80,13 +77,10 @@ pub fn mark_error(app: &AppHandle, err: String) {
     });
 }
 
-pub fn mark_restored(app: &AppHandle, snapshot_id: &str, fingerprint: Option<String>) {
+pub fn mark_restored(app: &AppHandle, snapshot_id: &str) {
     update_status(app, |st| {
         st.running = false;
         st.last_snapshot_id = Some(snapshot_id.to_owned());
-        if let Some(fp) = fingerprint {
-            st.last_fingerprint = Some(fp);
-        }
         st.last_error = None;
         st.remote_newer = None;
     });
@@ -96,32 +90,11 @@ pub fn dismiss_remote_newer(app: &AppHandle) {
     update_status(app, |st| st.remote_newer = None);
 }
 
-fn check_remote_newer(app: &AppHandle, c: &Settings, cfg: &BackupConfig) {
-    let Ok(manifest) = backup::list_snapshots(cfg) else {
-        return;
-    };
-    let Some(latest) = manifest.snapshots.first() else {
-        return;
-    };
-    let local_latest_updated: String = c
-        .open()
-        .ok()
-        .and_then(|db| {
-            db.query_row(
-                "SELECT COALESCE(MAX(updated_at), '') FROM item",
-                [],
-                |r| r.get::<_, String>(0),
-            )
-            .ok()
-        })
-        .unwrap_or_default();
-    let local_device = backup::device_name();
-    let from_other_device = !latest.device.is_empty() && latest.device != local_device;
-    let newer_than_local =
-        local_latest_updated.is_empty() || latest.created_at > local_latest_updated;
-    if from_other_device && newer_than_local {
-        update_status(app, |st| st.remote_newer = Some(latest.clone()));
-    }
+pub fn mark_checked(app: &AppHandle, remote: Option<SnapshotMeta>) {
+    update_status(app, |st| {
+        st.running = false;
+        st.remote_newer = remote;
+    });
 }
 
 pub fn start(app: AppHandle) {
@@ -130,7 +103,6 @@ pub fn start(app: AppHandle) {
         std::thread::spawn(move || {
             // Delay initial remote check slightly so startup remains instant
             std::thread::sleep(Duration::from_secs(5));
-            let mut checked_remote = false;
             let mut last_attempt: Option<Instant> = None;
 
             loop {
@@ -142,12 +114,8 @@ pub fn start(app: AppHandle) {
                     .clone();
                 let cfg = BackupConfig::from_settings(&c);
 
-                if !checked_remote && cfg.enabled && cfg.is_configured() {
-                    checked_remote = true;
-                    check_remote_newer(&app, &c, &cfg);
-                }
-
-                if !cfg.enabled || cfg.interval_min == 0 || !cfg.is_configured() || c.library_id.is_empty() {
+                if !cfg.enabled || !cfg.is_configured() || c.library_id.is_empty()
+                    || (cfg.interval_min == 0 && last_attempt.is_some()) {
                     wait_interval(60);
                     continue;
                 }
@@ -162,40 +130,16 @@ pub fn start(app: AppHandle) {
                     continue;
                 }
 
-                // Skip if a manual backup/restore is already running
-                if status().running {
-                    wait_interval(30);
-                    continue;
-                }
-
-                // Check if local DB changed since last successful backup
-                let current_fp = c
-                    .open()
-                    .ok()
-                    .and_then(|db| backup::db_fingerprint(&db).ok());
-                if let (Some(cur), Some(prev)) = (&current_fp, status().last_fingerprint.as_ref()) {
-                    if cur == prev {
-                        last_attempt = Some(Instant::now());
-                        wait_interval(60);
-                        continue;
-                    }
-                }
-
-                // If remote has a newer snapshot from another device, do not overwrite automatically
-                if status().remote_newer.is_some() {
-                    last_attempt = Some(Instant::now());
-                    wait_interval(60);
-                    continue;
-                }
-
                 // Atomically acquire the backup/restore running lock before executing
                 if !try_start(&app) {
                     wait_interval(30);
                     continue;
                 }
                 last_attempt = Some(Instant::now());
-                match backup::run_backup(&c, &cfg) {
-                    Ok(res) => mark_backed_up(&app, &res),
+                match backup::run_backup(&c, &cfg, false, None) {
+                    Ok(backup::BackupOutcome::Saved(res)) => mark_backed_up(&app, &res),
+                    Ok(backup::BackupOutcome::Conflict(remote)) => mark_checked(&app, Some(remote)),
+                    Ok(backup::BackupOutcome::Unchanged) => mark_checked(&app, None),
                     Err(err) => mark_error(&app, err),
                 }
                 wait_interval(60);
