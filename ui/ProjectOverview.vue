@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronDown, FileCode2, FileText, Globe, Image as ImageIcon, Paperclip, Sparkles } from 'lucide-vue-next'
+import { ChevronDown, FileCode2, FileText, GitMerge, Globe, Image as ImageIcon, Paperclip, Sparkles } from 'lucide-vue-next'
 import { call, error, stages, titleOf, source, type Detail, type Project } from './api'
 import { renderMarkdown, handleMarkdownClick } from './markdown'
 
@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   openItem: [id: string]
   manage: []
+  merge: []
   aiSummary: []
   toggleTask: [item: Detail, taskId: string, done: boolean]
   notify: [text: string]
@@ -111,6 +112,9 @@ async function toggleAsset(a: Detail['assets'][number]) {
         </button>
       </div>
       <div class="row" style="gap: 6px">
+        <button v-if="items.length >= 2" type="button" class="outline" @click="emit('merge')">
+          <GitMerge />合并为一条
+        </button>
         <button type="button" class="outline" @click="emit('manage')">管理</button>
       </div>
     </div>

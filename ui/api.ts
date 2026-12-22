@@ -26,6 +26,28 @@ export type Summary = {
   reminder?: { due: string; state: string; method: string; repeat?: string }
   preview: string
   snippet?: { field: string; text: string }
+  merged_from?: MergedSourceRef[]
+  merged_at?: string
+  merge_strategy?: 'sections' | 'concat' | 'ai' | string
+}
+export type MergedSourceRef = {
+  id: string
+  title: string
+  source_app: string
+  created_at: string
+  role: string
+}
+export type MergeAiPreviewResult = {
+  ok: boolean
+  title?: string | null
+  content?: string
+  error?: string
+}
+export type MergeResult = {
+  ok: boolean
+  id: string
+  count: number
+  undo: Record<string, unknown>
 }
 export type Page = { items: Summary[]; next_cursor?: string; programs?: [string, number][] }
 export type Detail = Summary & {
@@ -125,6 +147,7 @@ const messages: Record<string, string> = {
   LLM_INVALID_URL: 'API 地址格式不正确，请填写 http:// 或 https:// 开头的地址',
   LLM_NO_MODEL: '请填写模型名称',
   LLM_DISABLED: '请先在设置中启用 LLM 能力',
+  MERGE_MIN_TWO: '请至少选择 2 条记录才能合并',
   INVALID_PROJECT: '项目名称需为 1–48 个字符',
   LLM_IMAGE_UNSUPPORTED: '图片记录暂不支持 AI 生成标题或总结',
   LLM_EMPTY_CONTENT: '当前记录没有可分析的正文内容',
@@ -367,16 +390,34 @@ export type BackupSnapshot = {
   encrypted: boolean
   sha256: string
 }
+export type BackupDelta = {
+  id: string
+  parent_id: string
+  key: string
+  created_at: string
+  device: string
+  change_count: number
+  bytes: number
+  uploaded_blobs: number
+  encrypted: boolean
+  sha256: string
+}
 type BackupManifest = {
   version: number
   library_id: string
   encrypted: boolean
   updated_at: string
   latest_id?: string | null
+  base_snapshot_id?: string | null
   snapshots: BackupSnapshot[]
+  deltas?: BackupDelta[]
 }
 export type BackupStatus = {
   running: boolean
+  sync_state?: 'idle' | 'synced' | 'dirty' | 'remote_ahead' | 'conflict' | 'error' | string
+  dirty_count?: number
+  pending_deltas?: number
+  last_checked_at?: string | null
   last_backup_at?: string | null
   last_snapshot_id?: string | null
   last_error?: string | null
@@ -392,12 +433,81 @@ export type BackupTestResult = {
 }
 export type BackupRunResult = {
   ok: boolean
+  unchanged?: boolean
+  remote_ahead?: boolean
+  conflict?: boolean
+  pending_deltas?: number
   result?: {
     snapshot: BackupSnapshot
     snapshots: BackupSnapshot[]
     uploaded_blobs: number
     skipped_blobs: number
     pruned: number
+    ms: number
+    incremental?: boolean
+    change_count?: number
+    delta_count?: number
+  }
+  error?: string
+}
+export type BackupPullResult = {
+  ok: boolean
+  result?: {
+    head_id: string
+    incremental: boolean
+    applied_deltas: number
+    applied_changes: number
+    downloaded_blobs: number
+    skipped_blobs: number
+    item_count: number
+    library_id: string
+    ms: number
+  }
+  error?: string
+}
+export type BackupConflictChoice = 'keep_both' | 'keep_local' | 'keep_remote'
+export type BackupItemConflict = {
+  id: string
+  title: string
+  local_updated_at: string
+  remote_updated_at: string
+  local_preview: string
+  remote_preview: string
+  local_deleted: boolean
+  remote_deleted: boolean
+  conflict_kind: 'both_modified' | 'local_deleted_remote_modified' | 'remote_deleted_local_modified' | string
+}
+export type BackupMergePlan = {
+  target_id: string
+  target_device: string
+  target_created_at: string
+  incremental: boolean
+  delta_count: number
+  remote_added: number
+  remote_updated: number
+  remote_deleted: number
+  local_kept: number
+  conflicts: BackupItemConflict[]
+  ms: number
+}
+export type BackupAnalyzeMergeResult = {
+  ok: boolean
+  plan?: BackupMergePlan
+  error?: string
+}
+export type BackupMergeApplyResult = {
+  ok: boolean
+  result?: {
+    head_id: string
+    library_id: string
+    item_count: number
+    incremental: boolean
+    added_items: number
+    updated_items: number
+    conflict_copies: number
+    downloaded_blobs: number
+    safety_backup?: string | null
+    pushed: boolean
     ms: number
   }
   error?: string
@@ -416,6 +526,10 @@ export type BackupRestoreResult = {
     restored_blobs: number
     safety_backup?: string | null
     ms: number
+    mode?: 'overwrite' | 'merge' | string
+    added_items?: number
+    updated_items?: number
+    merged_projects?: number
   }
   error?: string
 }

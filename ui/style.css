@@ -818,40 +818,61 @@ header > button svg {
   padding: 0 !important;
   justify-content: center;
   border-radius: 999px !important;
-  color: var(--text-2);
+  color: var(--warn) !important;
+  background: var(--warn-soft) !important;
+  border-color: var(--warn-border) !important;
+}
+.bellBtn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.2) !important;
+  border-color: var(--warn) !important;
 }
 .bellBtn svg {
   width: 16px;
   height: 16px;
 }
+.bellBtn.hasUpcoming {
+  background: rgba(245, 158, 11, 0.18) !important;
+  border-color: var(--warn) !important;
+  color: var(--warn) !important;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.14);
+}
 .bellBtn.hasDue {
-  border-color: var(--danger-border) !important;
-  background: var(--danger-soft) !important;
+  border-color: var(--danger) !important;
+  background: rgba(239, 68, 68, 0.18) !important;
   color: var(--danger) !important;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.18);
 }
 .bellBtn.active {
-  background: var(--bg-active) !important;
-  border-color: var(--accent-border) !important;
-  color: var(--accent-ink) !important;
+  background: var(--warn) !important;
+  border-color: var(--warn) !important;
+  color: #fff !important;
+}
+.bellBtn.hasDue.active {
+  background: var(--danger) !important;
+  border-color: var(--danger) !important;
+  color: #fff !important;
 }
 .bellDot {
   position: absolute;
   top: -4px;
   right: -4px;
-  min-width: 16px;
-  height: 16px;
+  min-width: 17px;
+  height: 17px;
   padding: 0 4px;
   border-radius: 999px;
   font-size: 10px;
   font-weight: 700;
-  line-height: 16px;
+  line-height: 17px;
   text-align: center;
-  background: var(--danger);
+  background: #ef4444;
   color: #fff;
   border: 2px solid var(--bg);
+  box-shadow: 0 1px 4px rgba(239, 68, 68, 0.45);
 }
 .bellDot.upcoming {
-  background: var(--accent);
+  background: #f59e0b;
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(245, 158, 11, 0.45);
 }
 
 kbd {
@@ -3115,4 +3136,130 @@ aside #projects button.active {
 .projectCrumbNav button:hover:not(:disabled) {
   border-color: var(--line-strong);
   color: var(--text);
+}
+
+/* === 多条内容合并为一条 === */
+.cardMergeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(124, 58, 237, 0.1);
+  color: #6d28d9;
+  border: 1px solid rgba(124, 58, 237, 0.22);
+  line-height: 1.4;
+}
+[data-theme='dark'] .cardMergeBadge {
+  background: rgba(167, 139, 250, 0.14);
+  color: #c4b5fd;
+  border-color: rgba(167, 139, 250, 0.28);
+}
+.cardMergeBadge svg {
+  width: 11px !important;
+  height: 11px !important;
+  color: currentColor !important;
+}
+.mergeOriginBox {
+  margin: 14px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.mergeOriginBox summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  font-weight: 600;
+}
+.mergeOriginBox summary::-webkit-details-marker {
+  display: none;
+}
+.mergeOriginBox summary:hover {
+  background: var(--bg-hover);
+}
+.mergeOriginTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.mergeOriginTitle svg {
+  width: 14px;
+  height: 14px;
+  color: #7c3aed;
+  flex: none;
+}
+[data-theme='dark'] .mergeOriginTitle svg {
+  color: #c4b5fd;
+}
+.mergeOriginList {
+  padding: 6px 12px 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg);
+}
+.mergeOriginRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.mergeOriginRow button.linkTitle {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  justify-content: start;
+  padding: 0;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mergeOriginRow button.linkTitle:hover {
+  color: var(--accent-ink);
+  background: none;
+  text-decoration: underline;
+}
+.mergeOriginFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 12px;
+  color: var(--m);
+}
+@keyframes mergeLandFlash {
+  0% {
+    box-shadow: 0 0 0 3px var(--accent-border);
+    background: var(--accent-soft);
+  }
+  100% {
+    box-shadow: none;
+    background: transparent;
+  }
+}
+.mergeJustLanded {
+  border-radius: 10px;
+  animation: mergeLandFlash 1.4s ease-out;
 }

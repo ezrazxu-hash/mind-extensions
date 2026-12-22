@@ -38,6 +38,7 @@ import {
   Eye,
   UnfoldHorizontal,
   FoldHorizontal,
+  GitMerge,
 } from 'lucide-vue-next'
 import { theme, toggleTheme, toggleSidebar } from './theme'
 import { renderMarkdown, handleMarkdownClick, openExternalUrl, isSafeUrl } from './markdown'
@@ -72,6 +73,7 @@ import {
   type ReminderEntry,
   type Project,
   type ProjectDetail,
+  type MergeResult,
 } from './api'
 import Brand from './Brand.vue'
 import Assets from './Assets.vue'
@@ -93,6 +95,7 @@ const PromptDialog = defineAsyncComponent(() => import('./PromptDialog.vue'))
 const Reports = defineAsyncComponent(() => import('./Reports.vue'))
 const ProjectOverview = defineAsyncComponent(() => import('./ProjectOverview.vue'))
 const ProjectModal = defineAsyncComponent(() => import('./ProjectModal.vue'))
+const MergeModal = defineAsyncComponent(() => import('./MergeModal.vue'))
 
 type Bootstrap = {
   info: Info
@@ -160,6 +163,110 @@ const projectModal = ref<{
   item?: Summary
   presetIds?: string[]
 } | null>(null)
+
+// Merge items into one
+const mergeModal = ref<{
+  ids: string[]
+  targetModeDefault?: 'into_primary' | 'create_new'
+  openAdd?: boolean
+} | null>(null)
+const lastMergeUndo = ref<{ targetId: string; undo: Record<string, unknown>; prevView: string; prevId: string } | null>(
+  null,
+)
+const mergeLandedId = ref('')
+const mergeStrategyNames: Record<string, string> = {
+  sections: '章节拼接',
+  concat: '分段连贯',
+  ai: 'AI 智能合并',
+}
+const mergeRoleNames: Record<string, string> = {
+  primary: '原主记录',
+  archive: '已归档',
+  trash: '移入回收站',
+  keep: '保留原样',
+}
+function openMerge(ids: string[], opts?: { targetModeDefault?: 'into_primary' | 'create_new'; openAdd?: boolean }) {
+  mergeModal.value = {
+    ids,
+    targetModeDefault: opts?.targetModeDefault,
+    openAdd: opts?.openAdd,
+  }
+}
+async function undoLastMerge() {
+  const rec = lastMergeUndo.value
+  if (!rec) return
+  try {
+    await call('merge_undo', rec.undo)
+    lastMergeUndo.value = null
+    message.value = ''
+    view.value = rec.prevView || 'all'
+    await load(false, rec.prevId)
+    void refreshProjects()
+    notify('已撤销合并，源记录已恢复原状')
+  } catch (e) {
+    notify(error(e))
+  }
+}
+async function onMerged(res: MergeResult) {
+  const prevView = view.value
+  const prevId = item.value?.id || ''
+  mergeModal.value = null
+  lastMergeUndo.value = { targetId: res.id, undo: res.undo, prevView, prevId }
+  bulkMode.value = false
+  bulkIds.value = new Set()
+  searching.value = false
+  filtersOpen.value = false
+  previous = undefined
+  query.value = ''
+  clear()
+  program.value = ''
+  rawView.value = false
+  const staysInProject =
+    view.value.startsWith('project:') &&
+    res.undo?.target_mode === 'into_primary' &&
+    projects.value.find((p) => p.id === view.value.slice(8))?.item_ids.includes(res.id)
+  if (staysInProject) {
+    projectViewMode.value = 'item'
+  } else if (view.value !== 'inbox' || res.undo?.target_mode === 'create_new') {
+    view.value = 'all'
+  }
+  document.body.classList.add('read')
+  await load(false, res.id)
+  void refreshProjects()
+  mergeLandedId.value = res.id
+  await nextTick()
+  list.value?.querySelector('.chosen')?.scrollIntoView({ block: 'nearest' })
+  const detailEl = document.querySelector<HTMLElement>('article.detailPane')
+  if (detailEl) detailEl.scrollTop = 0
+  setTimeout(() => {
+    if (mergeLandedId.value === res.id) mergeLandedId.value = ''
+  }, 1500)
+  notify(
+    `已将 ${res.count} 条记录合并为 1 条，已跳转至合并结果`,
+    () => {
+      void undoLastMerge()
+    },
+    '撤销合并',
+  )
+}
+async function jumpToMergedSource(sourceId: string) {
+  if (!(await leave())) return
+  try {
+    await call<Detail>('get', { id: sourceId, trash: false })
+    await navigate('all')
+    await load(false, sourceId)
+    return
+  } catch {
+    // maybe in trash
+  }
+  try {
+    await call<Detail>('get', { id: sourceId, trash: true })
+    await navigate('trash')
+    await load(false, sourceId)
+  } catch {
+    notify('原记录已永久删除或不存在')
+  }
+}
 const bulkMode = ref(false)
 const bulkIds = ref<Set<string>>(new Set())
 
@@ -1317,18 +1424,24 @@ onMounted(async () => {
       if (!count) notify('今天可以做一次周期回顾', () => navigate('round'), '开始回顾')
     }
   })
-  let notifiedRemoteId = ''
+  let notifiedRemoteKey = ''
   await w.listen<BackupStatus>('backup_status', ({ payload }) => {
     const newer = payload?.remote_newer
-    if (newer && newer.id !== notifiedRemoteId) {
-      notifiedRemoteId = newer.id
+    const state = payload?.sync_state || ''
+    const key = newer ? `${state}:${newer.id}` : ''
+    if (newer && key !== notifiedRemoteKey) {
+      notifiedRemoteKey = key
+      const isAhead = state === 'remote_ahead'
+      const msg = isAhead
+        ? `云端有新版本（来自 ${newer.device || '其他设备'}，本地无未同步修改）`
+        : `本地与云端均有新修改（来自 ${newer.device || '其他设备'}）`
       notify(
-        `云端快照与本地版本不一致（来自 ${newer.device || '其他设备'}）`,
+        msg,
         () => {
           settingsTab.value = 'backup'
           panel.value = 'settings'
         },
-        '查看恢复',
+        isAhead ? '去拉取更新' : '解决冲突',
       )
     }
   })
@@ -1400,10 +1513,6 @@ onMounted(async () => {
       <button @click="navigate('settings')">
         <Gear />
         设置
-      </button>
-      <button type="button" id="themeSideBtn" @click="toggleTheme">
-        <Sun v-if="theme === 'dark'" /><Moon v-else />
-        {{ theme === 'dark' ? '浅色模式' : '深色模式' }}
       </button>
     </div>
   </aside>
@@ -1498,7 +1607,7 @@ onMounted(async () => {
     <button
       type="button"
       class="outline bellBtn"
-      :class="{ hasDue: dueCount > 0, active: reminderDrawerOpen }"
+      :class="{ hasDue: dueCount > 0, hasUpcoming: dueCount === 0 && upcomingCount > 0, active: reminderDrawerOpen }"
       :disabled="!info?.ready || !!edit"
       :aria-expanded="reminderDrawerOpen"
       :title="dueCount ? `提醒中心 · ${dueCount} 条已到期` : upcomingCount ? `提醒中心 · ${upcomingCount} 条未到期` : '提醒中心'"
@@ -1621,7 +1730,7 @@ onMounted(async () => {
           :disabled="!!edit"
           @click="toggleBulkMode"
         >
-          {{ bulkMode ? '退出多选' : '批量聚合' }}
+          {{ bulkMode ? '退出多选' : '多选' }}
         </button>
       </div>
     </div>
@@ -1687,7 +1796,7 @@ onMounted(async () => {
           :disabled="!!edit"
           @click="toggleBulkMode"
         >
-          {{ bulkMode ? '退出多选' : '批量聚合' }}
+          {{ bulkMode ? '退出多选' : '多选' }}
         </button>
         <button
           v-if="planPage"
@@ -1844,6 +1953,13 @@ onMounted(async () => {
             </div>
             <span class="row">
               <small>{{ reusing ? assetType(r) + ' · ' : '' }}{{ source(r) }}</small>
+              <span
+                v-if="r.merged_from?.length"
+                class="cardMergeBadge"
+                :title="`由 ${r.merged_from.length} 条记录合并而来`"
+              >
+                <GitMerge />合·{{ r.merged_from.length }}
+              </span>
               <small class="pill" v-if="r.format === 'image'">图片</small>
               <small class="pill" v-if="r.status === 'archived'">已归档</small>
               <Bell v-if="hasReminder(r)" aria-label="有提醒" />
@@ -1881,11 +1997,20 @@ onMounted(async () => {
         <div class="row" style="gap: 5px">
           <button
             type="button"
-            class="primary"
+            class="outline"
             :disabled="!bulkIds.size"
             @click="projectModal = { mode: 'bulk', presetIds: [...bulkIds] }"
           >
-            加入 / 建项目
+            加入项目
+          </button>
+          <button
+            type="button"
+            class="primary"
+            :disabled="bulkIds.size < 2"
+            :title="bulkIds.size >= 2 ? '将选中记录合并为 1 条' : '至少选择 2 条记录才能合并'"
+            @click="openMerge([...bulkIds])"
+          >
+            <GitMerge />合并为一条
           </button>
           <button type="button" @click="toggleBulkMode">取消</button>
         </div>
@@ -1904,6 +2029,7 @@ onMounted(async () => {
         :aiBusy="projectAiBusy"
         @openItem="openProjectItem"
         @manage="projectModal = { mode: 'edit', project: activeProject }"
+        @merge="openMerge(projectItems.map((x) => x.id), { targetModeDefault: 'create_new' })"
         @aiSummary="runProjectAiSummary"
         @toggleTask="onProjectTaskToggle"
         @notify="notify"
@@ -2067,7 +2193,7 @@ onMounted(async () => {
       </div>
     <template v-else>
       <div class="detailHead">
-        <h1 class="detailTitle">{{ titleOf(item) }}</h1>
+        <h1 class="detailTitle" :class="{ mergeJustLanded: mergeLandedId === item.id }">{{ titleOf(item) }}</h1>
         <p class="detailMeta">
           {{ new Date(item.created_at).toLocaleString() }} · {{ source(item) }} ·
           {{ item.created_by === 'agent' ? 'Agent' : '本人' }}
@@ -2129,6 +2255,9 @@ onMounted(async () => {
                     : '安排回顾'
               }}
             </button>
+            <button @click="openMerge([item.id], { openAdd: true })" title="与其他记录合并为一条">
+              <GitMerge />合并
+            </button>
             <button @click="attach(item.id)"><Paperclip />添加原件</button>
             <button @click="exportItems(item.id)"><Download />导出</button>
             <template v-if="item.format !== 'image' && item.content.trim()">
@@ -2143,6 +2272,37 @@ onMounted(async () => {
           </div>
         </template>
       </div>
+      <details v-if="item.merged_from?.length" class="mergeOriginBox">
+        <summary>
+          <span class="mergeOriginTitle">
+            <GitMerge />由 {{ item.merged_from.length }} 条记录合并而来 ·
+            {{ mergeStrategyNames[item.merge_strategy || ''] || '合并'
+            }}<template v-if="item.merged_at"> · {{ new Date(item.merged_at).toLocaleString() }}</template>
+          </span>
+          <small>查看溯源 ▾</small>
+        </summary>
+        <div class="mergeOriginList">
+          <div v-for="s in item.merged_from" :key="s.id" class="mergeOriginRow">
+            <button type="button" class="linkTitle" @click="jumpToMergedSource(s.id)">
+              {{ s.title || '无标题' }}
+            </button>
+            <small>{{ s.source_app }}</small>
+            <span class="pill tag">{{ mergeRoleNames[s.role] || s.role }}</span>
+          </div>
+          <div class="mergeOriginFoot">
+            <span>点击源记录可回溯原文</span>
+            <button
+              v-if="lastMergeUndo && lastMergeUndo.targetId === item.id"
+              type="button"
+              class="outline"
+              style="height: 26px; padding: 0 10px; font-size: 12px"
+              @click="undoLastMerge"
+            >
+              撤销本次合并
+            </button>
+          </div>
+        </div>
+      </details>
       <template v-if="!trash">
         <details v-if="item.reminder || item.tasks.length" class="links" :open="agenda">
           <summary>
@@ -2273,6 +2433,15 @@ onMounted(async () => {
           </button>
           <button class="full" @click="openPlan('tasks', target)"><ListChecks />创建待办</button>
           <button
+            class="full"
+            @click="
+              menu?.close();
+              openMerge([target.id], { openAdd: true })
+            "
+          >
+            <GitMerge />与其他记录合并…
+          </button>
+          <button
             v-if="target.format !== 'image'"
             class="full"
             :disabled="!!aiBusy"
@@ -2337,6 +2506,22 @@ onMounted(async () => {
     @deleted="onProjectModalDeleted"
     @switchToCreate="(ids) => (projectModal = { mode: 'create', presetIds: ids })"
     @notify="notify"
+  />
+  <MergeModal
+    v-if="mergeModal"
+    :initialIds="mergeModal.ids"
+    :targetModeDefault="mergeModal.targetModeDefault"
+    :openAdd="mergeModal.openAdd"
+    :llmEnabled="!!info?.config.llm_enabled"
+    @close="mergeModal = null"
+    @merged="onMerged"
+    @notify="notify"
+    @openSettings="
+      (tab) => {
+        settingsTab = tab as any
+        panel = 'settings'
+      }
+    "
   />
   <Plan
     v-if="plan"

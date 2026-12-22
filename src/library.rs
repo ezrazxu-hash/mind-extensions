@@ -448,6 +448,21 @@ impl CachedDb {
     }
 }
 
+pub(crate) fn migrate_connection(db: &Connection) -> Result<()> {
+    let version: i32 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(|_| UNAVAILABLE)?;
+    if (1..=7).contains(&version) {
+        for &(from_ver, sql) in &MIGRATIONS[1..] {
+            if version <= from_ver {
+                db.execute_batch(sql).map_err(|_| UNAVAILABLE)?;
+            }
+        }
+    }
+    let _ = db.execute_batch(PERF_INDEXES);
+    Ok(())
+}
+
 fn open(path: &Path) -> Result<(Connection, String)> {
     let db = Connection::open_with_flags(path.join("items.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|_| UNAVAILABLE)?;

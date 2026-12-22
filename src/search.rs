@@ -274,6 +274,9 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
             "created_by",
             "created_at",
             "deleted_at",
+            "merged_from",
+            "merged_at",
+            "merge_strategy",
         ] {
             summary[k] = item[k].take()
         }

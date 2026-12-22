@@ -776,6 +776,120 @@ aside #groups button.active{box-shadow:var(--nav-active-shadow)}
 .assetFoldBody{padding:12px 14px;border-top:1px solid var(--line);background:var(--bg);font-size:13.5px;line-height:1.7;color:var(--text-2);white-space:pre-wrap}
 .metaJump{color:var(--accent-ink);text-decoration:none}
 .metaJump:hover{text-decoration:underline}
+/* === 多条内容合并为一条 (Merge Studio) === */
+.cardMergeBadge{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:999px;background:rgba(124,58,237,.10);color:#6d28d9;border:1px solid rgba(124,58,237,.22);line-height:1.4}
+[data-theme="dark"] .cardMergeBadge{background:rgba(167,139,250,.14);color:#c4b5fd;border-color:rgba(167,139,250,.28)}
+.cardMergeBadge svg{width:11px!important;height:11px!important;color:currentColor!important}
+.mergeOriginBox{margin:16px 0 6px;border:1px solid var(--line);border-radius:12px;background:var(--bg-subtle);overflow:hidden}
+.mergeOriginBox summary{list-style:none;cursor:pointer;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--text-2);font-weight:600}
+.mergeOriginBox summary::-webkit-details-marker{display:none}
+.mergeOriginBox summary:hover{background:var(--bg-hover)}
+.mergeOriginTitle{display:inline-flex;align-items:center;gap:7px;min-width:0}
+.mergeOriginTitle svg{width:14px;height:14px;color:#7c3aed;flex:none}
+[data-theme="dark"] .mergeOriginTitle svg{color:#c4b5fd}
+.mergeOriginList{padding:4px 12px 12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px;background:var(--bg)}
+.mergeOriginRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--line);font-size:12.5px}
+.mergeOriginRow button.linkTitle{flex:1;min-width:0;text-align:left;justify-content:start;padding:0;font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mergeOriginRow button.linkTitle:hover{color:var(--accent-ink);background:none;text-decoration:underline}
+.mergeOriginFoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;padding-top:8px;border-top:1px dashed var(--line);font-size:12px;color:var(--m)}
+#modal.mergeStudio{width:min(960px,95vw);max-height:92dvh;padding:0;overflow:hidden;display:flex;flex-direction:column}
+#modal.mergeStudio form{display:flex;flex-direction:column;min-height:0;max-height:92dvh}
+.msHead{padding:16px 20px 13px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex:none;background:var(--bg)}
+.msHeadTitle{display:flex;align-items:center;gap:9px}
+.msHeadIcon{width:32px;height:32px;border-radius:9px;background:rgba(124,58,237,.11);color:#6d28d9;display:inline-flex;align-items:center;justify-content:center;flex:none}
+[data-theme="dark"] .msHeadIcon{background:rgba(167,139,250,.16);color:#c4b5fd}
+.msHeadIcon svg{width:17px;height:17px}
+.msHead h2{margin:0;font-size:16px;font-weight:650}
+.msHead p{margin:2px 0 0;font-size:12.5px;color:var(--m)}
+.msBody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(300px,430px) minmax(0,1fr);overflow:hidden}
+.msLeft{overflow:auto;padding:16px 18px 20px;border-right:1px solid var(--line);background:var(--bg-list);display:flex;flex-direction:column;gap:14px}
+.msRight{overflow:auto;padding:16px 20px 20px;background:var(--bg);display:flex;flex-direction:column;gap:12px;min-width:0}
+.msSec{display:flex;flex-direction:column;gap:7px}
+.msSecHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.msSecLabel{font-size:12px;font-weight:650;color:var(--text-2);letter-spacing:.2px}
+.msAddBtn{height:24px;padding:0 8px;font-size:11.5px;border-radius:6px;background:var(--bg-elevated);border:1px solid var(--line-strong);color:var(--text-2)}
+.msAddBtn:hover{border-color:var(--accent-border);color:var(--accent-ink);background:var(--accent-soft)}
+.msAddDrawer{padding:8px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--accent-border);display:flex;flex-direction:column;gap:6px}
+.msAddDrawer input{height:30px;padding:4px 10px;font-size:12.5px;border-radius:8px;background:var(--bg-input);border-color:transparent}
+.msAddDrawer input:focus{background:var(--bg-elevated);border-color:var(--line-strong)}
+.msAddList{max-height:148px;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.msAddItem{width:100%;justify-content:space-between;text-align:left;padding:6px 8px;border-radius:7px;font-size:12.5px;color:var(--text)}
+.msAddItem:hover{background:var(--bg-hover)}
+.msAddItem span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.msSourceList{display:flex;flex-direction:column;gap:6px}
+.msSourceCard{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--line);transition:border-color .14s}
+.msSourceCard.isPrimary{border-color:var(--accent-border);background:var(--bg-item-chosen)}
+.msOrderNum{width:20px;height:20px;border-radius:6px;background:var(--bg-subtle);color:var(--m);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.msSourceCard.isPrimary .msOrderNum{background:var(--accent-soft);color:var(--accent-ink)}
+.msSourceInfo{flex:1;min-width:0}
+.msSourceTitle{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--text)}
+.msSourceTitle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msPrimaryTag{font-size:10.5px;font-weight:600;padding:0 5px;border-radius:4px;background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-border);flex:none}
+.msSourceMeta{font-size:11.5px;color:var(--m);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msSourceActs{display:flex;align-items:center;gap:2px;flex:none}
+.msSourceActs button{height:24px;min-width:24px;padding:0 5px;font-size:11.5px;border-radius:6px;color:var(--m)}
+.msSourceActs button:hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
+.msSourceActs button.danger:hover:not(:disabled){background:var(--danger-soft);color:var(--danger)}
+.msStyleGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.msStyleCard{flex-direction:column;align-items:flex-start;text-align:left;padding:9px 10px;gap:3px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--line);color:var(--text)}
+.msStyleCard:hover{border-color:var(--line-strong);background:var(--bg-elevated)}
+.msStyleCard.active{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-border)}
+.msStyleCard b{font-size:12.5px;color:var(--text)}
+.msStyleCard.active b{color:var(--accent-ink)}
+.msStyleCard small{font-size:11px;line-height:1.4;color:var(--m)}
+.msTitleRow{display:flex;gap:6px;align-items:center}
+.msTitleRow input{flex:1;height:34px;font-size:13.5px;font-weight:600}
+.msTitleRow button{height:34px;padding:0 10px;font-size:12px;border-radius:9px;white-space:nowrap;flex:none}
+.msCheckGrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.msCheckItem{display:flex;align-items:center;gap:7px;margin:0;padding:7px 9px;border-radius:9px;background:var(--bg-elevated);border:1px solid var(--line);font-size:12.5px;color:var(--text);cursor:pointer}
+.msCheckItem.disabled{opacity:.5;cursor:default}
+.msCheckItem input{margin:0;flex:none}
+.msCheckItem small{margin-left:auto;font-size:11px}
+.msDispRow{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.msDispBtn{flex-direction:column;align-items:flex-start;text-align:left;padding:8px 9px;gap:2px;border-radius:9px;background:var(--bg-elevated);border:1px solid var(--line);color:var(--text)}
+.msDispBtn:hover{border-color:var(--line-strong)}
+.msDispBtn.active{border-color:var(--accent);background:var(--accent-soft)}
+.msDispBtn.active.warn{border-color:var(--danger-border);background:var(--danger-soft)}
+.msDispBtn b{font-size:12px}
+.msDispBtn small{font-size:10.5px;line-height:1.35}
+.msPrevHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.msPrevPaper{flex:1;min-height:240px;padding:16px 18px;border-radius:12px;background:var(--bg-elevated);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.msPrevTitle{font-size:18px;font-weight:650;line-height:1.35;color:var(--text);margin:0}
+.msPrevMeta{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.msPrevBody{font-size:14px;line-height:1.78;color:var(--text);border-top:1px solid var(--line);padding-top:12px}
+.msPrevBody .markdown{margin:0;font-size:14px}
+.msPrevBody .markdown h2{font-size:15.5px;margin:14px 0 6px}
+.msPrevBody .markdown h2:first-child{margin-top:0}
+.msPrevEdit{width:100%;min-height:240px;font:13.5px/1.7 ui-monospace,Consolas,monospace;background:var(--bg-subtle);border:1px solid var(--line-strong);border-radius:10px;padding:12px;resize:vertical}
+.msPrevNote{padding:10px 12px;border-radius:10px;background:var(--note-bg);border:1px solid var(--line);border-left:3px solid var(--accent);font-size:12.5px;line-height:1.65;color:var(--text-2);white-space:pre-wrap}
+.msPrevNote b{display:block;color:var(--accent-ink);margin-bottom:4px;font-size:12px}
+.msAiPanel{padding:10px 11px;border-radius:10px;background:var(--ai-bg);border:1px solid var(--accent-border);display:flex;flex-direction:column;gap:8px}
+.msAiPanelHead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;color:var(--accent-ink)}
+.msAiPanelHead span{display:inline-flex;align-items:center;gap:5px}
+.msAiPanelHead svg{width:14px;height:14px;color:var(--accent)}
+.msAiChips{display:flex;flex-wrap:wrap;gap:5px}
+.msAiChips button{height:24px;padding:0 9px;font-size:11.5px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--line-strong);color:var(--text-2)}
+.msAiChips button:hover{border-color:var(--accent-border);color:var(--accent-ink)}
+.msAiChips button.active{background:var(--btn-primary-bg);border-color:var(--btn-primary-border);color:var(--btn-primary-text);font-weight:600}
+.msAiInputRow{display:flex;gap:6px;align-items:center}
+.msAiInputRow input{flex:1;height:31px;font-size:12.5px;padding:4px 10px;border-radius:8px;background:var(--bg-elevated)}
+.msAiInputRow button{height:31px;padding:0 10px;font-size:12px;border-radius:8px;white-space:nowrap;flex:none}
+.msAiLoading{padding:36px 16px;text-align:center;color:var(--accent-ink);display:flex;flex-direction:column;align-items:center;gap:10px;font-size:13px}
+.msSpinner{width:22px;height:22px;border-radius:50%;border:2.5px solid var(--accent-soft);border-top-color:var(--accent);animation:msSpin .75s linear infinite}
+@keyframes msSpin{to{transform:rotate(360deg)}}
+.msPrevExtra{padding:10px 12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--line);font-size:12.5px;display:flex;flex-direction:column;gap:5px}
+.msPrevExtra b{font-size:12px;color:var(--text-2)}
+.msPrevExtraItem{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--text-2);font-size:12px}
+.msCompareList{display:flex;flex-direction:column;gap:10px}
+.msCompareCard{padding:11px 13px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--line)}
+.msCompareCardHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:13px;font-weight:600;color:var(--text)}
+.msCompareCardBody{font-size:12.5px;line-height:1.65;color:var(--text-2);white-space:pre-wrap;max-height:140px;overflow:auto}
+@keyframes mergeLandFlash{0%{box-shadow:0 0 0 3px var(--accent-border);background:var(--accent-soft)}100%{box-shadow:none;background:transparent}}
+.mergeJustLanded{border-radius:12px;animation:mergeLandFlash 1.4s ease-out}
+.msFoot{padding:12px 20px;border-top:1px solid var(--line);background:var(--bg);display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;flex-wrap:wrap}
+.msImpact{font-size:12.5px;color:var(--m);line-height:1.45}
+.msImpact b{color:var(--text)}
+@media(max-width:820px){.msBody{grid-template-columns:1fr;overflow:auto}.msLeft{border-right:0;border-bottom:1px solid var(--line);overflow:visible}.msRight{overflow:visible}.msStyleGrid,.msDispRow{grid-template-columns:1fr}}
 </style>
 <aside>
   <div class="brand">
@@ -939,6 +1053,7 @@ paths['打开库']='M3 7h6l2 2h10v10H3zM3 11h18'
 paths['外链']='M15 3h6v6M10 14L21 3M18 13v6H5V6h6'
 paths['迁移']='M3 6h6l2 2h10v5M3 6v13h8M15 17h6m-2-2l2 2-2 2M19 14h-6m2-2l-2 2 2 2'
 paths['AI 报告']='M4 4h11l5 5v11H4zM15 4v5h5M8 13h8M8 17h5M8 9h3'
+paths['合并']='M6 4v4a4 4 0 0 0 4 4h4M18 4v4a4 4 0 0 1-4 4h-2v8M9 17l3 3 3-3'
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="'+paths[k]+'"/></svg>'
 for(let [id,k] of [['find','搜索'],['searchClear','清除'],['searchFilterBtn','筛选'],['add','加'],['flash','闪存'],['archiveBox','思维存档'],['setup','设置']])$(id).insertAdjacentHTML('afterbegin',icon(k)+(id=='setup'?'设置':id=='archiveBox'?'思维存档':''))
 const now=Date.now(),day=86400000,key='idea-demo-v1',q=$('q'),m=$('modal')
@@ -1097,6 +1212,7 @@ let groups=[
  {id:'grp-prompt',name:'高频 AI Prompt 资产',color:'#f59e0b',desc:'常用的代码审查、第一性原理与最小化重构指令集，随时一键复用。',itemIds:[8,9,10],summary:''}
 ]
 let groupViewMode='overview',groupLayout='flow',bulkMode=false,bulkIds=new Set(),assetExpanded={},groupAiBusy=''
+let lastMergeUndo=null
 let todoView='day',todoDay=fmtDay(now),todoFilter='all',alarmTab='due',alarmDrawerOpen=false
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;agentPrefs=saved.agentPrefs||agentPrefs;libraryPrefs=saved.libraryPrefs||libraryPrefs;shortcutPrefs=saved.shortcutPrefs||shortcutPrefs;llmPrefs=saved.llmPrefs||llmPrefs;reportSchedules=saved.reportSchedules||reportSchedules;aiReports=saved.aiReports||aiReports;tags=saved.tags||[];if(Array.isArray(saved.groups))groups=saved.groups}}catch{memory=true}
 data.forEach(x=>{x.tasks=(x.tasks||[]).map(t=>normalizeTask(t,x.time))})
@@ -1557,6 +1673,7 @@ function renderMarkdown(src){
   if(/^###\s+/.test(line)){if(inList){out+='</ul>';inList=false}out+='<h3>'+inline(line.slice(4))+'</h3>'}
   else if(/^##\s+/.test(line)){if(inList){out+='</ul>';inList=false}out+='<h2>'+inline(line.slice(3))+'</h2>'}
   else if(/^#\s+/.test(line)){if(inList){out+='</ul>';inList=false}out+='<h1>'+inline(line.slice(2))+'</h1>'}
+  else if(/^---+$/.test(line.trim())){if(inList){out+='</ul>';inList=false}out+='<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">'}
   else if(/^[-*]\s+/.test(line)){if(!inList){out+='<ul>';inList=true}out+='<li>'+inline(line.slice(2))+'</li>'}
   else if(!line.trim()){if(inList){out+='</ul>';inList=false}}
   else{if(inList){out+='</ul>';inList=false}out+='<p>'+inline(line)+'</p>'}
@@ -1718,7 +1835,7 @@ function groupPickerForItem(itemId){
 }
 function bulkAddToGroup(){
  const ids=[...bulkIds]
- if(!ids.length){say('请先勾选要聚合的记录');return}
+ if(!ids.length){say('请先勾选要加入项目的记录');return}
  m.className=''
  m.innerHTML=`<form method="dialog"><h2>将 ${ids.length} 条记录加入项目</h2>
   <div class="pickerList" id="bulkGrpList">${groups.length?groups.map(g=>`<label class="pickerRow"><input type="checkbox" value="${esc(g.id)}"><i class="groupDot" style="background:${g.color}"></i><span>${esc(g.name)}</span><small>${groupItemsOf(g).length} 条</small></label>`).join(''):'<p class="muted">还没有已有项目，可直接建为新项目。</p>'}</div>
@@ -1732,8 +1849,475 @@ function bulkAddToGroup(){
    ids.forEach(n=>{if(!g.itemIds.includes(n))g.itemIds.push(n)})
   })
   bulkMode=false;bulkIds.clear()
-  m.close();save();openGroup(picked[0],'overview');say(`已将 ${ids.length} 条记录聚合到项目`)
+  m.close();save();openGroup(picked[0],'overview');say(`已将 ${ids.length} 条记录加入项目`)
  }
+}
+/* === 多条内容合并为一条 (Merge Studio) === */
+const mergeStrategyLabels={sections:'章节拼接',concat:'分段连贯',ai:'AI 智能合并'}
+const mergeAiStyles=[
+ {id:'summary',label:'精炼总结',desc:'提炼核心结论与要点，压缩冗余'},
+ {id:'plan',label:'结构化方案',desc:'整理为背景、核心要点与行动建议'},
+ {id:'narrative',label:'去重连贯成文',desc:'消除重复表述，按逻辑自然衔接'},
+ {id:'detail',label:'保留代码与细节',desc:'完整保留代码段与关键上下文'}
+]
+function buildMergedBody(items,strategy,aiKeepOriginals=true,aiStyle='summary',aiPrompt=''){
+ if(!items.length)return ''
+ if(strategy==='sections'){
+  return items.map(x=>`## ${title(x)}\n\n${(x.body||'').trim()}`).join('\n\n---\n\n')
+ }
+ if(strategy==='concat'){
+  return items.map(x=>(x.body||'').trim()).filter(Boolean).join('\n\n---\n\n')
+ }
+ const tagsAll=[...new Set(items.flatMap(x=>x.tags||[]))]
+ const openTodos=items.flatMap(x=>(x.tasks||[]).filter(t=>taskState(t)==='active').map(taskText))
+ const notesList=items.filter(x=>(x.note||'').trim()).map(x=>`- **${title(x)}**：${x.note.trim()}`)
+ const points=items.map(x=>{
+  const clean=(x.summary||x.body||'').trim().replace(/^#+\s*/gm,'').replace(/\s+/g,' ')
+  const brief=clean.slice(0,110)+(clean.length>110?'…':'')
+  return `- **${title(x)}**：${brief}`
+ }).join('\n')
+ const styleObj=mergeAiStyles.find(s=>s.id===aiStyle)||mergeAiStyles[0]
+ let md=''
+ if(aiStyle==='plan'){
+  md=`## 背景与目标\n\n整合自 ${items.length} 条相关记录${tagsAll.length?'（'+tagsAll.map(t=>'`#'+t+'`').join(' ')+'）':''}，围绕「${title(items[0])}」形成统一方案。\n\n## 核心要点梳理\n\n${points}\n\n## 下一步行动建议\n\n`+(openTodos.length?openTodos.map(t=>`- [ ] ${t}`).join('\n'):'- 基于上述合并结论补充验收标准与实施细节。')
+ }else if(aiStyle==='narrative'){
+  const mergedParas=items.map((x,i)=>`${i===0?'首先，':'进一步地，'}围绕 **${title(x)}**：${(x.body||'').trim().replace(/^#+\s*/gm,'').replace(/\n+/g,' ')}`).join('\n\n')
+  md=`## 连贯正文（AI 去重融合）\n\n${mergedParas}`+(notesList.length?`\n\n## 延伸思考\n\n${notesList.join('\n')}`:'')
+ }else if(aiStyle==='detail'){
+  md=`## 综合概览\n\n以下合并保留了 ${items.length} 条记录中的完整技术细节与代码片段：\n\n`+items.map((x,i)=>`### ${i+1}. ${title(x)}\n\n${(x.body||'').trim()}${x.note?`\n\n> 补充思考：${x.note.trim()}`:''}`).join('\n\n')
+ }else{
+  md=`## 核心结论（AI ${styleObj.label}）\n\n围绕 ${tagsAll.length?tagsAll.map(t=>'`#'+t+'`').join(' '):'当前主题'}，将 ${items.length} 条记录提炼为以下关键脉络：\n\n${points}`+(openTodos.length?`\n\n## 关联待办（${openTodos.length} 项）\n\n${openTodos.map(t=>`- ${t}`).join('\n')}`:'')
+ }
+ if(aiPrompt.trim()){
+  md+=`\n\n> **已应用自定义合并要求**：${aiPrompt.trim()}`
+ }
+ if(aiKeepOriginals&&aiStyle!=='detail'){
+  md+=`\n\n---\n\n## 原始片段备查\n\n`+items.map((x,i)=>`### ${i+1}. ${title(x)}\n\n${(x.body||'').trim()}`).join('\n\n')
+ }
+ return md
+}
+function buildMergedNote(items){
+ const notes=items.filter(x=>(x.note||'').trim()).map(x=>`【${title(x)}】\n${x.note.trim()}`)
+ return notes.join('\n\n')
+}
+function suggestMergeTitle(items){
+ if(!items.length)return ''
+ if(items.length===1)return title(items[0])
+ const first=title(items[0]).replace(/[？?。！!]$/,'')
+ const tagsAll=[...new Set(items.flatMap(x=>x.tags||[]))]
+ if(tagsAll.length)return `${tagsAll[0]}梳理：${first}（合 ${items.length} 条）`
+ return `${first} 等 ${items.length} 条合并笔记`
+}
+function openMergeModal(initialIds=[],opts={}){
+ const activeMap=new Map(data.filter(x=>!x.deletedAt).map(x=>[x.id,x]))
+ let selectedIds=[...new Set(initialIds.map(Number))].filter(n=>activeMap.has(n))
+ let targetMode=opts.targetMode||'into_primary' // 'into_primary' | 'create_new'
+ let primaryId=selectedIds[0]||null
+ let strategy=opts.strategy||'sections' // 'sections' | 'concat' | 'ai'
+ let aiStyle='summary'
+ let aiPrompt=''
+ let aiKeepOriginals=true
+ let aiLoading=false
+ let aiGeneratedBody=null
+ let mergeNotes=true,mergeTags=true,mergeTasks=true,mergeAssets=true,mergeStar=true
+ let disposition='archive' // 'archive' | 'trash' | 'keep'
+ let previewMode='render' // 'render' | 'edit' | 'compare'
+ let addOpen=selectedIds.length<2||!!opts.openAdd
+ let addQuery=''
+ let customTitle=selectedIds.length?title(activeMap.get(selectedIds[0])):''
+ let titleTouched=false
+ let customBody=null
+
+ const getItems=()=>selectedIds.map(n=>activeMap.get(n)).filter(Boolean)
+ function syncAutoFields(){
+  const list=getItems()
+  if(!list.some(x=>x.id===primaryId))primaryId=list[0]?.id||null
+  if(!titleTouched){
+   const prim=activeMap.get(primaryId)||list[0]
+   customTitle=prim?title(prim):''
+  }
+ }
+ function currentBody(list){
+  if(customBody!==null)return customBody
+  if(strategy==='ai'&&aiGeneratedBody!==null)return aiGeneratedBody
+  return buildMergedBody(list,strategy,aiKeepOriginals,aiStyle,aiPrompt)
+ }
+ function triggerAiMerge(suggestTitleToo=false){
+  const list=getItems()
+  if(list.length<2)return
+  if(!llmPrefs.enabled){say('请先在设置中启用 LLM 能力','<button onclick="llmSettings()">去设置</button>');return}
+  aiLoading=true;customBody=null;previewMode='render';render()
+  setTimeout(()=>{
+   const latest=getItems()
+   aiLoading=false
+   aiGeneratedBody=buildMergedBody(latest,'ai',aiKeepOriginals,aiStyle,aiPrompt)
+   if(suggestTitleToo&&!titleTouched)customTitle=suggestMergeTitle(latest)
+   render()
+   say('已完成 AI 智能合并预览（原型模拟）')
+  },420)
+ }
+ function render(){
+  const prevLeftScroll=m.querySelector('.msLeft')?.scrollTop||0
+  const prevRightScroll=m.querySelector('.msRight')?.scrollTop||0
+  const prevBodyScroll=m.querySelector('.msBody')?.scrollTop||0
+  const prevAddScroll=m.querySelector('.msAddList')?.scrollTop||0
+  syncAutoFields()
+  const list=getItems()
+  const prim=activeMap.get(primaryId)||list[0]
+  const bodyText=currentBody(list)
+  const noteText=mergeNotes?buildMergedNote(list):''
+  const allTags=mergeTags?[...new Set(list.flatMap(x=>x.tags||[]))]:(targetMode==='into_primary'&&prim?[...(prim.tags||[])]:[])
+  const allTasks=list.flatMap(x=>(x.tasks||[]).map(t=>({t,from:title(x)})))
+  const seenAssets=new Set()
+  const allAssets=list.flatMap(x=>(x.assets||[]).filter(a=>{if(seenAssets.has(a.id))return false;seenAssets.add(a.id);return true}).map(a=>({a,from:title(x)})))
+  const notesCount=list.filter(x=>(x.note||'').trim()).length
+  const anyStar=list.some(x=>x.star)
+  const otherCount=targetMode==='into_primary'?Math.max(0,list.length-1):list.length
+  const dispText=disposition==='archive'?'归档':disposition==='trash'?'移入回收站':'保留原样'
+  const impactText=list.length<2
+   ?`请至少选择 <b>2 条</b>记录才能合并（当前已选 ${list.length} 条）`
+   :targetMode==='into_primary'
+    ?`确认后将并入 <b>「${esc(customTitle||title(prim))}」</b> 并自动跳转查看，其余 <b>${otherCount} 条</b>源记录将${dispText}`
+    :`确认后将合成 <b>1 条全新记录</b> 并自动跳转查看，原 <b>${otherCount} 条</b>源记录将${dispText}`
+
+  const candidates=data.filter(x=>!x.deletedAt&&!selectedIds.includes(x.id)&&(!addQuery.trim()||[title(x),x.body,x.note,...(x.tags||[])].some(v=>String(v||'').toLowerCase().includes(addQuery.trim().toLowerCase()))))
+
+  m.className='mergeStudio'
+  m.innerHTML=`<form method="dialog">
+   <div class="msHead">
+    <div class="msHeadTitle">
+     <span class="msHeadIcon">${icon('合并')}</span>
+     <div>
+      <h2>合并为一条记录</h2>
+      <p>支持直接拼接或 AI 智能合并，右侧可实时预览、微调并对照原内容；确认后自动跳转至合并结果。</p>
+     </div>
+    </div>
+    <button type="button" class="iconBtn" onclick="m.close()" aria-label="关闭">✕</button>
+   </div>
+   <div class="msBody">
+    <div class="msLeft">
+     <div class="msSec">
+      <div class="msSecHead">
+       <span class="msSecLabel">参与合并（${list.length} 条）· 按顺序融合</span>
+       <button type="button" class="msAddBtn" id="msToggleAdd">${addOpen?'收起选择':'＋ 追加记录'}</button>
+      </div>
+      ${addOpen?`<div class="msAddDrawer">
+       <input type="search" id="msAddSearch" placeholder="搜索要并入的其他记录…" value="${esc(addQuery)}">
+       <div class="msAddList">${candidates.length?candidates.slice(0,12).map(c=>`<button type="button" class="msAddItem" data-add="${c.id}"><span>${esc(title(c))}</span><small>${esc(assetType(c)||c.src)} · ＋加入</small></button>`).join(''):'<small style="padding:8px;text-align:center">没有更多可追加的记录</small>'}</div>
+      </div>`:''}
+      <div class="msSourceList">
+       ${list.map((x,idx)=>{
+        const isPrim=targetMode==='into_primary'&&x.id===primaryId
+        const extraMeta=[assetType(x)||'未分类',x.src,x.tasks?.length?`${x.tasks.length}待办`:'',x.assets?.length?`${x.assets.length}附件`:''].filter(Boolean).join(' · ')
+        return `<div class="msSourceCard ${isPrim?'isPrimary':''}">
+         <span class="msOrderNum">${idx+1}</span>
+         <div class="msSourceInfo">
+          <div class="msSourceTitle">${isPrim?'<span class="msPrimaryTag">主记录</span>':''}<span>${esc(title(x))}</span></div>
+          <div class="msSourceMeta">${esc(extraMeta)}</div>
+         </div>
+         <div class="msSourceActs">
+          ${targetMode==='into_primary'&&!isPrim?`<button type="button" title="设为主记录" data-prim="${x.id}">设为主</button>`:''}
+          <button type="button" title="上移" ${idx===0?'disabled':''} data-move="${x.id}:-1">↑</button>
+          <button type="button" title="下移" ${idx===list.length-1?'disabled':''} data-move="${x.id}:1">↓</button>
+          <button type="button" class="danger" title="移出合并列表" ${list.length<=1?'disabled':''} data-rem="${x.id}">×</button>
+         </div>
+        </div>`
+       }).join('')}
+      </div>
+     </div>
+
+     <div class="msSec">
+      <span class="msSecLabel">合并方式</span>
+      <div class="msStyleGrid">
+       <button type="button" class="msStyleCard ${strategy==='sections'?'active':''}" data-strat="sections"><b>章节拼接</b><small>按标题分章，结构清晰</small></button>
+       <button type="button" class="msStyleCard ${strategy==='concat'?'active':''}" data-strat="concat"><b>分段连贯</b><small>分隔线直连，不插标题</small></button>
+       <button type="button" class="msStyleCard ${strategy==='ai'?'active':''}" data-strat="ai"><b>✦ AI 智能合并</b><small>去重提炼，重组成文</small></button>
+      </div>
+      ${strategy==='ai'?`<div class="msAiPanel">
+       <div class="msAiPanelHead"><span>${icon('AI')}AI 合并风格与指令</span><small>${aiLoading?'生成中…':'右侧实时预览'}</small></div>
+       <div class="msAiChips">${mergeAiStyles.map(s=>`<button type="button" class="${aiStyle===s.id?'active':''}" data-aistyle="${s.id}" title="${esc(s.desc)}">${esc(s.label)}</button>`).join('')}</div>
+       <div class="msAiInputRow">
+        <input type="text" id="msAiPrompt" value="${esc(aiPrompt)}" placeholder="可选要求：如「提炼成评审纪要」「保留所有代码」…">
+        <button type="button" class="primary" id="msAiRunBtn" ${aiLoading||list.length<2?'disabled':''}>${icon('AI')}${aiLoading?'合并中…':'生成预览'}</button>
+       </div>
+       ${aiStyle!=='detail'?`<label class="row" style="margin:0;font-size:12px;color:var(--text-2);cursor:pointer"><input type="checkbox" id="msAiKeep" ${aiKeepOriginals?'checked':''}> 文末保留「原始片段备查」，防止信息遗漏</label>`:''}
+      </div>`:''}
+     </div>
+
+     <div class="msSec">
+      <span class="msSecLabel">合并目标</span>
+      <div class="segSwitch" style="width:100%">
+       <button type="button" style="flex:1" class="${targetMode==='into_primary'?'active':''}" data-tmode="into_primary">并入主记录（保留 ID）</button>
+       <button type="button" style="flex:1" class="${targetMode==='create_new'?'active':''}" data-tmode="create_new">合成全新记录</button>
+      </div>
+     </div>
+
+     <div class="msSec">
+      <span class="msSecLabel">合并后标题</span>
+      <div class="msTitleRow">
+       <input type="text" id="msTitleInput" value="${esc(customTitle)}" placeholder="输入合并后的标题…">
+       <button type="button" class="outline" id="msAiTitleBtn" ${list.length<2?'disabled':''}>${icon('AI')}AI 拟题</button>
+      </div>
+     </div>
+
+     <div class="msSec">
+      <span class="msSecLabel">元数据一并归拢</span>
+      <div class="msCheckGrid">
+       <label class="msCheckItem ${notesCount?'':'disabled'}"><input type="checkbox" data-opt="notes" ${mergeNotes?'checked':''} ${notesCount?'':'disabled'}><span>合并思考</span><small>${notesCount} 条</small></label>
+       <label class="msCheckItem ${allTags.length?'':'disabled'}"><input type="checkbox" data-opt="tags" ${mergeTags?'checked':''}><span>合并标签</span><small>${allTags.length} 个</small></label>
+       <label class="msCheckItem ${allTasks.length?'':'disabled'}"><input type="checkbox" data-opt="tasks" ${mergeTasks?'checked':''} ${allTasks.length?'':'disabled'}><span>迁移待办</span><small>${allTasks.length} 条</small></label>
+       <label class="msCheckItem ${allAssets.length?'':'disabled'}"><input type="checkbox" data-opt="assets" ${mergeAssets?'checked':''} ${allAssets.length?'':'disabled'}><span>迁移附件</span><small>${allAssets.length} 个</small></label>
+      </div>
+     </div>
+
+     <div class="msSec">
+      <span class="msSecLabel">${targetMode==='into_primary'?'其余源记录处理':'原记录处理'}</span>
+      <div class="msDispRow">
+       <button type="button" class="msDispBtn ${disposition==='archive'?'active':''}" data-disp="archive"><b>归档（推荐）</b><small>列表清爽，随时可查</small></button>
+       <button type="button" class="msDispBtn ${disposition==='trash'?'active warn':''}" data-disp="trash"><b>移入回收站</b><small>清理碎片，仍可还原</small></button>
+       <button type="button" class="msDispBtn ${disposition==='keep'?'active':''}" data-disp="keep"><b>保留原样</b><small>源记录不做任何变动</small></button>
+      </div>
+     </div>
+    </div>
+
+    <div class="msRight">
+     <div class="msPrevHead">
+      <div class="row" style="gap:7px;flex-wrap:wrap">
+       <span class="msSecLabel">合并后内容预览</span>
+       <small>约 ${bodyText.length} 字</small>
+       ${customBody!==null?'<span class="pill">已微调</span><button type="button" class="linkBtn" id="msResetBody">恢复自动生成</button>':''}
+      </div>
+      <div class="segSwitch">
+       <button type="button" class="${previewMode==='render'?'active':''}" data-pmode="render">效果预览</button>
+       <button type="button" class="${previewMode==='edit'?'active':''}" data-pmode="edit">微调正文</button>
+       <button type="button" class="${previewMode==='compare'?'active':''}" data-pmode="compare">原内容对照</button>
+      </div>
+     </div>
+     <div class="msPrevPaper">
+      ${previewMode==='compare'
+       ?`<div class="msCompareList">${list.map((x,idx)=>`<div class="msCompareCard"><div class="msCompareCardHead"><span>${idx+1}. ${esc(title(x))}</span><small>${esc(assetType(x)||'未分类')} · ${esc(x.src)}</small></div><div class="msCompareCardBody">${esc(x.body)}</div>${x.note?`<small style="display:block;margin-top:6px;color:var(--accent-ink)">思考：${esc(x.note)}</small>`:''}</div>`).join('')}</div>`
+       :aiLoading
+        ?`<div class="msAiLoading"><div class="msSpinner"></div><div><b>AI 正在融合 ${list.length} 条记录…</b><br><small>正在提炼主线、去重并生成合并预览</small></div></div>`
+        :`<h3 class="msPrevTitle">${esc(customTitle||'（未命名合并记录）')}</h3>
+      <div class="msPrevMeta">
+       <span class="cardMergeBadge">${icon('合并')}${strategy==='ai'?'AI 合·':'合·'}${list.length} 条</span>
+       <span class="pill">${esc(prim?assetType(prim)||'想法':'想法')}</span>
+       ${mergeStar&&anyStar?'<span class="pill" style="background:var(--warn-soft);color:var(--warn);border-color:transparent">★ 重点关注</span>':''}
+       ${allTags.map(t=>`<span class="pill tag"># ${esc(t)}</span>`).join('')}
+      </div>
+      ${previewMode==='edit'
+       ?`<textarea class="msPrevEdit" id="msBodyEdit" aria-label="微调合并后的正文">${esc(bodyText)}</textarea>`
+       :`<div class="msPrevBody"><div class="markdown">${bodyText?renderMarkdown(bodyText):'<p class="muted">暂无正文内容，请至少选择两条记录</p>'}</div></div>`}
+      ${noteText?`<div class="msPrevNote"><b>我的思考（已合并）</b>${esc(noteText)}</div>`:''}
+      ${mergeTasks&&allTasks.length?`<div class="msPrevExtra"><b>将一并迁移的待办（${allTasks.length} 条）</b>${allTasks.map(e=>`<div class="msPrevExtraItem"><span>${taskState(e.t)==='done'?'✓':'○'} ${esc(taskText(e.t))}</span><small>来自：${esc(e.from.slice(0,14))}</small></div>`).join('')}</div>`:''}
+      ${mergeAssets&&allAssets.length?`<div class="msPrevExtra"><b>将一并迁移的附件（${allAssets.length} 个）</b>${allAssets.map(e=>`<div class="msPrevExtraItem"><span>📎 ${esc(e.a.name)}</span><small>${esc(e.a.kind.toUpperCase())}</small></div>`).join('')}</div>`:''}`}
+     </div>
+    </div>
+   </div>
+   <div class="msFoot">
+    <div class="msImpact">${impactText}</div>
+    <div class="row" style="gap:8px">
+     <button type="button" onclick="m.close()">取消</button>
+     <button type="button" class="primary" id="msConfirmBtn" ${list.length<2||aiLoading?'disabled':''}>${icon('合并')}确认合并并查看</button>
+    </div>
+   </div>
+  </form>`
+
+  if(!m.open)m.showModal()
+  const leftEl=m.querySelector('.msLeft'),rightEl=m.querySelector('.msRight'),bodyEl=m.querySelector('.msBody'),addListEl=m.querySelector('.msAddList')
+  if(leftEl)leftEl.scrollTop=prevLeftScroll
+  if(rightEl)rightEl.scrollTop=prevRightScroll
+  if(bodyEl)bodyEl.scrollTop=prevBodyScroll
+  if(addListEl)addListEl.scrollTop=prevAddScroll
+
+  $('msToggleAdd').onclick=()=>{addOpen=!addOpen;render();if(addOpen)$('msAddSearch')?.focus()}
+  if($('msAddSearch')){
+   $('msAddSearch').oninput=e=>{addQuery=e.target.value;render();const inp=$('msAddSearch');inp.focus();inp.setSelectionRange(addQuery.length,addQuery.length)}
+  }
+  m.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{
+   const nid=Number(b.dataset.add)
+   if(!selectedIds.includes(nid))selectedIds.push(nid)
+   customBody=null;aiGeneratedBody=null;render()
+  })
+  m.querySelectorAll('[data-prim]').forEach(b=>b.onclick=()=>{
+   primaryId=Number(b.dataset.prim)
+   if(!titleTouched){const p=activeMap.get(primaryId);if(p)customTitle=title(p)}
+   render()
+  })
+  m.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>{
+   const [sid,dir]=b.dataset.move.split(':').map(Number)
+   const i=selectedIds.indexOf(sid),j=i+dir
+   if(i<0||j<0||j>=selectedIds.length)return
+   ;[selectedIds[i],selectedIds[j]]=[selectedIds[j],selectedIds[i]]
+   customBody=null;aiGeneratedBody=null;render()
+  })
+  m.querySelectorAll('[data-rem]').forEach(b=>b.onclick=()=>{
+   const sid=Number(b.dataset.rem)
+   selectedIds=selectedIds.filter(n=>n!==sid)
+   customBody=null;aiGeneratedBody=null;render()
+  })
+  m.querySelectorAll('[data-tmode]').forEach(b=>b.onclick=()=>{targetMode=b.dataset.tmode;render()})
+  m.querySelectorAll('[data-strat]').forEach(b=>b.onclick=()=>{
+   const next=b.dataset.strat
+   strategy=next;customBody=null
+   if(next==='ai'){aiGeneratedBody=null;triggerAiMerge(true)}
+   else render()
+  })
+  m.querySelectorAll('[data-aistyle]').forEach(b=>b.onclick=()=>{
+   aiStyle=b.dataset.aistyle;aiGeneratedBody=null;triggerAiMerge(false)
+  })
+  if($('msAiPrompt'))$('msAiPrompt').oninput=e=>{aiPrompt=e.target.value}
+  if($('msAiRunBtn'))$('msAiRunBtn').onclick=()=>triggerAiMerge(false)
+  if($('msAiKeep'))$('msAiKeep').onchange=e=>{aiKeepOriginals=e.target.checked;aiGeneratedBody=null;render()}
+  $('msTitleInput').oninput=e=>{customTitle=e.target.value;titleTouched=true;const tEl=m.querySelector('.msPrevTitle');if(tEl)tEl.textContent=customTitle||'（未命名合并记录）'}
+  $('msAiTitleBtn').onclick=()=>{customTitle=suggestMergeTitle(list);titleTouched=true;render();say('已生成建议合并标题（原型模拟）')}
+  m.querySelectorAll('[data-opt]').forEach(el=>el.onchange=()=>{
+   const k=el.dataset.opt
+   if(k==='notes')mergeNotes=el.checked
+   else if(k==='tags')mergeTags=el.checked
+   else if(k==='tasks')mergeTasks=el.checked
+   else if(k==='assets')mergeAssets=el.checked
+   render()
+  })
+  m.querySelectorAll('[data-disp]').forEach(b=>b.onclick=()=>{disposition=b.dataset.disp;render()})
+  m.querySelectorAll('[data-pmode]').forEach(b=>b.onclick=()=>{previewMode=b.dataset.pmode;render();if(previewMode==='edit')$('msBodyEdit')?.focus()})
+  if($('msResetBody'))$('msResetBody').onclick=()=>{customBody=null;render()}
+  if($('msBodyEdit'))$('msBodyEdit').oninput=e=>{customBody=e.target.value}
+  $('msConfirmBtn').onclick=()=>{
+   if(list.length<2||aiLoading)return
+   executeMerge({
+    ids:selectedIds,targetMode,primaryId,strategy,
+    title:(customTitle||'').trim()||title(prim),
+    body:currentBody(list),
+    note:noteText,
+    mergeTags,mergeTasks,mergeAssets,mergeStar,disposition
+   })
+  }
+ }
+ render()
+}
+function executeMerge(cfg){
+ const {ids,targetMode,primaryId,strategy,title:finalTitle,body,note,mergeTags,mergeTasks,mergeAssets,mergeStar,disposition}=cfg
+ const list=ids.map(n=>data.find(x=>x.id===n)).filter(Boolean)
+ if(list.length<2)return
+ const snapshot={data:JSON.parse(JSON.stringify(data)),groups:JSON.parse(JSON.stringify(groups)),view,id,groupViewMode}
+ const nowMs=Date.now()
+ const mergedTags=mergeTags?canonical(list.flatMap(x=>x.tags||[])):[]
+ const sourcesMeta=list.map(x=>({
+  id:x.id,title:title(x),src:x.src,time:x.time,
+  role:targetMode==='into_primary'&&x.id===primaryId?'primary':disposition
+ }))
+ let targetItem=null
+ if(targetMode==='into_primary'){
+  targetItem=data.find(x=>x.id===primaryId)||list[0]
+  const others=list.filter(x=>x.id!==targetItem.id)
+  targetItem.title=finalTitle
+  targetItem.body=body
+  targetItem.format='markdown'
+  if(note)targetItem.note=note
+  if(mergeTags)targetItem.tags=mergedTags
+  if(mergeTasks){
+   const extraTasks=others.flatMap(x=>(x.tasks||[]).map(t=>JSON.parse(JSON.stringify(t))))
+   targetItem.tasks=[...(targetItem.tasks||[]),...extraTasks]
+  }
+  if(mergeAssets){
+   const existingIds=new Set((targetItem.assets||[]).map(a=>a.id))
+   const extraAssets=others.flatMap(x=>(x.assets||[]).filter(a=>!existingIds.has(a.id)).map(a=>JSON.parse(JSON.stringify(a))))
+   if(extraAssets.length)targetItem.assets=[...(targetItem.assets||[]),...extraAssets]
+  }
+  if(mergeStar&&list.some(x=>x.star))targetItem.star=true
+  targetItem.mergedFrom=[...(targetItem.mergedFrom||[]),...sourcesMeta.filter(s=>s.id!==targetItem.id)]
+  targetItem.mergedAt=nowMs
+  targetItem.mergeStrategy=strategy
+  others.forEach(x=>{
+   if(disposition==='archive')x.arch=true
+   else if(disposition==='trash')x.deletedAt=nowMs
+  })
+ }else{
+  const n=nextItemId()
+  const prim=list[0]
+  const x=item(n,finalTitle,body,note,strategy==='ai'?'AI 合并':'合并整合',mergedTags,assetType(prim)||'想法',0)
+  x.time=nowMs
+  x.format='markdown'
+  x.status='已整理'
+  if(mergeStar&&list.some(v=>v.star))x.star=true
+  if(mergeTasks)x.tasks=list.flatMap(v=>(v.tasks||[]).map(t=>JSON.parse(JSON.stringify(t))))
+  if(mergeAssets){
+   const seenA=new Set()
+   const allA=list.flatMap(v=>(v.assets||[]).filter(a=>{if(seenA.has(a.id))return false;seenA.add(a.id);return true}).map(a=>JSON.parse(JSON.stringify(a))))
+   if(allA.length)x.assets=allA
+  }
+  x.mergedFrom=sourcesMeta
+  x.mergedAt=nowMs
+  x.mergeStrategy=strategy
+  data.unshift(x)
+  targetItem=x
+  list.forEach(srcItem=>{
+   if(disposition==='archive')srcItem.arch=true
+   else if(disposition==='trash')srcItem.deletedAt=nowMs
+  })
+ }
+ lastMergeUndo={snapshot,targetId:targetItem.id,count:list.length}
+ bulkMode=false;bulkIds.clear()
+ searchActive=false;searchFiltersOpen=false;q.value='';filter={};back=null;planning=false
+ m.close()
+ // 无论从何处发起，确保精准跳转到合并后的记录详情
+ const staysInInbox=view==='收件箱'&&targetItem.status==='未整理'&&!targetItem.arch
+ const staysInGroup=view.startsWith('group:')&&targetMode==='into_primary'&&groups.find(g=>g.id===view.slice(6))?.itemIds.includes(targetItem.id)
+ if(staysInGroup)groupViewMode='item'
+ else if(!staysInInbox)view='全部内容'
+ id=targetItem.id
+ mdPreview=true
+ document.body.classList.add('read')
+ save()
+ $('detail').scrollTop=0
+ document.querySelector('#list .item.chosen')?.scrollIntoView({block:'nearest'})
+ const detHead=$('detail').querySelector('h1')
+ if(detHead){detHead.classList.add('mergeJustLanded');setTimeout(()=>detHead.classList.remove('mergeJustLanded'),1500)}
+ say(`已将 ${list.length} 条记录合并为 1 条，已跳转至合并结果`,'<button onclick="undoLastMerge()">撤销合并</button>')
+}
+function undoLastMerge(){
+ if(!lastMergeUndo)return
+ const snap=lastMergeUndo.snapshot
+ data=snap.data;groups=snap.groups;view=snap.view;id=snap.id;groupViewMode=snap.groupViewMode||'overview'
+ lastMergeUndo=null
+ mdPreview=false
+ save()
+ say('已撤销合并，所有源记录已恢复原状')
+}
+function jumpToMergedSource(sid){
+ const src=data.find(v=>v.id===sid)
+ if(!src){say('原记录已不存在');return}
+ if(src.deletedAt){go('回收站',sid);return}
+ if(src.arch){go('归档',sid);return}
+ go('全部内容',sid)
+}
+function renderMergeOrigin(x){
+ if(!x?.mergedFrom?.length)return ''
+ const strat=mergeStrategyLabels[x.mergeStrategy]||'合并'
+ const canUndo=!!lastMergeUndo&&lastMergeUndo.targetId===x.id
+ const rowsHtml=x.mergedFrom.map(s=>{
+  const live=data.find(v=>v.id===s.id)
+  const stText=!live?'已永久删除':live.deletedAt?'回收站':live.arch?'已归档':'保留中'
+  return `<div class="mergeOriginRow">
+   <button type="button" class="linkTitle" ${live?'':'disabled'} onclick="jumpToMergedSource(${s.id})">${esc(live?title(live):s.title)}</button>
+   <small>${esc(s.src)}</small>
+   <span class="pill subtle">${stText}</span>
+  </div>`
+ }).join('')
+ return `<details class="mergeOriginBox">
+  <summary>
+   <span class="mergeOriginTitle">${icon('合并')}由 ${x.mergedFrom.length} 条记录合并而来 · ${strat}${x.mergedAt?' · '+date(x.mergedAt):''}</span>
+   <small>查看溯源 ▾</small>
+  </summary>
+  <div class="mergeOriginList">
+   ${rowsHtml}
+   <div class="mergeOriginFoot">
+    <span>点击源记录可回溯原文</span>
+    ${canUndo?'<button type="button" class="outline btnSm" onclick="undoLastMerge()">撤销本次合并</button>':''}
+   </div>
+  </div>
+ </details>`
 }
 function generateGroupSummary(gid){
  const g=groups.find(v=>v.id===gid);if(!g||groupAiBusy)return
@@ -1770,6 +2354,7 @@ function renderGroupOverview(g,list){
   <div class="groupTopBar">
    <div class="segSwitch"><button type="button" class="${groupLayout==='flow'?'active':''}" onclick="setGroupLayout('flow')">串联文档流</button><button type="button" class="${groupLayout==='board'?'active':''}" onclick="setGroupLayout('board')">类型看板</button></div>
    <div class="row" style="gap:6px">
+    ${list.length>=2?`<button type="button" class="outline" onclick="openMergeModal(${JSON.stringify(list.map(x=>x.id))},{targetMode:'create_new'})">${icon('合并')}合并为一条</button>`:''}
     <button type="button" class="outline" onclick="openGroupModal('${esc(g.id)}')">管理</button>
    </div>
   </div>
@@ -1833,7 +2418,7 @@ function inboxHeading(programs){
  <div class="row programFilter ${selected?'filtered':''}">${icon('来源')}
  <select id="program" aria-label="按来源程序筛选" onchange="setProgram(this.value)">
  <option value="">全部程序</option>${options([...programs],selected)}</select>
- </div>${rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'批量聚合'}</button>`:''}</div></div>`
+ </div>${rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'多选'}</button>`:''}</div></div>`
 }
 const searchFilterCount=()=>(filter.来源?1:0)+(filter.时间?1:0)+(filter.状态?1:0)
 const hasSearchCriteria=()=>q.value.trim().length>0||searchFilterCount()>0
@@ -2020,7 +2605,7 @@ if(!s&&view==='快捷复用')rows.sort(assetSort)
 if(isGroupView()){const g=currentGroup();if(g)rows.sort((a,b)=>g.itemIds.indexOf(a.id)-g.itemIds.indexOf(b.id))}
 if(!s&&view==="回收站")rows.sort((a,b)=>b.deletedAt-a.deletedAt)
 const canBulk=!s&&!review&&!tasks&&!isGroupView()&&view!=='回收站'
-let heading=s?'':review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():tasks?renderTodoHead():planNames[view]?`<div class="row between listHeading"><h2>${esc(view)}</h2><div class="row listHeadingActions">${canBulk&&rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'批量聚合'}</button>`:''}<button class="primary listHeadAction" title="${planNames[view]}" onclick="planNew('${view}')">${icon('加')}${planButtonNames[view]||planNames[view]}</button></div></div>`:''
+let heading=s?'':review?'<div class="row listHeading"><h2>周期回顾</h2></div>'+reviewHead():tasks?renderTodoHead():planNames[view]?`<div class="row between listHeading"><h2>${esc(view)}</h2><div class="row listHeadingActions">${canBulk&&rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'多选'}</button>`:''}<button class="primary listHeadAction" title="${planNames[view]}" onclick="planNew('${view}')">${icon('加')}${planButtonNames[view]||planNames[view]}</button></div></div>`:''
 if(!s&&view==='快捷复用')heading=reuseHeading()
 if(isGroupView()){
  const g=currentGroup()
@@ -2051,13 +2636,13 @@ return (!s&&view==='快捷复用'?'':head)+`<div class="entry card ${!s&&view===
  ${review?'<small class="reason">'+esc(reason(x))+'</small>':''}
  <b>${esc(title(x))}</b>
  <span class="line">${esc(s&&words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body)}</span>${!isGroupView()&&groupsOfItem(x.id).length?`<div class="cardGroups">${groupsOfItem(x.id).map(g=>`<span class="cardGroupTag"><i style="background:${g.color}"></i>${esc(g.name)}</span>`).join('')}</div>`:''}
- <small class="row">${!s&&view==='快捷复用'?esc(assetType(x))+' · ':''}${esc(x.src)}${x.format==='image'?'<span class="pill">图片</span>':''}${x.arch?' · 已归档':''}${hasActiveAlarm(x)?icon('提醒'):''}${x.tasks.some(t=>taskState(t)==='active')?icon('待办'):''}
+ <small class="row">${!s&&view==='快捷复用'?esc(assetType(x))+' · ':''}${esc(x.src)}${x.mergedFrom?.length?`<span class="cardMergeBadge" title="由 ${x.mergedFrom.length} 条记录合并而来">${icon('合并')}合·${x.mergedFrom.length}</span>`:''}${x.format==='image'?'<span class="pill">图片</span>':''}${x.arch?' · 已归档':''}${hasActiveAlarm(x)?icon('提醒'):''}${x.tasks.some(t=>taskState(t)==='active')?icon('待办'):''}
  <time class="right">${delta>1?date(+d).split(' ')[0]:d.toTimeString().slice(0,5)}</time></small></button>
  ${x.deletedAt?'':starButton(x)+(!s&&view==='快捷复用'?`<button class="copyFast" onclick="copyAsset(${x.id})" title="复制内容">${icon('复制')}复制</button>`:'<div class="quickActions">'+miniButtons(x,false)+'</div>')}
  ${moreButton(x,x.deletedAt?'purge':'record')}</div>`
 }).join('')
-$('list').innerHTML=(s?searchHead:(heading||'<div class="row between listHeading"><h2>'+esc(view)+'</h2><div class="row" style="gap:6px"><small>'+rows.length+' 条</small>'+(canBulk&&rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'批量聚合'}</button>`:'')+'</div></div>'))+
-(listBody||(isGroupView()?`<div class="empty"><p>项目里还没有记录</p><button class="primary" onclick="openGroupModal('${esc(currentGroup()?.id||'')}')">＋ 收入已有记录</button></div>`:review?reviewEmpty():!s&&view==='快捷复用'?`<div class="empty"><p>没有匹配的可复用内容</p><button class="primary" onclick="newPrompt()">＋ 新建 Prompt</button><button onclick="filter={};draw()">清除筛选</button></div>`:s?`<div class="empty"><p>没有符合条件的记录</p><button class="outline" onclick="clearSearch(false)">清空搜索</button></div>`:planNames[view]?`<div class="empty"><p>点击上方「${planNames[view]}」直接新建，或从已有记录中选择。</p></div>`:`<div class="empty"><p>这里还没有记录</p><button class="outline" onclick="go('全部内容')">浏览全部内容</button></div>`))+(canBulk&&bulkMode?`<div class="bulkBar"><small>已选 ${bulkIds.size} 条</small><div class="row" style="gap:5px"><button type="button" class="primary" ${bulkIds.size?'':'disabled'} onclick="bulkAddToGroup()">加入 / 建项目</button><button type="button" onclick="toggleBulkMode()">取消</button></div></div>`:'')
+$('list').innerHTML=(s?searchHead:(heading||'<div class="row between listHeading"><h2>'+esc(view)+'</h2><div class="row" style="gap:6px"><small>'+rows.length+' 条</small>'+(canBulk&&rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'多选'}</button>`:'')+'</div></div>'))+
+(listBody||(isGroupView()?`<div class="empty"><p>项目里还没有记录</p><button class="primary" onclick="openGroupModal('${esc(currentGroup()?.id||'')}')">＋ 收入已有记录</button></div>`:review?reviewEmpty():!s&&view==='快捷复用'?`<div class="empty"><p>没有匹配的可复用内容</p><button class="primary" onclick="newPrompt()">＋ 新建 Prompt</button><button onclick="filter={};draw()">清除筛选</button></div>`:s?`<div class="empty"><p>没有符合条件的记录</p><button class="outline" onclick="clearSearch(false)">清空搜索</button></div>`:planNames[view]?`<div class="empty"><p>点击上方「${planNames[view]}」直接新建，或从已有记录中选择。</p></div>`:`<div class="empty"><p>这里还没有记录</p><button class="outline" onclick="go('全部内容')">浏览全部内容</button></div>`))+(canBulk&&bulkMode?`<div class="bulkBar"><small>已选 ${bulkIds.size} 条</small><div class="row" style="gap:5px"><button type="button" class="outline" ${bulkIds.size?'':'disabled'} onclick="bulkAddToGroup()">加入项目</button><button type="button" class="primary" ${bulkIds.size>=2?'':'disabled'} title="${bulkIds.size>=2?'将选中记录合并为 1 条':'至少选择 2 条记录才能合并'}" onclick="openMergeModal([...bulkIds])">${icon('合并')}合并为一条</button><button type="button" onclick="toggleBulkMode()">取消</button></div></div>`:'')
 let x=current()
 if(isGroupView()&&groupViewMode==='overview'){
  const g=currentGroup()
@@ -2071,7 +2656,8 @@ ${(()=>{if(!isGroupView())return '';const g=currentGroup();if(!g)return '';const
 <button class="right ${!x.png&&reusable(x)?'primary':''}" onclick="${x.png?'say(\'原型演示 · 桌面版支持复制图片到剪贴板\')':reusable(x)?`copyAsset(${x.id})`:'copy()'}">${icon('复制')}${x.png?'复制图片':reusable(x)?'复制内容':'原文'}</button><button onclick="edit()">编辑</button><button onclick="archive()">${x.arch?'恢复':'归档'}</button>${moreButton(x,'record')}</div>
 <h1>${esc(title(x))}</h1><div class="row wrap meta">${icon('来源')}${esc(x.src)} · ${date(x.time)} · ${x.src=='Codex'?'Agent':'本人'}${x.assets?.length?` · <a href="#detail-assets" class="metaJump" onclick="event.preventDefault();scrollToAssets()">${x.assets.length} 个附件</a>`:''}</div>
 <div class="row wrap actions"><select aria-label="类型" onchange="setItemField('type',this.value)"><option value="">未分类</option>${itemTypes.map(t=>`<option value="${esc(t)}" ${assetType(x)===t?'selected':''}>${esc(t)}</option>`).join('')}${assetType(x)&&!itemTypes.includes(assetType(x))?`<option value="${esc(assetType(x))}" selected>${esc(assetType(x))}</option>`:''}</select>${x.arch?'':`<select aria-label="整理状态" onchange="setItemField('status',this.value)">${['未整理','已整理','孵化中'].map(s=>`<option value="${s}" ${(x.status==='孵化'?'孵化中':x.status)===s?'selected':''}>${s}</option>`).join('')}</select>`}${groupsOfItem(x.id).map(g=>`<button type="button" class="groupChip" title="打开项目" onclick="openGroup('${esc(g.id)}')"><i style="background:${g.color}"></i>${esc(g.name)}</button>`).join('')}<button type="button" class="outline" onclick="groupPickerForItem(${x.id})">＋ 项目</button>${x.tags.map(t=>'<button class="pill tag" onclick="tagPicker()"># '+esc(t)+'</button>').join('')}<button class="outline" onclick="tagPicker()">＋ 添加标签</button></div>
-<div class="row wrap actions">${review||x.arch?'':`<button class="scheduleLink" onclick="planning=!planning;draw()">${icon('周期回顾')}${x.next_review?'下次回顾 · '+esc(x.next_review):x.next_review===null?'重新安排回顾':'安排回顾'}</button>`}<button onclick="say('原型演示 · 桌面版支持附加 PNG / JPEG / HTML / PDF 原件')">${icon('思维存档')}添加原件</button><button onclick="download()">导出</button>${x.format!=='image'&&x.body.trim()?`<button ${aiBusy?'disabled':''} onclick="runAi(${x.id},'title')">${icon('AI')}${isAiBusy(x.id,'title')?'生成标题中…':'AI 重拟标题'}</button><button ${aiBusy?'disabled':''} onclick="runAi(${x.id},'summary')">${icon('AI')}${isAiBusy(x.id,'summary')?'生成总结中…':x.summary?'AI 重新总结':'AI 总结'}</button>`:''}</div>
+<div class="row wrap actions">${review||x.arch?'':`<button class="scheduleLink" onclick="planning=!planning;draw()">${icon('周期回顾')}${x.next_review?'下次回顾 · '+esc(x.next_review):x.next_review===null?'重新安排回顾':'安排回顾'}</button>`}<button onclick="openMergeModal([${x.id}],{openAdd:true})" title="与其他记录合并为一条">${icon('合并')}合并</button><button onclick="say('原型演示 · 桌面版支持附加 PNG / JPEG / HTML / PDF 原件')">${icon('思维存档')}添加原件</button><button onclick="download()">导出</button>${x.format!=='image'&&x.body.trim()?`<button ${aiBusy?'disabled':''} onclick="runAi(${x.id},'title')">${icon('AI')}${isAiBusy(x.id,'title')?'生成标题中…':'AI 重拟标题'}</button><button ${aiBusy?'disabled':''} onclick="runAi(${x.id},'summary')">${icon('AI')}${isAiBusy(x.id,'summary')?'生成总结中…':x.summary?'AI 重新总结':'AI 总结'}</button>`:''}</div>
+${renderMergeOrigin(x)}
 ${x.tasks.length||x.alarm?`<details class="links" ${tasks||alarms?'open':''}><summary>${x.alarm?'提醒 · '+date(x.alarm)+(repeatLabel(x.alarmRepeat)?' · '+repeatLabel(x.alarmRepeat):''):''} ${x.tasks.length?'待办 · '+x.tasks.length+' 条':''}</summary>
 ${x.alarm?renderAgendaList(false,true,[x]):''}${x.tasks.length?renderTodoInline(x):''}</details>`:''}
 ${(review?later:planning&&!x.arch)?reviewPlan(x):''}
@@ -2556,7 +3142,7 @@ function itemActions(anchor,n,kind,index){
  else if(kind==='task'&&index>=0){normal='切换完成状态';run=()=>{pick(n);toggle(index)}}
  else if(kind==='record'&&!anchor.closest('.entry')){normal='添加或移除标签';run=tagPicker}
  const x=data.find(x=>x.id===n)
- const extra=kind==='record'?[[x.star?'取消重点关注':'加入重点关注',()=>toggleStar(n)],[x.alarm?'调整提醒':'设置提醒',()=>alarm(n)],['创建待办',()=>task(n)]]:[]
+ const extra=kind==='record'?[[x.star?'取消重点关注':'加入重点关注',()=>toggleStar(n)],[x.alarm?'调整提醒':'设置提醒',()=>alarm(n)],['创建待办',()=>task(n)],['与其他记录合并…',()=>openMergeModal([n],{openAdd:true})]]:[]
  if(kind==='record'&&x.format!=='image'&&x.body.trim()){
   extra.push(['AI 重新生成标题',()=>runAi(n,'title')])
   extra.push(['AI 生成总结',()=>runAi(n,'summary')])
@@ -2616,7 +3202,7 @@ function undo(n){let x=data.find(x=>x.id==n);x.arch=!x.arch;id=n;save();say('已
 async function copy(){try{await navigator.clipboard.writeText(current().body);say('已复制原文')}catch{prompt('请手动复制',current().body)}}
 function download(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([current().body],{type:'text/plain'}));a.download='idea.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function pop(name,html,fn,ok='保存'){
-m.classList.remove('capture','preferences');m.innerHTML='<form><div class="row between"><h2>'+name+'</h2><button type="button" onclick="m.requestClose()" aria-label="关闭">✕</button></div>'+html+(fn?'<footer><button type="button" onclick="m.requestClose()">取消</button><button class="primary" id="submit">'+ok+'</button></footer>':'')+'</form>'
+m.classList.remove('capture','preferences','mergeStudio');m.innerHTML='<form><div class="row between"><h2>'+name+'</h2><button type="button" onclick="m.requestClose()" aria-label="关闭">✕</button></div>'+html+(fn?'<footer><button type="button" onclick="m.requestClose()">取消</button><button class="primary" id="submit">'+ok+'</button></footer>':'')+'</form>'
 m.oncancel=null;m.querySelector('form').onsubmit=e=>{e.preventDefault();if(fn&&fn()!==false)m.close()};if(!m.open)m.showModal();m.querySelector('[autofocus]')?.focus()}
 const code=$('code'),scenario=$('scenario'),demo=()=>document.body.classList.contains('demo')
 let original='',keepSource=true,reading=false

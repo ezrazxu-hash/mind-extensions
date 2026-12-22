@@ -550,7 +550,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
     if window.label() == "main"
         && matches!(
             op.as_str(),
-            "backup_test" | "backup_list" | "backup_now" | "backup_restore"
+            "backup_test"
+                | "backup_list"
+                | "backup_now"
+                | "backup_restore"
+                | "backup_pull_latest"
+                | "backup_analyze_merge"
+                | "backup_resolve_merge"
         )
     {
         let (settings_copy, cfg, has_unsaved) = {
@@ -578,8 +584,11 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     return Ok(json!({ "ok": false, "error": "已有备份或恢复任务正在进行，请稍后再试" }));
                 }
                 invalidate_db(app);
+                let cfg_to_save = cfg.clone();
+                let confirmed = data["confirmed_head"].as_str().map(str::to_owned);
+                let force = data["force"].as_bool().unwrap_or(false);
                 let res = match run_blocking("BACKUP_FAILED", move || {
-                    backup::run_backup(&settings_copy, &cfg, true, data["confirmed_head"].as_str())
+                    backup::run_backup_ex(&settings_copy, &cfg, true, confirmed.as_deref(), force)
                 })
                 .await
                 {
@@ -590,13 +599,162 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     }
                 };
                 return match res {
-                    Ok(backup::BackupOutcome::Conflict(remote)) => {
-                        backup_worker::mark_checked(app, Some(remote));
-                        Ok(json!({ "ok": false, "error": "云端版本与本地不一致，已暂停。请查看历史快照，或再次点击立即备份并确认。" }))
+                    Ok(backup::BackupOutcome::RemoteAhead(remote, pending)) => {
+                        backup_worker::mark_remote_ahead(app, remote, pending);
+                        Ok(json!({
+                            "ok": false,
+                            "remote_ahead": true,
+                            "pending_deltas": pending,
+                            "error": "云端有新版本（本地无未同步修改），请点击「一键拉取更新」增量同步。"
+                        }))
                     }
-                    Ok(backup::BackupOutcome::Unchanged) => unreachable!(),
+                    Ok(backup::BackupOutcome::Conflict(remote, pending)) => {
+                        backup_worker::mark_conflict(app, remote, pending);
+                        Ok(json!({
+                            "ok": false,
+                            "conflict": true,
+                            "pending_deltas": pending,
+                            "error": "本地与云端均有新修改，请点击「冲突合并」对比并解决。"
+                        }))
+                    }
+                    Ok(backup::BackupOutcome::Unchanged) => {
+                        backup_worker::mark_unchanged(app);
+                        Ok(json!({ "ok": true, "unchanged": true }))
+                    }
                     Ok(backup::BackupOutcome::Saved(r)) => {
+                        let mut next = state
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .config
+                            .clone();
+                        cfg_to_save.apply_to_settings(&mut next);
+                        if next.save().is_ok() {
+                            state.lock().unwrap_or_else(|e| e.into_inner()).config = next;
+                        }
                         backup_worker::mark_backed_up(app, &r);
+                        Ok(json!({ "ok": true, "result": r }))
+                    }
+                    Err(err) => {
+                        backup_worker::mark_error(app, err.clone());
+                        Ok(json!({ "ok": false, "error": err }))
+                    }
+                };
+            }
+            "backup_pull_latest" => {
+                if has_unsaved {
+                    return Err("UNSAVED");
+                }
+                if !backup_worker::try_start(app) {
+                    return Ok(json!({ "ok": false, "error": "已有备份或恢复任务正在进行，请稍后再试" }));
+                }
+                invalidate_db(app);
+                let cfg_to_save = cfg.clone();
+                let res = match run_blocking("BACKUP_FAILED", move || {
+                    backup::pull_latest(&settings_copy, &cfg)
+                })
+                .await
+                {
+                    Ok(r) => r,
+                    Err(_) => {
+                        backup_worker::mark_error(app, "拉取任务意外中断".into());
+                        return Err("BACKUP_FAILED");
+                    }
+                };
+                return match res {
+                    Ok(r) => {
+                        let mut next = state
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .config
+                            .clone();
+                        cfg_to_save.apply_to_settings(&mut next);
+                        if !r.library_id.is_empty() {
+                            next.library_id = r.library_id.clone();
+                        }
+                        if next.save().is_ok() {
+                            state.lock().unwrap_or_else(|e| e.into_inner()).config = next;
+                        }
+                        backup_worker::mark_restored(app, &r.head_id);
+                        let _ = app.emit_to("main", "refresh", ());
+                        Ok(json!({ "ok": true, "result": r }))
+                    }
+                    Err(err) => {
+                        backup_worker::mark_error(app, err.clone());
+                        Ok(json!({ "ok": false, "error": err }))
+                    }
+                };
+            }
+            "backup_analyze_merge" => {
+                let snap_id = data["snapshot_id"].as_str().map(str::to_owned);
+                let res = run_blocking("BACKUP_FAILED", move || {
+                    backup::analyze_merge(&settings_copy, &cfg, snap_id.as_deref())
+                })
+                .await?;
+                return match res {
+                    Ok(plan) => Ok(json!({ "ok": true, "plan": plan })),
+                    Err(err) => Ok(json!({ "ok": false, "error": err })),
+                };
+            }
+            "backup_resolve_merge" => {
+                if has_unsaved {
+                    return Err("UNSAVED");
+                }
+                let snap_id = data["snapshot_id"].as_str().map(str::to_owned);
+                let auto_push = data["auto_push"].as_bool().unwrap_or(true);
+                let mut resolutions: std::collections::HashMap<String, backup::ConflictChoice> =
+                    std::collections::HashMap::new();
+                if let Some(obj) = data["resolutions"].as_object() {
+                    for (k, v) in obj {
+                        let choice = match v.as_str() {
+                            Some("keep_local") => backup::ConflictChoice::KeepLocal,
+                            Some("keep_remote") => backup::ConflictChoice::KeepRemote,
+                            _ => backup::ConflictChoice::KeepBoth,
+                        };
+                        resolutions.insert(k.clone(), choice);
+                    }
+                }
+                if !backup_worker::try_start(app) {
+                    return Ok(json!({ "ok": false, "error": "已有备份或恢复任务正在进行，请稍后再试" }));
+                }
+                invalidate_db(app);
+                let cfg_to_save = cfg.clone();
+                let res = match run_blocking("BACKUP_FAILED", move || {
+                    backup::apply_merge_with_resolutions(
+                        &settings_copy,
+                        &cfg,
+                        snap_id.as_deref(),
+                        resolutions,
+                        auto_push,
+                    )
+                })
+                .await
+                {
+                    Ok(r) => r,
+                    Err(_) => {
+                        backup_worker::mark_error(app, "合并任务意外中断".into());
+                        return Err("BACKUP_FAILED");
+                    }
+                };
+                return match res {
+                    Ok(r) => {
+                        let mut next = state
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .config
+                            .clone();
+                        cfg_to_save.apply_to_settings(&mut next);
+                        if !r.library_id.is_empty() {
+                            next.library_id = r.library_id.clone();
+                        }
+                        if next.save().is_ok() {
+                            state.lock().unwrap_or_else(|e| e.into_inner()).config = next;
+                        }
+                        if let Some(ref pr) = r.push_result {
+                            backup_worker::mark_backed_up(app, pr);
+                        } else {
+                            backup_worker::mark_restored(app, &r.head_id);
+                        }
+                        let _ = app.emit_to("main", "refresh", ());
                         Ok(json!({ "ok": true, "result": r }))
                     }
                     Err(err) => {
@@ -610,12 +768,14 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     return Err("UNSAVED");
                 }
                 let snap_id = data["snapshot_id"].as_str().map(str::to_owned);
+                let mode = backup::RestoreMode::from_str(data["mode"].as_str());
                 if !backup_worker::try_start(app) {
                     return Ok(json!({ "ok": false, "error": "已有备份或恢复任务正在进行，请稍后再试" }));
                 }
                 invalidate_db(app);
+                let cfg_to_save = cfg.clone();
                 let res = match run_blocking("BACKUP_FAILED", move || {
-                    backup::restore_snapshot(&settings_copy, &cfg, snap_id.as_deref())
+                    backup::restore_snapshot_with_mode(&settings_copy, &cfg, snap_id.as_deref(), mode)
                 })
                 .await
                 {
@@ -632,6 +792,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                             .unwrap_or_else(|e| e.into_inner())
                             .config
                             .clone();
+                        cfg_to_save.apply_to_settings(&mut next);
                         next.library_id = r.library_id.clone();
                         if next.save().is_err() {
                             let msg = "快照已恢复，但保存本地配置失败，请重试或重新选择库目录".to_owned();
@@ -780,6 +941,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             "test_notification"
                 | "test_llm"
                 | "project_ai_summary"
+                | "merge_ai_preview"
                 | "backup_pick_dir"
                 | "select"
                 | "attach"
@@ -895,6 +1057,31 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                         let _ = app.emit_to("main", "refresh", ());
                         Ok(json!({ "ok": true, "summary": summary }))
                     }
+                    Err(err) => Ok(json!({ "ok": false, "error": err })),
+                };
+            }
+            "merge_ai_preview" => {
+                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
+                if !cfg.llm_enabled {
+                    return Err("LLM_DISABLED");
+                }
+                let endpoint = llm::resolve_endpoint(
+                    &cfg.llm_provider,
+                    &cfg.llm_base_url,
+                    &cfg.llm_model,
+                    &cfg.llm_api_key,
+                )?;
+                let prepared = with_db(app, &cfg, |db| merge::build_ai_merge_prompt(db, &data))?;
+                let res = run_blocking("LLM_FAILED", move || {
+                    merge::generate_ai_merge(&endpoint, &prepared)
+                })
+                .await?;
+                return match res {
+                    Ok((suggested_title, content)) => Ok(json!({
+                        "ok": true,
+                        "title": suggested_title,
+                        "content": content
+                    })),
                     Err(err) => Ok(json!({ "ok": false, "error": err })),
                 };
             }
@@ -1235,6 +1422,20 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             let cfg = c.clone();
             drop(s);
             let res = with_db(app, &cfg, |db| projects::reorder_item(db, &data))?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(res);
+        }
+        "merge_items" => {
+            let cfg = c.clone();
+            drop(s);
+            let res = with_db(app, &cfg, |db| merge::merge_items(db, &data))?;
+            let _ = app.emit_to("main", "refresh", ());
+            return Ok(res);
+        }
+        "merge_undo" => {
+            let cfg = c.clone();
+            drop(s);
+            let res = with_db(app, &cfg, |db| merge::undo_merge(db, &data))?;
             let _ = app.emit_to("main", "refresh", ());
             return Ok(res);
         }

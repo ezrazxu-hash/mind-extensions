@@ -9,6 +9,8 @@ import {
   Zap,
   RefreshCw,
   CloudUpload,
+  CloudDownload,
+  GitMerge,
   History,
   Lock,
 } from 'lucide-vue-next'
@@ -20,7 +22,12 @@ import {
   llmProviders,
   methods,
   ossPresets,
+  type BackupAnalyzeMergeResult,
+  type BackupConflictChoice,
   type BackupListResult,
+  type BackupMergeApplyResult,
+  type BackupMergePlan,
+  type BackupPullResult,
   type BackupRestoreResult,
   type BackupRunResult,
   type BackupSnapshot,
@@ -60,8 +67,9 @@ const dialog = ref<HTMLDialogElement>(),
   llmTest = ref<{ ok: boolean; text: string } | null>(null),
   llmStatus = ref<LlmStatus | null>(null),
   ossPreset = ref<string>('aliyun'),
-  backupBusy = ref<'test' | 'backup' | 'list' | 'restore' | ''>(''),
+  backupBusy = ref<'test' | 'backup' | 'list' | 'restore' | 'pull' | 'merge' | ''>(''),
   backupFeedback = ref<{ ok: boolean; text: string } | null>(null),
+  showForceFull = ref(false),
   backupStatus = ref<BackupStatus | null>(null),
   snapshots = ref<BackupSnapshot[]>([])
 const BACKUP_DEFAULTS = {
@@ -147,7 +155,7 @@ async function pickBackupDir() {
   }
 }
 async function runBackupAction(
-  kind: 'test' | 'backup' | 'list' | 'restore',
+  kind: 'test' | 'backup' | 'list' | 'restore' | 'pull' | 'merge',
   fn: () => Promise<void>,
   silent = false,
 ) {
@@ -155,6 +163,7 @@ async function runBackupAction(
   if (!silent) {
     backupBusy.value = kind
     backupFeedback.value = null
+    showForceFull.value = false
   }
   try {
     await fn()
@@ -177,23 +186,144 @@ function testBackup() {
     }
   })
 }
-function runBackupNow() {
+function runBackupNow(force = false) {
   return runBackupAction('backup', async () => {
+    const state = backupStatus.value?.sync_state
     const remote = backupStatus.value?.remote_newer
-    if (remote && !confirm(
-      `云端最新快照（${formatTime(remote.created_at)} · ${remote.device}）与本地版本不一致。继续会将本地数据设为最新版本，不会合并内容，旧快照按保留数量清理。确定继续？`,
+    if (!force && state === 'conflict' && remote) {
+      await openMergeAnalyzerInternal(null)
+      return
+    }
+    if (force && remote && !confirm(
+      `云端版本（${formatTime(remote.created_at)} · ${remote.device}）与本地不一致。强制推送将把本地数据设为最新全量快照，不会合并云端改动。确定继续？`,
     )) return
-    const res = await call<BackupRunResult>('backup_now', backupPayload({ confirmed_head: remote?.id }))
-    if (res.ok && res.result) {
-      const r = res.result
+    const res = await call<BackupRunResult>(
+      'backup_now',
+      backupPayload({ confirmed_head: force ? remote?.id : undefined, force }),
+    )
+    if (res.ok && res.unchanged) {
       backupFeedback.value = {
         ok: true,
-        text: `备份完成 · ${r.snapshot.item_count} 条记录 · 快照 ${formatBytes(r.snapshot.db_bytes)} · 新增附件块 ${r.uploaded_blobs}（去重跳过 ${r.skipped_blobs}）· ${r.ms}ms`,
+        text: '本地数据自上次备份以来无新变化，已跳过重复备份。',
+      }
+      showForceFull.value = true
+      await loadBackupStatus()
+    } else if (res.ok && res.result) {
+      const r = res.result
+      const kindLabel = r.incremental
+        ? `增量备份完成 · ${r.change_count ?? 0} 项变更 · 增量包 ${formatBytes(r.snapshot.db_bytes)}`
+        : `全量快照完成 · ${r.snapshot.item_count} 条记录 · 快照 ${formatBytes(r.snapshot.db_bytes)}`
+      backupFeedback.value = {
+        ok: true,
+        text: `${kindLabel} · 新增附件块 ${r.uploaded_blobs}（去重跳过 ${r.skipped_blobs}）· ${r.ms}ms`,
       }
       await loadBackupStatus()
       snapshots.value = r.snapshots
     } else {
       await loadBackupStatus()
+      if (res.conflict) {
+        await openMergeAnalyzerInternal(null)
+      } else {
+        backupFeedback.value = { ok: false, text: error(res.error || 'BACKUP_FAILED') }
+      }
+    }
+  })
+}
+function pullLatestBackup() {
+  return runBackupAction('pull', async () => {
+    const res = await call<BackupPullResult>('backup_pull_latest', backupPayload())
+    if (res.ok && res.result) {
+      const r = res.result
+      const modeLabel = r.incremental
+        ? `增量拉取完成 · 应用 ${r.applied_deltas} 个增量包（${r.applied_changes} 项变更）`
+        : `拉取更新完成 · 共 ${r.item_count} 条记录`
+      const blobHint = r.downloaded_blobs || r.skipped_blobs
+        ? ` · 下载附件 ${r.downloaded_blobs}（本地复用 ${r.skipped_blobs}）`
+        : ''
+      backupFeedback.value = {
+        ok: true,
+        text: `${modeLabel}${blobHint} · ${r.ms}ms`,
+      }
+      await reload()
+    } else {
+      backupFeedback.value = { ok: false, text: error(res.error || 'BACKUP_FAILED') }
+    }
+  })
+}
+const mergeDialog = ref<HTMLDialogElement>()
+const mergePlan = ref<BackupMergePlan | null>(null)
+const mergeResolutions = ref<Record<string, BackupConflictChoice>>({})
+const mergeAutoPush = ref(true)
+const mergeTargetSnapId = ref<string | null>(null)
+
+async function openMergeAnalyzerInternal(snapId: string | null) {
+  const res = await call<BackupAnalyzeMergeResult>(
+    'backup_analyze_merge',
+    backupPayload(snapId ? { snapshot_id: snapId } : {}),
+  )
+  if (!res.ok || !res.plan) {
+    backupFeedback.value = { ok: false, text: error(res.error || '分析差异失败') }
+    return
+  }
+  mergeTargetSnapId.value = snapId
+  mergePlan.value = res.plan
+  const next: Record<string, BackupConflictChoice> = {}
+  for (const c of res.plan.conflicts) {
+    next[c.id] = 'keep_both'
+  }
+  mergeResolutions.value = next
+  mergeAutoPush.value = !snapId
+  mergeDialog.value?.showModal()
+}
+function openMergeAnalyzer(snapId: string | null = null) {
+  return runBackupAction('merge', () => openMergeAnalyzerInternal(snapId))
+}
+function closeMergeDialog() {
+  mergeDialog.value?.close()
+  mergePlan.value = null
+}
+function setAllConflictChoices(choice: BackupConflictChoice) {
+  if (!mergePlan.value) return
+  const next: Record<string, BackupConflictChoice> = {}
+  for (const c of mergePlan.value.conflicts) {
+    next[c.id] = choice
+  }
+  mergeResolutions.value = next
+}
+function conflictKindLabel(kind: string) {
+  if (kind === 'local_deleted_remote_modified') return '本地已删 · 云端已改'
+  if (kind === 'remote_deleted_local_modified') return '云端已删 · 本地已改'
+  return '双方均已修改'
+}
+async function confirmMergeResolve() {
+  if (!mergePlan.value || backupBusy.value) return
+  const snapId = mergeTargetSnapId.value
+  const resolutions = { ...mergeResolutions.value }
+  const autoPush = mergeAutoPush.value
+  closeMergeDialog()
+  await runBackupAction('merge', async () => {
+    const res = await call<BackupMergeApplyResult>(
+      'backup_resolve_merge',
+      backupPayload({
+        ...(snapId ? { snapshot_id: snapId } : {}),
+        resolutions,
+        auto_push: autoPush,
+      }),
+    )
+    if (res.ok && res.result) {
+      const r = res.result
+      const parts = [
+        r.incremental ? '增量合并完成' : '快照合并完成',
+        `新增 ${r.added_items}、更新 ${r.updated_items}`,
+      ]
+      if (r.conflict_copies) parts.push(`生成 ${r.conflict_copies} 条冲突副本`)
+      if (r.pushed) parts.push('已自动推送同步')
+      backupFeedback.value = {
+        ok: true,
+        text: `${parts.join(' · ')} · 共 ${r.item_count} 条记录 (${r.ms}ms)`,
+      }
+      await reload()
+    } else {
       backupFeedback.value = { ok: false, text: error(res.error || 'BACKUP_FAILED') }
     }
   })
@@ -220,22 +350,45 @@ function loadSnapshots(silent = false) {
     silent,
   )
 }
-async function restoreSnapshot(snap: BackupSnapshot) {
+const restoreDialog = ref<HTMLDialogElement>()
+const pendingRestoreSnap = ref<BackupSnapshot | null>(null)
+const restoreMode = ref<'merge' | 'overwrite'>('merge')
+
+function openRestoreDialog(snap: BackupSnapshot) {
   if (!info.value || backupBusy.value) return
-  const ok = confirm(
-    `确定将本地库恢复到 ${formatTime(snap.created_at)}（${snap.device} · ${snap.item_count} 条记录）？\n\n恢复前会自动在本地库目录留一份当前数据库的备份文件（items.before-restore-*.db），副本创建失败时会中止恢复。`,
-  )
-  if (!ok) return
+  pendingRestoreSnap.value = snap
+  restoreMode.value = 'merge'
+  restoreDialog.value?.showModal()
+}
+
+function closeRestoreDialog() {
+  restoreDialog.value?.close()
+  pendingRestoreSnap.value = null
+}
+
+async function confirmRestoreSnapshot() {
+  const snap = pendingRestoreSnap.value
+  const mode = restoreMode.value
+  if (!info.value || !snap || backupBusy.value) return
+  closeRestoreDialog()
   await runBackupAction('restore', async () => {
     const res = await call<BackupRestoreResult>(
       'backup_restore',
-      backupPayload({ snapshot_id: snap.id }),
+      backupPayload({ snapshot_id: snap.id, mode }),
     )
     if (res.ok && res.result) {
       const r = res.result
-      backupFeedback.value = {
-        ok: true,
-        text: `恢复成功 · 共 ${r.item_count} 条记录、回填 ${r.restored_blobs} 个附件块 (${r.ms}ms)`,
+      if (r.mode === 'merge') {
+        const extra = r.merged_projects ? `、合并 ${r.merged_projects} 个项目` : ''
+        backupFeedback.value = {
+          ok: true,
+          text: `合并完成 · 新增 ${r.added_items ?? 0} 条、更新 ${r.updated_items ?? 0} 条${extra}，当前共 ${r.item_count} 条记录 (${r.ms}ms)`,
+        }
+      } else {
+        backupFeedback.value = {
+          ok: true,
+          text: `覆盖恢复成功 · 共 ${r.item_count} 条记录、回填 ${r.restored_blobs} 个附件块 (${r.ms}ms)`,
+        }
       }
       await reload()
     } else {
@@ -565,23 +718,78 @@ function resetShortcuts() {
                 type="button"
                 class="btn-accent"
                 :disabled="!!backupBusy || busy || !info.ready"
-                @click="runBackupNow"
+                @click="runBackupNow(false)"
               >
                 <CloudUpload />{{ backupBusy === 'backup' ? '备份中…' : '立即备份' }}
+              </button>
+              <button
+                v-if="backupStatus?.sync_state === 'remote_ahead'"
+                type="button"
+                class="btn-accent"
+                :disabled="!!backupBusy || busy"
+                @click="pullLatestBackup"
+              >
+                <CloudDownload />{{ backupBusy === 'pull' ? '拉取中…' : '一键增量拉取' }}
+              </button>
+              <button
+                v-if="backupStatus?.sync_state === 'conflict'"
+                type="button"
+                class="btn-accent"
+                :disabled="!!backupBusy || busy"
+                @click="openMergeAnalyzer(null)"
+              >
+                <GitMerge />{{ backupBusy === 'merge' ? '分析中…' : '对比并解决冲突' }}
               </button>
               <button type="button" class="btn-secondary" :disabled="!!backupBusy || busy" @click="loadSnapshots(false)">
                 <History />{{ backupBusy === 'list' ? '读取中…' : '历史快照' }}
               </button>
             </div>
 
-            <small v-if="backupFeedback" class="llm-test-result" :class="backupFeedback.ok ? 'ok' : 'danger'">
-              {{ backupFeedback.text }}
-            </small>
+            <div v-if="backupFeedback" class="row wrap" style="gap: 8px; align-items: center">
+              <small class="llm-test-result" :class="backupFeedback.ok ? 'ok' : 'danger'">
+                {{ backupFeedback.text }}
+              </small>
+              <button
+                v-if="showForceFull"
+                type="button"
+                class="btn-secondary btn-sm"
+                :disabled="!!backupBusy || busy"
+                @click="runBackupNow(true)"
+              >
+                仍要创建全量快照
+              </button>
+            </div>
 
-            <div v-if="backupStatus && (backupStatus.last_backup_at || backupStatus.last_error || backupStatus.remote_newer)" class="llm-queue">
-              <small v-if="backupStatus.remote_newer">云端版本与本地不一致，自动备份已暂停。请查看历史快照或手动备份。</small>
+            <div
+              v-if="
+                backupStatus &&
+                (backupStatus.sync_state !== 'idle' ||
+                  backupStatus.last_backup_at ||
+                  backupStatus.last_checked_at ||
+                  backupStatus.last_error ||
+                  backupStatus.remote_newer)
+              "
+              class="llm-queue sync-status-card"
+            >
+              <small v-if="backupStatus.sync_state === 'remote_ahead' && backupStatus.remote_newer" class="sync-notice info">
+                云端有新版本（来自 {{ backupStatus.remote_newer.device || '其他设备' }}，{{
+                  backupStatus.pending_deltas ? `${backupStatus.pending_deltas} 个增量更新` : '有新快照'
+                }}），本地无未同步修改，可直接一键增量拉取。
+              </small>
+              <small v-else-if="backupStatus.sync_state === 'conflict' && backupStatus.remote_newer" class="sync-notice warn">
+                本地（{{ backupStatus.dirty_count || 1 }} 项变更）与云端（{{ backupStatus.remote_newer.device || '其他设备' }}）均有新修改，自动上传已暂停。请点击「对比并解决冲突」。
+              </small>
+              <small v-else-if="backupStatus.sync_state === 'dirty'">
+                本地有 {{ backupStatus.dirty_count || 1 }} 项未同步变更（开启自动备份后将在停止编辑约 1 分钟后自动增量上传）。
+              </small>
+              <small v-else-if="backupStatus.sync_state === 'synced'">
+                已与云端保持同步，本地无未备份变更。
+              </small>
               <small v-if="backupStatus.last_backup_at">
                 最近成功备份：{{ formatTime(backupStatus.last_backup_at) }}
+              </small>
+              <small v-if="backupStatus.last_checked_at">
+                最近检查时间：{{ formatTime(backupStatus.last_checked_at) }}
               </small>
               <small v-if="backupStatus.last_error" class="danger">
                 最近备份错误：{{ error(backupStatus.last_error) }}
@@ -604,9 +812,9 @@ function resetShortcuts() {
                   type="button"
                   class="btn-secondary btn-sm"
                   :disabled="!!backupBusy || busy"
-                  @click="restoreSnapshot(s)"
+                  @click="openRestoreDialog(s)"
                 >
-                  {{ backupBusy === 'restore' ? '恢复中…' : '恢复此版本' }}
+                  {{ backupBusy === 'restore' ? '拉取中…' : '拉取恢复' }}
                 </button>
               </div>
             </div>
@@ -775,6 +983,142 @@ function resetShortcuts() {
         <button type="button" class="btn-secondary" :disabled="busy" @click="emit('close')">关闭</button>
         <button v-if="!props.retry" type="button" class="primary" :disabled="busy" @click="run('settings', info.config)">
           保存设置
+        </button>
+      </footer>
+    </template>
+  </dialog>
+  <dialog ref="restoreDialog" class="restore-dialog" @cancel.prevent="closeRestoreDialog">
+    <template v-if="pendingRestoreSnap">
+      <h2>选择拉取方式</h2>
+      <p class="restore-meta">
+        目标快照：<b>{{ formatTime(pendingRestoreSnap.created_at) }}</b>（{{ pendingRestoreSnap.device || '未知设备' }} ·
+        {{ pendingRestoreSnap.item_count }} 条记录）
+      </p>
+      <div class="restore-options">
+        <label class="restore-option" :class="{ active: restoreMode === 'merge' }">
+          <input type="radio" name="restoreMode" value="merge" v-model="restoreMode" />
+          <div>
+            <b>合并到本地（推荐）</b>
+            <small>保留本地独有记录、标签与项目；同 ID 记录保留较新修改，并自动补齐云端新增记录和附件。</small>
+          </div>
+        </label>
+        <label class="restore-option danger-opt" :class="{ active: restoreMode === 'overwrite' }">
+          <input type="radio" name="restoreMode" value="overwrite" v-model="restoreMode" />
+          <div>
+            <b>强制覆盖本地</b>
+            <small>用此云端快照完全替换当前本地库，本地独有的新增记录将被覆盖。</small>
+          </div>
+        </label>
+      </div>
+      <small class="restore-tip">
+        操作前会在本地库目录自动留一份安全副本（items.before-restore-*.db），且本次云备份配置会自动保存。
+      </small>
+      <footer>
+        <button type="button" class="btn-secondary" @click="closeRestoreDialog">取消</button>
+        <button
+          type="button"
+          :class="restoreMode === 'overwrite' ? 'danger' : 'primary'"
+          @click="confirmRestoreSnapshot"
+        >
+          {{ restoreMode === 'overwrite' ? '确认强制覆盖' : '开始合并' }}
+        </button>
+      </footer>
+    </template>
+  </dialog>
+  <dialog ref="mergeDialog" class="merge-dialog" @cancel.prevent="closeMergeDialog">
+    <template v-if="mergePlan">
+      <h2>冲突分析与合并</h2>
+      <p class="restore-meta">
+        云端目标：<b>{{ formatTime(mergePlan.target_created_at) }}</b>（{{ mergePlan.target_device || '其他设备' }} ·
+        {{ mergePlan.incremental ? `增量分析 ${mergePlan.delta_count} 个变更包` : '全量对比' }} · {{ mergePlan.ms }}ms）
+      </p>
+      <div class="merge-summary-grid">
+        <div class="merge-stat">
+          <b>+{{ mergePlan.remote_added }}</b>
+          <small>云端新增</small>
+        </div>
+        <div class="merge-stat">
+          <b>{{ mergePlan.remote_updated }}</b>
+          <small>无冲突更新</small>
+        </div>
+        <div class="merge-stat">
+          <b>{{ mergePlan.remote_deleted }}</b>
+          <small>云端删除</small>
+        </div>
+        <div class="merge-stat">
+          <b>{{ mergePlan.local_kept }}</b>
+          <small>保留本地改动</small>
+        </div>
+        <div class="merge-stat" :class="{ warn: mergePlan.conflicts.length > 0 }">
+          <b>{{ mergePlan.conflicts.length }}</b>
+          <small>同条冲突</small>
+        </div>
+      </div>
+
+      <div v-if="mergePlan.conflicts.length === 0" class="merge-clean-tip">
+        双方修改的是不同记录，<b>0 条同条冲突</b>，可直接无痛合并！
+      </div>
+
+      <template v-else>
+        <div class="row between wrap" style="margin: 10px 0 8px; gap: 6px">
+          <small>以下 {{ mergePlan.conflicts.length }} 条记录在双端均有修改，请选择处理方式：</small>
+          <div class="row" style="gap: 6px">
+            <button type="button" class="btn-secondary btn-sm" @click="setAllConflictChoices('keep_both')">
+              全部保留双方
+            </button>
+            <button type="button" class="btn-secondary btn-sm" @click="setAllConflictChoices('keep_local')">
+              全部保留本地
+            </button>
+            <button type="button" class="btn-secondary btn-sm" @click="setAllConflictChoices('keep_remote')">
+              全部采用云端
+            </button>
+          </div>
+        </div>
+        <div class="conflict-list">
+          <div v-for="c in mergePlan.conflicts" :key="c.id" class="conflict-card">
+            <div class="row between" style="gap: 8px; margin-bottom: 6px">
+              <b class="conflict-title">{{ c.title }}</b>
+              <span class="conflict-badge">{{ conflictKindLabel(c.conflict_kind) }}</span>
+            </div>
+            <div class="conflict-sides">
+              <div class="conflict-side">
+                <small>本地（{{ formatTime(c.local_updated_at) }}）</small>
+                <p>{{ c.local_deleted ? '（已移入回收站）' : (c.local_preview || '无正文') }}</p>
+              </div>
+              <div class="conflict-side">
+                <small>云端（{{ formatTime(c.remote_updated_at) }}）</small>
+                <p>{{ c.remote_deleted ? '（已移入回收站）' : (c.remote_preview || '无正文') }}</p>
+              </div>
+            </div>
+            <div class="conflict-choices">
+              <label :class="{ active: mergeResolutions[c.id] === 'keep_both' }">
+                <input type="radio" :name="'cf-' + c.id" value="keep_both" v-model="mergeResolutions[c.id]" />
+                保留双方（生成冲突副本，推荐）
+              </label>
+              <label :class="{ active: mergeResolutions[c.id] === 'keep_local' }">
+                <input type="radio" :name="'cf-' + c.id" value="keep_local" v-model="mergeResolutions[c.id]" />
+                保留本地
+              </label>
+              <label :class="{ active: mergeResolutions[c.id] === 'keep_remote' }">
+                <input type="radio" :name="'cf-' + c.id" value="keep_remote" v-model="mergeResolutions[c.id]" />
+                采用云端
+              </label>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <label v-if="!mergeTargetSnapId" class="merge-autopush">
+        <input type="checkbox" v-model="mergeAutoPush" />
+        合并后立即增量推送到云端（使双端恢复同步）
+      </label>
+      <small class="restore-tip">
+        合并前会自动留存本地安全副本（items.before-restore-*.db）。选择「保留双方」生成的冲突副本会带有「冲突副本」标签，可随时使用「合并记录」功能整合。
+      </small>
+      <footer>
+        <button type="button" class="btn-secondary" @click="closeMergeDialog">取消</button>
+        <button type="button" class="primary" @click="confirmMergeResolve">
+          {{ mergeAutoPush && !mergeTargetSnapId ? '开始合并并推送' : '开始合并' }}
         </button>
       </footer>
     </template>
@@ -996,5 +1340,204 @@ small.ok {
   width: 13px;
   height: 13px;
   color: var(--accent);
+}
+.restore-dialog {
+  width: min(460px, 92vw);
+  padding: 20px 22px 16px;
+}
+.restore-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.restore-meta {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.restore-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.restore-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  margin: 0;
+  transition:
+    background 0.14s,
+    border-color 0.14s;
+}
+.restore-option input {
+  width: auto;
+  margin: 3px 0 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+.restore-option b {
+  display: block;
+  font-size: 13.5px;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+.restore-option small {
+  font-size: 12px;
+  color: var(--m);
+  line-height: 1.45;
+}
+.restore-option.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.restore-option.danger-opt.active {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+.restore-tip {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--m);
+}
+.sync-notice.info {
+  color: var(--accent);
+  font-weight: 500;
+}
+.sync-notice.warn {
+  color: var(--danger);
+  font-weight: 500;
+}
+.merge-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 20px 22px;
+  overflow-y: auto;
+}
+.merge-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.merge-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+.merge-stat {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 6px;
+  text-align: center;
+  background: var(--bg);
+}
+.merge-stat b {
+  display: block;
+  font-size: 16px;
+}
+.merge-stat small {
+  font-size: 11px;
+  color: var(--m);
+}
+.merge-stat.warn {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+.merge-stat.warn b {
+  color: var(--danger);
+}
+.merge-clean-tip {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+  margin-bottom: 10px;
+}
+.conflict-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.conflict-title {
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conflict-badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  white-space: nowrap;
+}
+.conflict-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.conflict-side {
+  background: var(--bg);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.conflict-side small {
+  display: block;
+  font-size: 11px;
+  color: var(--m);
+  margin-bottom: 3px;
+}
+.conflict-side p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.conflict-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.conflict-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.conflict-choices label.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.merge-autopush {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 4px;
+  font-size: 13px;
 }
 </style>

@@ -2,6 +2,7 @@ pub mod archive;
 pub mod backup;
 pub mod library;
 pub mod llm;
+pub mod merge;
 pub mod organize;
 pub mod projects;
 pub mod reports;
