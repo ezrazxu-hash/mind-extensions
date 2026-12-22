@@ -96,6 +96,8 @@ export type Info = {
     llm_api_key?: string
     llm_auto_title?: boolean
     backup_enabled?: boolean
+    backup_auto_pull?: boolean
+    backup_on_exit?: boolean
     backup_backend?: string
     backup_local_dir?: string
     backup_s3_endpoint?: string
@@ -413,6 +415,8 @@ type BackupManifest = {
   deltas?: BackupDelta[]
 }
 export type BackupStatus = {
+  progress?: string
+  history?: [string, string][]
   running: boolean
   sync_state?: 'idle' | 'synced' | 'dirty' | 'remote_ahead' | 'conflict' | 'error' | string
   dirty_count?: number
@@ -443,6 +447,7 @@ export type BackupRunResult = {
     uploaded_blobs: number
     skipped_blobs: number
     pruned: number
+    cleanup_failed: number
     ms: number
     incremental?: boolean
     change_count?: number
@@ -478,6 +483,7 @@ export type BackupItemConflict = {
   conflict_kind: 'both_modified' | 'local_deleted_remote_modified' | 'remote_deleted_local_modified' | string
 }
 export type BackupMergePlan = {
+  local_rev: number
   target_id: string
   target_device: string
   target_created_at: string
@@ -508,6 +514,8 @@ export type BackupMergeApplyResult = {
     downloaded_blobs: number
     safety_backup?: string | null
     pushed: boolean
+    pending: boolean
+    push_error?: string | null
     ms: number
   }
   error?: string

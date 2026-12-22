@@ -70,6 +70,7 @@ import {
   type Info,
   type LlmActionResult,
   type BackupStatus,
+  type BackupRunResult,
   type ReminderEntry,
   type Project,
   type ProjectDetail,
@@ -1179,6 +1180,20 @@ async function navigate(name: string) {
     if (state.failed.length && !confirm('退出会丢弃 ' + state.failed.length + ' 条待重试记录，确定退出？')) {
       panel.value = 'retry'
       return
+    }
+    if (state.config.backup_enabled && state.config.backup_on_exit) {
+      try {
+        if (await call<boolean>('backup_exit_check')) {
+          notify('正在备份本地修改，完成后退出')
+          const result = await call<BackupRunResult>('backup_now')
+          if (!result.ok || await call<boolean>('backup_exit_check')) {
+            throw new Error(result.error || '仍有未上传的修改')
+          }
+        }
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : error(e)
+        if (!confirm(`退出前备份未完成（${reason}）。仍要退出吗？`)) return
+      }
     }
     return call('exit')
   }

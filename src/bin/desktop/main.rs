@@ -551,6 +551,8 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         && matches!(
             op.as_str(),
             "backup_test"
+                | "backup_exit_check"
+                | "backup_verify"
                 | "backup_list"
                 | "backup_now"
                 | "backup_restore"
@@ -571,6 +573,20 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             "backup_test" => {
                 let res = run_blocking("BACKUP_FAILED", move || backup::test_connection(&cfg)).await?;
                 return Ok(serde_json::to_value(res).unwrap_or(Value::Null));
+            }
+            "backup_exit_check" => {
+                if !cfg.enabled || !settings_copy.backup_on_exit || !cfg.is_configured() {
+                    return Ok(json!(false));
+                }
+                let result = run_blocking("BACKUP_FAILED", move || backup::local_change_summary(&settings_copy, &cfg)).await?;
+                return result.map(|s| json!(s.0)).map_err(|_| "BACKUP_FAILED");
+            }
+            "backup_verify" => {
+                let res = run_blocking("BACKUP_FAILED", move || backup::verify_latest(&settings_copy, &cfg)).await?;
+                return match res {
+                    Ok(result) => Ok(json!({ "ok": true, "result": result })),
+                    Err(err) => Ok(json!({ "ok": false, "error": err })),
+                };
             }
             "backup_list" => {
                 let res = run_blocking("BACKUP_FAILED", move || backup::list_snapshots(&cfg)).await?;
@@ -700,6 +716,8 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     return Err("UNSAVED");
                 }
                 let snap_id = data["snapshot_id"].as_str().map(str::to_owned);
+                let expected = data["target_id"].as_str().ok_or("BAD_REQUEST")?.to_owned();
+                let rev = data["local_rev"].as_i64().ok_or("BAD_REQUEST")?;
                 let auto_push = data["auto_push"].as_bool().unwrap_or(true);
                 let mut resolutions: std::collections::HashMap<String, backup::ConflictChoice> =
                     std::collections::HashMap::new();
@@ -719,12 +737,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 invalidate_db(app);
                 let cfg_to_save = cfg.clone();
                 let res = match run_blocking("BACKUP_FAILED", move || {
-                    backup::apply_merge_with_resolutions(
+                    backup::apply_reviewed_merge(
                         &settings_copy,
                         &cfg,
                         snap_id.as_deref(),
                         resolutions,
                         auto_push,
+                        Some((&expected, rev)),
                     )
                 })
                 .await
@@ -749,7 +768,11 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                         if next.save().is_ok() {
                             state.lock().unwrap_or_else(|e| e.into_inner()).config = next;
                         }
-                        if let Some(ref pr) = r.push_result {
+                        if let Some(ref err) = r.push_error {
+                            backup_worker::mark_error(app, format!("合并已完成，推送失败：{err}"));
+                        } else if r.pending {
+                            backup_worker::mark_pending(app);
+                        } else if let Some(ref pr) = r.push_result {
                             backup_worker::mark_backed_up(app, pr);
                         } else {
                             backup_worker::mark_restored(app, &r.head_id);
@@ -800,7 +823,11 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                             return Ok(json!({ "ok": false, "error": msg }));
                         }
                         state.lock().unwrap_or_else(|e| e.into_inner()).config = next;
-                        backup_worker::mark_restored(app, &r.snapshot_id);
+                        if r.mode == "merge" {
+                            backup_worker::mark_pending(app);
+                        } else {
+                            backup_worker::mark_restored(app, &r.snapshot_id);
+                        }
                         let _ = app.emit_to("main", "refresh", ());
                         Ok(json!({ "ok": true, "result": r }))
                     }
@@ -1441,7 +1468,9 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         }
         "backup_status" => {
             drop(s);
-            return Ok(serde_json::to_value(backup_worker::status()).unwrap_or(Value::Null));
+            let mut result = serde_json::to_value(backup_worker::status()).unwrap_or(Value::Null);
+            result["progress"] = json!(backup::current_progress());
+            return Ok(result);
         }
         "backup_dismiss_newer" => {
             drop(s);

@@ -13,6 +13,7 @@ const POLL_SECS: u64 = 15;
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct BackupStatus {
     pub running: bool,
+    pub history: Vec<(String, String)>,
     pub sync_state: String, // "idle" | "synced" | "dirty" | "remote_ahead" | "conflict" | "error"
     pub dirty_count: usize,
     pub pending_deltas: usize,
@@ -54,6 +55,11 @@ fn wait_interval(secs: u64) {
     SIGNAL.wait(secs);
 }
 
+fn record(st: &mut BackupStatus, text: String) {
+    st.history.insert(0,(now_iso(),text));
+    st.history.truncate(20);
+}
+
 fn update_status(app: &AppHandle, f: impl FnOnce(&mut BackupStatus)) {
     let st = {
         let mut guard = status_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -86,6 +92,9 @@ pub fn mark_backed_up(app: &AppHandle, res: &BackupResult) {
         st.pending_deltas = 0;
         st.last_checked_at = Some(ts);
         st.last_backup_at = Some(res.snapshot.created_at.clone());
+        let mode = if res.incremental { "增量备份" } else { "全量备份" };
+        let warning = if res.cleanup_failed > 0 { format!(" · {} 个过期文件清理失败", res.cleanup_failed) } else { String::new() };
+        record(st, format!("{mode}成功 · 上传 {} 个附件块 · {} ms{warning}", res.uploaded_blobs, res.ms));
         st.last_snapshot_id = Some(res.snapshot.id.clone());
         st.last_error = None;
         st.remote_newer = None;
@@ -131,8 +140,21 @@ pub fn mark_error(app: &AppHandle, err: String) {
     update_status(app, |st| {
         st.running = false;
         st.sync_state = "error".into();
+        record(st, format!("操作失败 · {err}"));
         st.last_error = Some(err);
     });
+}
+
+pub fn mark_pending(app: &AppHandle) {
+    update_status(app, |st| {
+        st.running = false;
+        st.sync_state = "dirty".into();
+        st.dirty_count = st.dirty_count.max(1);
+        st.remote_newer = None;
+        st.pending_deltas = 0;
+        st.last_error = None;
+    });
+    wake();
 }
 
 pub fn mark_restored(app: &AppHandle, snapshot_id: &str) {
@@ -143,6 +165,7 @@ pub fn mark_restored(app: &AppHandle, snapshot_id: &str) {
         st.dirty_count = 0;
         st.pending_deltas = 0;
         st.last_checked_at = Some(ts);
+        record(st, "已应用云端版本".into());
         st.last_snapshot_id = Some(snapshot_id.to_owned());
         st.last_error = None;
         st.remote_newer = None;
@@ -182,7 +205,7 @@ pub fn start(app: AppHandle) {
             // Delay initial remote check slightly so startup remains instant
             std::thread::sleep(Duration::from_secs(5));
             let mut last_attempt: Option<Instant> = None;
-            let mut last_dirty_count: usize = 0;
+            let mut last_revision = None;
             let mut dirty_stable_since: Option<Instant> = None;
 
             loop {
@@ -196,29 +219,37 @@ pub fn start(app: AppHandle) {
 
                 if !cfg.enabled || !cfg.is_configured() || c.library_id.is_empty() {
                     dirty_stable_since = None;
-                    last_dirty_count = 0;
+                    last_revision = None;
                     wait_interval(60);
                     continue;
                 }
 
+                if status().running {
+                    wait_interval(POLL_SECS);
+                    continue;
+                }
                 // Lightweight local dirty check for debounced incremental push
-                let (local_dirty, dirty_count) = match backup::local_change_summary(&c, &cfg) {
-                    Ok((dirty, count, _)) => (dirty, count),
-                    Err(_) => (false, 0),
+                let (local_dirty, dirty_count, rev) = match backup::local_change_summary(&c, &cfg) {
+                    Ok((dirty, count, _, rev)) => (dirty, count, rev),
+                    Err(err) => {
+                        if try_start(&app) { mark_error(&app, err); }
+                        wait_interval(POLL_SECS);
+                        continue;
+                    }
                 };
                 update_dirty_hint(&app, local_dirty, dirty_count);
 
                 if local_dirty {
-                    if dirty_count != last_dirty_count || dirty_stable_since.is_none() {
-                        last_dirty_count = dirty_count;
+                    if last_revision != Some(rev) || dirty_stable_since.is_none() {
+                        last_revision = Some(rev);
                         dirty_stable_since = Some(Instant::now());
                     }
                 } else {
-                    last_dirty_count = 0;
+                    last_revision = None;
                     dirty_stable_since = None;
                 }
 
-                if cfg.interval_min == 0 && last_attempt.is_some() {
+                if cfg.interval_min == 0 {
                     wait_interval(60);
                     continue;
                 }
@@ -249,7 +280,23 @@ pub fn start(app: AppHandle) {
                 match backup::run_backup(&c, &cfg, false, None) {
                     Ok(backup::BackupOutcome::Saved(res)) => mark_backed_up(&app, &res),
                     Ok(backup::BackupOutcome::RemoteAhead(remote, pending)) => {
-                        mark_remote_ahead(&app, remote, pending)
+                        let can_pull = c.backup_auto_pull && {
+                            let shared = app.state::<Shared>();
+                            let state = shared.lock().unwrap_or_else(|e| e.into_inner());
+                            !state.draft && state.failed.is_empty() && state.config.path == c.path
+                        };
+                        if can_pull {
+                            match backup::pull_incremental(&c, &cfg) {
+                                Ok(r) => {
+                                    mark_restored(&app, &r.head_id);
+                                    let _ = app.emit_to("main", "refresh", ());
+                                }
+                                Err(e) if e.starts_with("需要全量恢复") => mark_remote_ahead(&app,remote,pending),
+                                Err(e) => mark_error(&app,e),
+                            }
+                        } else {
+                            mark_remote_ahead(&app, remote, pending)
+                        }
                     }
                     Ok(backup::BackupOutcome::Conflict(remote, pending)) => {
                         mark_conflict(&app, remote, pending)

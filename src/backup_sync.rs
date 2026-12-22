@@ -33,6 +33,7 @@ pub struct ItemConflict {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MergePlan {
     pub target_id: String,
+    pub local_rev: i64,
     pub target_device: String,
     pub target_created_at: String,
     pub incremental: bool,
@@ -70,6 +71,8 @@ pub struct MergeApplyResult {
     pub downloaded_blobs: usize,
     pub safety_backup: Option<String>,
     pub pushed: bool,
+    pub push_error: Option<String>,
+    pub pending: bool,
     pub push_result: Option<BackupResult>,
     pub ms: u64,
 }
@@ -305,9 +308,7 @@ fn read_item_row(db: &Connection, id: &str) -> std::result::Result<Option<ItemRo
 }
 
 fn upload_blob_if_needed(
-    db: &Connection,
     storage: &dyn BackupStorage,
-    remote_fp: &str,
     blob_dir: &str,
     enc_key: Option<&[u8; 32]>,
     data: &[u8],
@@ -318,21 +319,8 @@ fn upload_blob_if_needed(
     if !blob_keys.insert(blob_key.clone()) {
         return Ok((hash, 0, 0));
     }
-    let known: bool = db
-        .query_row(
-            "SELECT COUNT(*) > 0 FROM _backup_known_blobs WHERE remote_fp = ?1 AND blob_key = ?2",
-            params![remote_fp, &blob_key],
-            |r| r.get(0),
-        )
-        .unwrap_or(false);
-    if known {
-        return Ok((hash, 0, 1));
-    }
+    // Retention or another device can remove a previously uploaded object.
     if storage.exists(&blob_key)? {
-        let _ = db.execute(
-            "INSERT OR IGNORE INTO _backup_known_blobs(remote_fp, blob_key) VALUES(?1, ?2)",
-            params![remote_fp, &blob_key],
-        );
         return Ok((hash, 0, 1));
     }
     let payload = match enc_key {
@@ -340,10 +328,6 @@ fn upload_blob_if_needed(
         None => data.to_vec(),
     };
     storage.put(&blob_key, &payload)?;
-    let _ = db.execute(
-        "INSERT OR IGNORE INTO _backup_known_blobs(remote_fp, blob_key) VALUES(?1, ?2)",
-        params![remote_fp, &blob_key],
-    );
     Ok((hash, 1, 0))
 }
 
@@ -359,15 +343,17 @@ pub(super) fn push_delta(
     let encrypted = enc_key.is_some();
     let blob_dir = blob_directory(manifest.enc_salt.as_deref().filter(|_| encrypted));
 
+    // Pin the revision, log and row contents to the same SQLite read snapshot.
+    let read = src_db.unchecked_transaction().map_err(|e| format!("读取增量快照失败: {e}"))?;
     // Read snapshot watermark and collapse changelog by (tbl, pk) keeping latest op.
     let (snapshot_rev, max_seq, collapsed): (i64, i64, Vec<(String, String, String)>) = {
         let rev: i64 = src_db
             .query_row("SELECT rev FROM _backup_state", [], |r| r.get(0))
             .map_err(|e| format!("读取本地版本失败: {e}"))?;
         let mut stmt = src_db
-            .prepare("SELECT seq, tbl, pk, op FROM _sync_changelog ORDER BY seq ASC")
+            .prepare("SELECT MAX(seq), tbl, pk, op FROM _sync_changelog GROUP BY tbl, pk")
             .map_err(|e| format!("读取变更日志失败: {e}"))?;
-        let mut map: BTreeMap<(String, String), String> = BTreeMap::new();
+        let mut collapsed = Vec::new();
         let mut max_seq = 0i64;
         let rows = stmt
             .query_map([], |r| {
@@ -384,12 +370,8 @@ pub(super) fn push_delta(
             if seq > max_seq {
                 max_seq = seq;
             }
-            map.insert((tbl, pk), op);
+            collapsed.push((tbl, pk, op));
         }
-        let collapsed = map
-            .into_iter()
-            .map(|((tbl, pk), op)| (tbl, pk, op))
-            .collect();
         (rev, max_seq, collapsed)
     };
 
@@ -402,7 +384,9 @@ pub(super) fn push_delta(
     let mut skipped_blobs = 0usize;
     let mut blob_keys_set: HashSet<String> = HashSet::new();
 
-    for (tbl, pk, op) in collapsed {
+    let total = collapsed.len();
+    for (index, (tbl, pk, op)) in collapsed.into_iter().enumerate() {
+        report_progress("打包增量", index + 1, total);
         match tbl.as_str() {
             "item" => {
                 if op == "delete" {
@@ -540,9 +524,7 @@ pub(super) fn push_delta(
                             String::new()
                         } else {
                             let (h, up, sk) = upload_blob_if_needed(
-                                src_db,
                                 storage,
-                                remote_fp,
                                 &blob_dir,
                                 enc_key,
                                 &data,
@@ -582,9 +564,7 @@ pub(super) fn push_delta(
                             String::new()
                         } else {
                             let (h, up, sk) = upload_blob_if_needed(
-                                src_db,
                                 storage,
-                                remote_fp,
                                 &blob_dir,
                                 enc_key,
                                 &data,
@@ -753,10 +733,12 @@ pub(super) fn push_delta(
                     }
                 }
             }
-            _ => {}
+            _ => return Err(format!("不支持的增量表: {tbl}")),
         }
     }
 
+    read.commit().map_err(|e| e.to_string())?;
+    report_progress("上传增量包", 0, 0);
     let change_count = changes.len();
     let ts = Utc::now().format("%Y%m%d-%H%M%S").to_string();
     let delta_id = format!("d-{ts}-{}", &uuid()[..8]);
@@ -863,6 +845,7 @@ pub(super) fn push_delta(
         uploaded_blobs,
         skipped_blobs,
         pruned: 0,
+        cleanup_failed: 0,
         ms: started.elapsed().as_millis() as u64,
         incremental: true,
         change_count,
@@ -886,11 +869,11 @@ fn download_delta(
         return Err(format!("增量包校验失败: {}", meta.id));
     }
     let mut decoder = GzDecoder::new(&gz[..]);
-    let mut json_bytes = Vec::new();
-    decoder
-        .read_to_end(&mut json_bytes)
-        .map_err(|e| format!("解压增量包失败: {e}"))?;
-    serde_json::from_slice(&json_bytes).map_err(|e| format!("解析增量包失败: {e}"))
+    let payload: DeltaPayload = serde_json::from_reader(&mut decoder).map_err(|e| format!("解析增量包失败: {e}"))?;
+    if payload.id != meta.id || payload.parent_id != meta.parent_id {
+        return Err("增量包版本与清单不符".into());
+    }
+    Ok(payload)
 }
 
 fn fetch_blob_or_local(
@@ -1357,6 +1340,15 @@ pub fn pull_latest(
     settings: &Settings,
     cfg: &BackupConfig,
 ) -> std::result::Result<PullResult, String> {
+    pull_checked(settings, cfg, false)
+}
+
+pub fn pull_incremental(settings: &Settings, cfg: &BackupConfig) -> Result<PullResult, String> {
+    pull_checked(settings, cfg, true)
+}
+
+fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool) -> Result<PullResult, String> {
+    report_progress("检查云端增量", 0, 0);
     let started = Instant::now();
     let storage = build_storage(cfg)?;
     let manifest = load_manifest(storage.as_ref())?
@@ -1371,7 +1363,7 @@ pub fn pull_latest(
         None
     };
 
-    let db = settings.open().map_err(|e| format!("无法打开本地库: {e}"))?;
+    let mut db = settings.open().map_err(|e| format!("无法打开本地库: {e}"))?;
     track_changes(&db).map_err(|e| format!("启用备份变更记录失败: {e}"))?;
     let fp = remote_fingerprint(cfg);
     ensure_remote_state(&db, &fp).map_err(|e| format!("初始化备份目标状态失败: {e}"))?;
@@ -1383,7 +1375,7 @@ pub fn pull_latest(
         .map_err(|e| format!("读取备份状态失败: {e}"))?;
     let changelog_count: i64 = db
         .query_row("SELECT COUNT(*) FROM _sync_changelog", [], |r| r.get(0))
-        .unwrap_or(0);
+        .map_err(|e| e.to_string())?;
 
     if head == remote_head && clean && changelog_count == 0 {
         let item_count: i64 = db
@@ -1413,8 +1405,9 @@ pub fn pull_latest(
             payloads.push((d.encrypted, download_delta(storage.as_ref(), d, enc_key.as_ref())?));
         }
         let tx = db
-            .unchecked_transaction()
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| format!("开启增量拉取事务失败: {e}"))?;
+        check_pull_state(&tx, &head, &fp)?;
         let empty_skip = HashSet::new();
         let mut applied_changes = 0usize;
         let mut downloaded_blobs = 0usize;
@@ -1460,9 +1453,10 @@ pub fn pull_latest(
         });
     }
 
+    if incremental_only { return Err("需要全量恢复，请手动拉取".into()); }
     drop(db);
     // Fallback: head was compacted or empty -> full overwrite restore (still reuses local blobs!)
-    let restored = restore_snapshot_with_mode(settings, cfg, None, RestoreMode::Overwrite)?;
+    let restored = restore_checked(settings, cfg, None, RestoreMode::Overwrite, Some((&head, &remote_head)))?;
     Ok(PullResult {
         head_id: restored.snapshot_id,
         incremental: false,
@@ -1501,43 +1495,65 @@ fn items_meaningfully_equal(a: &ItemRow, b: &ItemRow) -> bool {
         && a.reviewed == b.reviewed
 }
 
-fn collect_local_dirty_items(db: &Connection) -> HashSet<String> {
-    let mut dirty = HashSet::new();
-    let Ok(mut stmt) = db.prepare("SELECT DISTINCT tbl, pk FROM _sync_changelog") else {
-        return dirty;
-    };
-    let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) else {
-        return dirty;
-    };
-    for row in rows.flatten() {
-        let (tbl, pk) = row;
-        match tbl.as_str() {
-            "item" | "reminder" | "image" => {
-                dirty.insert(pk);
-            }
-            "item_tag" => {
-                if let Some((item_id, _)) = split_composite_pk(&pk) {
-                    dirty.insert(item_id.to_owned());
-                }
-            }
-            "task" => {
-                if let Ok(item_id) = db.query_row("SELECT item_id FROM task WHERE id=?1", [&pk], |r| {
-                    r.get::<_, String>(0)
-                }) {
-                    dirty.insert(item_id);
-                }
-            }
-            "asset" => {
-                if let Ok(item_id) = db.query_row("SELECT item_id FROM asset WHERE id=?1", [&pk], |r| {
-                    r.get::<_, String>(0)
-                }) {
-                    dirty.insert(item_id);
-                }
-            }
-            _ => {}
+fn revision(db: &Connection) -> Result<i64, String> {
+    db.query_row("SELECT rev FROM main._backup_state", [], |r| r.get(0)).map_err(|e| e.to_string())
+}
+
+pub(super) fn check_revision(db: &Connection, expected: i64) -> Result<(), String> {
+    if revision(db)? != expected { return Err("本地数据已变化，请重新分析冲突".into()); }
+    Ok(())
+}
+
+fn related_differs(db: &Connection, id: &str) -> Result<bool, String> {
+    for table in ["task", "asset", "image", "reminder", "item_tag", "project_item"] {
+        let local = format!("SELECT * FROM main.{table} WHERE item_id=?1");
+        let remote = format!("SELECT * FROM incoming.{table} WHERE item_id=?1");
+        let sql = format!("SELECT EXISTS({local} EXCEPT {remote}) OR EXISTS({remote} EXCEPT {local})");
+        if db.query_row(&sql, [id], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())? {
+            return Ok(true);
         }
     }
-    dirty
+    Ok(false)
+}
+
+fn related_owner(db: &Connection, ch: &DeltaChange) -> Result<Option<String>, String> {
+    Ok(match ch {
+        DeltaChange::Task {row:Some(r),..} => Some(r.item_id.clone()),
+        DeltaChange::Asset {row:Some(r),..} => Some(r.item_id.clone()),
+        DeltaChange::Task {id,..} | DeltaChange::Asset {id,..} => {
+            let table = if matches!(ch, DeltaChange::Task {..}) { "task" } else { "asset" };
+            db.query_row(&format!("SELECT item_id FROM {table} WHERE id=?1"), [id], |r| r.get(0))
+                .optional().map_err(|e| e.to_string())?
+        }
+        DeltaChange::Image {item_id,..} | DeltaChange::Reminder {item_id,..} |
+        DeltaChange::ItemTag {item_id,..} | DeltaChange::ProjectItem {item_id,..} => Some(item_id.clone()),
+        _ => None,
+    })
+}
+
+fn collect_local_dirty_items(db: &Connection) -> Result<HashSet<String>, String> {
+    // Legacy changelog rows have no owner. Resolve surviving task and asset rows
+    // in one query, including their owners recorded before deletion on new clients.
+    let mut stmt = db.prepare(
+        "SELECT DISTINCT c.tbl,c.pk,coalesce(c.owner,t.item_id,a.item_id)
+         FROM _sync_changelog c
+         LEFT JOIN task t ON c.tbl='task' AND t.id=c.pk
+         LEFT JOIN asset a ON c.tbl='asset' AND a.id=c.pk"
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,
+        r.get::<_,Option<String>>(2)?))).map_err(|e| e.to_string())?;
+    let mut dirty = HashSet::new();
+    for row in rows {
+        let (table,pk,owner) = row.map_err(|e| e.to_string())?;
+        let id = match table.as_str() {
+            "item" | "reminder" | "image" => Some(pk),
+            "item_tag" => split_composite_pk(&pk).map(|(id,_)| id.to_owned()),
+            "project_item" => split_composite_pk(&pk).map(|(_,id)| id.to_owned()),
+            _ => owner,
+        };
+        if let Some(id) = id { dirty.insert(id); }
+    }
+    Ok(dirty)
 }
 
 /// Dry-run 3-way conflict analysis before merging.
@@ -1564,7 +1580,8 @@ pub fn analyze_merge(
     let head: String = db
         .query_row("SELECT head FROM _backup_state", [], |r| r.get(0))
         .unwrap_or_default();
-    let local_dirty_items = collect_local_dirty_items(&db);
+    let local_rev = revision(&db)?;
+    let local_dirty_items = collect_local_dirty_items(&db)?;
 
     // Fast Incremental Path: target is latest and local `head` is on the delta chain!
     if snapshot_id.is_none() {
@@ -1572,10 +1589,12 @@ pub fn analyze_merge(
             let latest = manifest
                 .latest_head_meta()
                 .ok_or_else(|| "远端版本信息缺失".to_owned())?;
+            let mut related = HashSet::new();
             let mut remote_items: BTreeMap<String, Option<ItemRow>> = BTreeMap::new();
             for d in deltas {
                 let payload = download_delta(storage.as_ref(), d, enc_key.as_ref())?;
                 for ch in payload.changes {
+                    if let Some(id) = related_owner(&db, &ch)? { related.insert(id); }
                     if let DeltaChange::Item { op, id, row } = ch {
                         if op == "delete" {
                             remote_items.insert(id, None);
@@ -1592,6 +1611,14 @@ pub fn analyze_merge(
             let mut conflicts = Vec::new();
             let mut remote_touched_ids = HashSet::new();
 
+            for id in &related {
+                if !remote_items.contains_key(id) {
+                    if let Some(mut row) = read_item_row(&db, id)? {
+                        row.updated_at = latest.created_at.clone();
+                        remote_items.insert(id.clone(), Some(row));
+                    }
+                }
+            }
             for (id, r_opt) in remote_items {
                 remote_touched_ids.insert(id.clone());
                 let local_opt = read_item_row(&db, &id)?;
@@ -1617,7 +1644,7 @@ pub fn analyze_merge(
                         }
                     }
                     (Some(local), Some(remote)) => {
-                        if items_meaningfully_equal(&local, &remote) {
+                        if !related.contains(&id) && items_meaningfully_equal(&local, &remote) {
                             continue;
                         }
                         if !local_dirty_items.contains(&id) {
@@ -1628,7 +1655,10 @@ pub fn analyze_merge(
                             }
                         } else {
                             let (title, local_preview) = item_title_and_preview(&local.body);
-                            let (_, remote_preview) = item_title_and_preview(&remote.body);
+                            let (_, mut remote_preview) = item_title_and_preview(&remote.body);
+                            if related.contains(&id) && items_meaningfully_equal(&local, &remote) {
+                                remote_preview = "关联数据有变化（任务、提醒、附件、标签或项目）".into();
+                            }
                             let conflict_kind = if local.deleted_at.is_some() && remote.deleted_at.is_none() {
                                 "local_deleted_remote_modified"
                             } else if local.deleted_at.is_none() && remote.deleted_at.is_some() {
@@ -1658,6 +1688,7 @@ pub fn analyze_merge(
                 .count();
 
             return Ok(MergePlan {
+                local_rev,
                 target_id: latest.id,
                 target_device: latest.device,
                 target_created_at: latest.created_at,
@@ -1674,10 +1705,15 @@ pub fn analyze_merge(
     }
 
     // Full Snapshot Fallback Path (historical snapshot OR head not on delta chain)
-    let (tmp_path, target_meta, applied_deltas) =
-        materialize_remote_db(storage.as_ref(), &manifest, snapshot_id, enc_key.as_ref())?;
-    let _cleanup = TempFileGuard(tmp_path.clone());
-    let remote_db = Connection::open(&tmp_path).map_err(|e| format!("打开远端临时库失败: {e}"))?;
+    let staged = stage_restore(settings, cfg, storage.as_ref(), &manifest, snapshot_id)?;
+    let target_meta = if snapshot_id.is_some() {
+        manifest.snapshots.iter().find(|s| s.id == staged.final_head_id).cloned()
+    } else { manifest.latest_head_meta() }.ok_or("未找到目标快照")?;
+    let applied_deltas = if snapshot_id.is_some() { 0 } else { manifest.deltas.len() };
+    let remote_db = Connection::open(&staged.file.0).map_err(|e| e.to_string())?;
+    crate::library::migrate_connection(&remote_db).map_err(|e| e.to_string())?;
+    db.execute("ATTACH DATABASE ?1 AS incoming", [staged.file.0.to_string_lossy().as_ref()])
+        .map_err(|e| e.to_string())?;
 
     let mut remote_added = 0usize;
     let mut remote_updated = 0usize;
@@ -1719,7 +1755,7 @@ pub fn analyze_merge(
         match local_opt {
             None => remote_added += 1,
             Some(local) => {
-                if items_meaningfully_equal(&local, &remote) {
+                if items_meaningfully_equal(&local, &remote) && !related_differs(&db, &remote.id)? {
                     continue;
                 }
                 // In fallback mode (no common delta chain), any differing item where either
@@ -1760,7 +1796,9 @@ pub fn analyze_merge(
         .unwrap_or(0) as usize;
     let local_kept = local_total.saturating_sub(remote_ids.len());
 
+    drop(db);
     Ok(MergePlan {
+        local_rev,
         target_id: target_meta.id,
         target_device: target_meta.device,
         target_created_at: target_meta.created_at,
@@ -1775,83 +1813,9 @@ pub fn analyze_merge(
     })
 }
 
-/// Materializes a remote snapshot (+ deltas if latest) into a temporary SQLite file
-/// WITHOUT downloading blobs (used for fast analysis; blobs are fetched on demand during apply).
-fn materialize_remote_db(
-    storage: &dyn BackupStorage,
-    manifest: &Manifest,
-    snapshot_id: Option<&str>,
-    enc_key: Option<&[u8; 32]>,
-) -> std::result::Result<(PathBuf, SnapshotMeta, usize), String> {
-    let target = match snapshot_id {
-        Some(id) if !id.trim().is_empty() => manifest
-            .snapshots
-            .iter()
-            .find(|s| s.id == id)
-            .ok_or_else(|| "未找到指定的快照版本".to_owned())?,
-        _ => manifest
-            .snapshots
-            .first()
-            .ok_or_else(|| "远端没有任何可恢复的快照".to_owned())?,
-    };
-    let raw_payload = storage
-        .get(&target.key)?
-        .ok_or_else(|| format!("快照文件缺失: {}", target.key))?;
-    let gz_bytes = match enc_key {
-        Some(k) if target.encrypted => decrypt_bytes(k, &raw_payload)?,
-        _ => raw_payload,
-    };
-    if !target.sha256.is_empty() && sha256_hex(&gz_bytes) != target.sha256 {
-        return Err("快照文件 SHA-256 校验失败，文件可能已损坏".into());
-    }
-    let mut decoder = GzDecoder::new(&gz_bytes[..]);
-    let mut db_bytes = Vec::new();
-    decoder
-        .read_to_end(&mut db_bytes)
-        .map_err(|e| format!("解压快照失败: {e}"))?;
-    let tmp_path = std::env::temp_dir().join(format!("shinian-analyze-{}.db", uuid()));
-    fs::write(&tmp_path, &db_bytes).map_err(|e| format!("写入临时分析库失败: {e}"))?;
-
-    let mut applied_deltas = 0usize;
-    let mut final_meta = target.clone();
-    if snapshot_id.is_none()
-        && !manifest.deltas.is_empty()
-        && manifest.effective_base_id() == Some(target.id.as_str())
-    {
-        let tmp_db = Connection::open(&tmp_path).map_err(|e| format!("打开临时分析库失败: {e}"))?;
-        crate::library::migrate_connection(&tmp_db)
-            .map_err(|e| format!("升级临时分析库结构失败: {e}"))?;
-        let empty_skip = HashSet::new();
-        for d in &manifest.deltas {
-            let payload = download_delta(storage, d, enc_key)?;
-            // Only apply item/metadata rows for analysis (skip asset/image blob downloads).
-            let meta_only: Vec<DeltaChange> = payload
-                .changes
-                .into_iter()
-                .filter(|c| !matches!(c, DeltaChange::Asset { .. } | DeltaChange::Image { .. }))
-                .collect();
-            let _ = apply_change_list(
-                &tmp_db,
-                None,
-                storage,
-                "blobs",
-                d.encrypted,
-                enc_key,
-                &meta_only,
-                &empty_skip,
-            )?;
-            applied_deltas += 1;
-        }
-        if let Some(m) = manifest.latest_head_meta() {
-            final_meta = m;
-        }
-    }
-    Ok((tmp_path, final_meta, applied_deltas))
-}
-
 /// Clone a local item (including tags, tasks, assets, image, reminder) as a conflict copy
 /// before overwriting the original item with the remote version.
-fn clone_local_item_as_conflict_copy(
+pub(super) fn clone_local_item_as_conflict_copy(
     tx: &Connection,
     original_id: &str,
     local_device: &str,
@@ -1910,10 +1874,10 @@ fn clone_local_item_as_conflict_copy(
             .map_err(|e| format!("收集原记录标签失败: {e}"))?
     };
     for tid in tag_ids {
-        let _ = tx.execute(
+        tx.execute(
             "INSERT OR IGNORE INTO item_tag(item_id, tag_id) VALUES(?1, ?2)",
             params![&copy_id, &tid],
-        );
+        ).map_err(|e| format!("复制冲突数据失败: {e}"))?;
     }
     let conflict_tag_id: String = match tx
         .query_row("SELECT id FROM tag WHERE name = '冲突副本' COLLATE NOCASE", [], |r| r.get(0))
@@ -1923,15 +1887,19 @@ fn clone_local_item_as_conflict_copy(
         Some(id) => id,
         None => {
             let tid = uuid();
-            let _ = tx.execute("INSERT INTO tag(id, name) VALUES(?1, '冲突副本')", [&tid]);
+            tx.execute("INSERT INTO tag(id, name) VALUES(?1, '冲突副本')", [&tid]).map_err(|e| format!("复制冲突数据失败: {e}"))?;
             tid
         }
     };
-    let _ = tx.execute(
+    tx.execute(
         "INSERT OR IGNORE INTO item_tag(item_id, tag_id) VALUES(?1, ?2)",
         params![&copy_id, &conflict_tag_id],
-    );
+    ).map_err(|e| format!("复制冲突数据失败: {e}"))?;
 
+    for (table, fields) in [("reminder", "due,state,method,repeat"), ("project_item", "project_id,position,added_at")] {
+        tx.execute(&format!("INSERT INTO {table}(item_id,{fields}) SELECT ?1,{fields} FROM {table} WHERE item_id=?2"),
+            params![&copy_id,original_id]).map_err(|e| format!("复制关联数据失败: {e}"))?;
+    }
     // Copy tasks
     let tasks: Vec<(String, String, String, Option<String>, Option<String>, Option<String>, String, String)> = {
         let mut stmt = tx
@@ -1952,11 +1920,11 @@ fn clone_local_item_as_conflict_copy(
             .map_err(|e| format!("收集原记录待办失败: {e}"))?
     };
     for (desc, state, created, completed, ad, ast, am, ar) in tasks {
-        let _ = tx.execute(
+        tx.execute(
             "INSERT INTO task(id, item_id, description, state, created, completed, alarm_due, alarm_state, alarm_method, alarm_repeat)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![uuid(), &copy_id, desc, state, created, completed, ad, ast, am, ar],
-        );
+        ).map_err(|e| format!("复制冲突数据失败: {e}"))?;
     }
 
     // Copy assets & image
@@ -1971,15 +1939,15 @@ fn clone_local_item_as_conflict_copy(
             .map_err(|e| format!("收集原记录附件失败: {e}"))?
     };
     for (name, kind, extracted, data) in assets {
-        let _ = tx.execute(
+        tx.execute(
             "INSERT INTO asset(id, item_id, name, kind, extracted, data) VALUES(?1,?2,?3,?4,?5,?6)",
             params![uuid(), &copy_id, name, kind, extracted, data],
-        );
+        ).map_err(|e| format!("复制冲突数据失败: {e}"))?;
     }
     if let Ok(png) = tx.query_row("SELECT png FROM image WHERE item_id = ?1", [original_id], |r| {
         r.get::<_, Vec<u8>>(0)
     }) {
-        let _ = tx.execute("INSERT INTO image(item_id, png) VALUES(?1, ?2)", params![&copy_id, png]);
+        tx.execute("INSERT INTO image(item_id, png) VALUES(?1, ?2)", params![&copy_id, png]).map_err(|e| format!("复制冲突数据失败: {e}"))?;
     }
 
     Ok(Some(copy_id))
@@ -1993,6 +1961,13 @@ pub fn apply_merge_with_resolutions(
     resolutions: HashMap<String, ConflictChoice>,
     auto_push: bool,
 ) -> std::result::Result<MergeApplyResult, String> {
+    apply_reviewed_merge(settings, cfg, snapshot_id, resolutions, auto_push, None)
+}
+
+pub fn apply_reviewed_merge(
+    settings: &Settings, cfg: &BackupConfig, snapshot_id: Option<&str>,
+    resolutions: HashMap<String, ConflictChoice>, auto_push: bool, expected: Option<(&str, i64)>,
+) -> Result<MergeApplyResult, String> {
     let started = Instant::now();
     let storage = build_storage(cfg)?;
     let manifest = load_manifest(storage.as_ref())?
@@ -2003,6 +1978,9 @@ pub fn apply_merge_with_resolutions(
         None
     };
 
+    if expected.is_some_and(|(id, _)| snapshot_id.or_else(|| manifest.current_head_id()) != Some(id)) {
+        return Err("云端版本已变化，请重新分析冲突".into());
+    }
     // Always create a safety backup before merging
     let target_db_path = settings.path.join("items.db");
     let mut safety_backup = None;
@@ -2028,7 +2006,9 @@ pub fn apply_merge_with_resolutions(
     let head: String = db
         .query_row("SELECT head FROM _backup_state", [], |r| r.get(0))
         .unwrap_or_default();
-    let local_dirty_items = collect_local_dirty_items(&db);
+    let local_rev = revision(&db)?;
+    let local_dirty_items = collect_local_dirty_items(&db)?;
+    if let Some((_, rev)) = expected { check_revision(&db, rev)?; }
     let local_device = device_name();
 
     let (head_id, incremental, added_items, updated_items, conflict_copies, downloaded_blobs, item_count) =
@@ -2051,6 +2031,9 @@ pub fn apply_merge_with_resolutions(
             let mut updated_items = 0usize;
             for (_, p) in &payloads {
                 for ch in &p.changes {
+                    if let Some(id) = related_owner(&db, ch)? {
+                        if remote_item_ids.insert(id) { updated_items += 1; }
+                    }
                     if let DeltaChange::Item { id, op, .. } = ch {
                         if remote_item_ids.insert(id.clone()) {
                             let exists: bool = db
@@ -2070,6 +2053,10 @@ pub fn apply_merge_with_resolutions(
             let mut keep_both_ids = Vec::new();
             for id in &remote_item_ids {
                 if local_dirty_items.contains(id) {
+                    if !resolutions.contains_key(id) && expected.is_some() {
+                        // The preview filters identical item edits.
+                        continue;
+                    }
                     let choice = resolutions.get(id).copied().unwrap_or(ConflictChoice::KeepBoth);
                     match choice {
                         ConflictChoice::KeepLocal => {
@@ -2090,24 +2077,23 @@ pub fn apply_merge_with_resolutions(
                 .unchecked_transaction()
                 .map_err(|e| format!("开启增量合并事务失败: {e}"))?;
 
+            check_revision(&tx, local_rev)?;
             let pre_seq: i64 = tx
                 .query_row("SELECT COALESCE(MAX(seq), 0) FROM _sync_changelog", [], |r| r.get(0))
-                .unwrap_or(0);
+                .map_err(|e| e.to_string())?;
 
             // Step 1: apply remote deltas (skipping KeepLocal items); remove trigger noise they generate
             let mut downloaded_blobs = 0usize;
             // First create conflict copies BEFORE overwriting originals!
             let mut conflict_copies = 0usize;
-            let mut copy_ids = Vec::new();
             for cid in &keep_both_ids {
-                if let Some(new_id) = clone_local_item_as_conflict_copy(&tx, cid, &local_device)? {
+                if clone_local_item_as_conflict_copy(&tx, cid, &local_device)?.is_some() {
                     conflict_copies += 1;
-                    copy_ids.push(new_id);
                 }
             }
             let after_copy_seq: i64 = tx
                 .query_row("SELECT COALESCE(MAX(seq), 0) FROM _sync_changelog", [], |r| r.get(0))
-                .unwrap_or(pre_seq);
+                .map_err(|e| e.to_string())?;
 
             for (enc, p) in &payloads {
                 let (_, dl, _) = apply_change_list(
@@ -2123,24 +2109,24 @@ pub fn apply_merge_with_resolutions(
                 downloaded_blobs += dl;
             }
 
-            // Remove changelog rows generated by applying remote deltas (seq > after_copy_seq),
-            // and remove pre-merge changelog entries for items where remote won (KeepRemote / KeepBoth).
+            // Only discard local rows actually overwritten by remote writes. A task
+            // edit must not erase a pending change to the parent note.
+            tx.execute("DELETE FROM _sync_changelog WHERE seq <= ?1 AND (tbl,pk) IN
+                        (SELECT tbl,pk FROM _sync_changelog WHERE seq > ?2)",
+                params![pre_seq,after_copy_seq]).map_err(|e| e.to_string())?;
             tx.execute("DELETE FROM _sync_changelog WHERE seq > ?1", [after_copy_seq])
                 .map_err(|e| format!("清理合并日志失败: {e}"))?;
-            for id in &remote_item_ids {
-                if !skip_items.contains(id) {
-                    let _ = tx.execute(
-                        "DELETE FROM _sync_changelog WHERE seq <= ?1 AND tbl='item' AND pk=?2",
-                        params![pre_seq, id],
-                    );
-                }
+            if !skip_items.is_empty() {
+                // A skipped child might have no local log row. Publish the complete
+                // selected state on the next push, even when automatic push is off.
+                tx.execute("UPDATE _backup_state SET saved=-1", []).map_err(|e| e.to_string())?;
             }
 
             // Update head to remote_head; if changelog is now empty, mark saved=rev, else keep dirty so push sends local/copy changes!
             let remaining_changes: i64 = tx
                 .query_row("SELECT COUNT(*) FROM _sync_changelog", [], |r| r.get(0))
-                .unwrap_or(0);
-            if remaining_changes == 0 {
+                .map_err(|e| e.to_string())?;
+            if remaining_changes == 0 && skip_items.is_empty() {
                 tx.execute(
                     "UPDATE _backup_state SET saved = rev, head = ?1, remote_fp = ?2",
                     params![&remote_head, &fp],
@@ -2171,28 +2157,24 @@ pub fn apply_merge_with_resolutions(
             // Full Snapshot Fallback Merge with explicit conflict resolutions
             drop(db);
             // Prepare conflict copies or skip sets before delegating / running custom snapshot merge
-            let res = apply_full_snapshot_merge_with_resolutions(
-                settings,
-                cfg,
-                storage.as_ref(),
-                &manifest,
-                snapshot_id,
-                enc_key.as_ref(),
-                &resolutions,
-                &local_device,
-            )?;
-            res
+            let staged = stage_restore(settings, cfg, storage.as_ref(), &manifest, snapshot_id)?;
+            let stats = merge_snapshot_into_local(&staged.file.0, &target_db_path, &staged.final_head_id,
+                Some((&resolutions, &local_device, local_rev)))?;
+            (staged.final_head_id, false, stats.added_items, stats.updated_items,
+                stats.conflict_copies, staged.restored_blobs, stats.item_count)
         };
 
-    let (pushed, push_result) = if auto_push && snapshot_id.is_none() {
-        match run_backup_ex(settings, cfg, true, Some(&head_id), false) {
-            Ok(BackupOutcome::Saved(r)) => (true, Some(r)),
-            Ok(BackupOutcome::Unchanged) => (false, None),
-            _ => (false, None),
+    let mut push_error = None;
+    let push_result = if auto_push && snapshot_id.is_none() {
+        match run_backup_ex(settings, cfg, true, Some(&head_id), !incremental) {
+            Ok(BackupOutcome::Saved(r)) => Some(r),
+            Ok(BackupOutcome::Unchanged) => None,
+            Err(err) => { push_error = Some(err); None }
+            _ => { push_error = Some("云端版本已变化，请重新检查冲突".into()); None }
         }
-    } else {
-        (false, None)
-    };
+    } else { None };
+    let pending = local_change_summary(settings, cfg).map(|s| s.0).unwrap_or(true);
+    let pushed = push_result.is_some();
 
     let final_head = push_result
         .as_ref()
@@ -2210,193 +2192,9 @@ pub fn apply_merge_with_resolutions(
         downloaded_blobs,
         safety_backup,
         pushed,
+        push_error,
+        pending,
         push_result,
         ms: started.elapsed().as_millis() as u64,
     })
-}
-
-fn apply_full_snapshot_merge_with_resolutions(
-    settings: &Settings,
-    cfg: &BackupConfig,
-    storage: &dyn BackupStorage,
-    manifest: &Manifest,
-    snapshot_id: Option<&str>,
-    enc_key: Option<&[u8; 32]>,
-    resolutions: &HashMap<String, ConflictChoice>,
-    local_device: &str,
-) -> std::result::Result<(String, bool, usize, usize, usize, usize, i64), String> {
-    // First materialize full snapshot with local-blob-reuse into a temp DB
-    let target = match snapshot_id {
-        Some(id) if !id.trim().is_empty() => manifest
-            .snapshots
-            .iter()
-            .find(|s| s.id == id)
-            .ok_or_else(|| "未找到指定的快照版本".to_owned())?,
-        _ => manifest
-            .snapshots
-            .first()
-            .ok_or_else(|| "远端没有任何可恢复的快照".to_owned())?,
-    };
-    let raw_payload = storage
-        .get(&target.key)?
-        .ok_or_else(|| format!("快照文件缺失: {}", target.key))?;
-    let gz_bytes = match enc_key {
-        Some(k) if target.encrypted => decrypt_bytes(k, &raw_payload)?,
-        _ => raw_payload,
-    };
-    if !target.sha256.is_empty() && sha256_hex(&gz_bytes) != target.sha256 {
-        return Err("快照文件 SHA-256 校验失败，文件可能已损坏".into());
-    }
-    let mut decoder = GzDecoder::new(&gz_bytes[..]);
-    let mut db_bytes = Vec::new();
-    decoder
-        .read_to_end(&mut db_bytes)
-        .map_err(|e| format!("解压快照失败: {e}"))?;
-    let tmp_path = std::env::temp_dir().join(format!("shinian-merge-full-{}.db", uuid()));
-    let _cleanup = TempFileGuard(tmp_path.clone());
-    fs::write(&tmp_path, &db_bytes).map_err(|e| format!("写入临时合并库失败: {e}"))?;
-
-    let target_db_path = settings.path.join("items.db");
-    let local_ro =
-        Connection::open_with_flags(&target_db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok();
-    let mut downloaded_blobs = 0usize;
-    let mut final_head_id = target.id.clone();
-
-    {
-        let tmp_db = Connection::open(&tmp_path).map_err(|e| format!("打开临时合并库失败: {e}"))?;
-        let has_blob_table: bool = tmp_db
-            .query_row(
-                "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='_backup_blobs'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap_or(false);
-        if has_blob_table {
-            let entries: Vec<(String, String, String)> = {
-                let mut stmt = tmp_db
-                    .prepare("SELECT kind, ref_id, sha256 FROM _backup_blobs")
-                    .map_err(|e| format!("读取附件索引失败: {e}"))?;
-                let rows = stmt
-                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-                    .map_err(|e| format!("遍历附件索引失败: {e}"))?;
-                rows.collect::<rusqlite::Result<_>>()
-                    .map_err(|e| format!("收集附件索引失败: {e}"))?
-            };
-            let scoped = target.encrypted
-                && target
-                    .blob_keys
-                    .first()
-                    .is_some_and(|key| key.starts_with("blobs/v2/"));
-            let blob_dir = blob_directory(manifest.enc_salt.as_deref().filter(|_| scoped));
-            for (kind, ref_id, hash) in entries {
-                let local_hit = local_ro
-                    .as_ref()
-                    .and_then(|ldb| find_local_blob_bytes(ldb, &kind, &ref_id, &hash));
-                let plain = if let Some(bytes) = local_hit {
-                    bytes
-                } else {
-                    let blob_key = blob_object_key(&blob_dir, &hash, target.encrypted);
-                    let payload = storage
-                        .get(&blob_key)?
-                        .ok_or_else(|| format!("缺少附件数据块: {blob_key}"))?;
-                    let plain = match enc_key {
-                        Some(k) => decrypt_bytes(k, &payload)?,
-                        None => payload,
-                    };
-                    if sha256_hex(&plain) != hash {
-                        return Err(format!("附件数据块校验失败: {hash}"));
-                    }
-                    downloaded_blobs += 1;
-                    plain
-                };
-                match kind.as_str() {
-                    "asset" => {
-                        let _ = tmp_db.execute(
-                            "UPDATE asset SET data = ?1 WHERE id = ?2",
-                            params![plain, ref_id],
-                        );
-                    }
-                    "image" => {
-                        let _ = tmp_db.execute(
-                            "UPDATE image SET png = ?1 WHERE item_id = ?2",
-                            params![plain, ref_id],
-                        );
-                    }
-                    _ => {}
-                }
-            }
-            let _ = tmp_db.execute_batch("DROP TABLE _backup_blobs;");
-        }
-        crate::library::migrate_connection(&tmp_db)
-            .map_err(|e| format!("升级临时合并库失败: {e}"))?;
-        if snapshot_id.is_none()
-            && !manifest.deltas.is_empty()
-            && manifest.effective_base_id() == Some(target.id.as_str())
-        {
-            let (_, dl) = replay_deltas_onto_db(
-                &tmp_db,
-                local_ro.as_ref(),
-                storage,
-                manifest,
-                &manifest.deltas,
-                enc_key,
-            )?;
-            downloaded_blobs += dl;
-            if let Some(last) = manifest.deltas.last() {
-                final_head_id = last.id.clone();
-            }
-        }
-    }
-    drop(local_ro);
-
-    // Apply per-item KeepBoth / KeepLocal / KeepRemote before running base merge
-    let mut conflict_copies = 0usize;
-    {
-        let db = settings.open().map_err(|e| format!("打开本地库失败: {e}"))?;
-        track_changes(&db).map_err(|e| format!("初始化变更记录失败: {e}"))?;
-        let remote_db = Connection::open(&tmp_path).map_err(|e| format!("打开临时合并库失败: {e}"))?;
-        let tx = db
-            .unchecked_transaction()
-            .map_err(|e| format!("开启冲突预处理事务失败: {e}"))?;
-        for (id, choice) in resolutions {
-            match choice {
-                ConflictChoice::KeepBoth => {
-                    if clone_local_item_as_conflict_copy(&tx, id, local_device)?.is_some() {
-                        conflict_copies += 1;
-                    }
-                    // Force remote version to win in merge_snapshot_into_local by bumping remote updated_at
-                    let _ = remote_db.execute(
-                        "UPDATE item SET updated_at = '9999-12-31T23:59:59.999Z' WHERE id = ?1",
-                        [id],
-                    );
-                }
-                ConflictChoice::KeepRemote => {
-                    let _ = remote_db.execute(
-                        "UPDATE item SET updated_at = '9999-12-31T23:59:59.999Z' WHERE id = ?1",
-                        [id],
-                    );
-                }
-                ConflictChoice::KeepLocal => {
-                    let _ = remote_db.execute("DELETE FROM item WHERE id = ?1", [id]);
-                }
-            }
-        }
-        tx.commit().map_err(|e| format!("提交冲突预处理失败: {e}"))?;
-    }
-
-    let stats = merge_snapshot_into_local(&tmp_path, &target_db_path, &final_head_id)?;
-    let fp = remote_fingerprint(cfg);
-    if let Ok(db) = settings.open() {
-        let _ = db.execute("UPDATE _backup_state SET remote_fp = ?1", [&fp]);
-    }
-
-    Ok((
-        final_head_id,
-        false,
-        stats.added_items,
-        stats.updated_items,
-        conflict_copies,
-        downloaded_blobs,
-        stats.item_count,
-    ))
 }

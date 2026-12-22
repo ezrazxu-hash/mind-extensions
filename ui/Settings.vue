@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   FolderPlus,
   FolderOpen,
@@ -67,7 +67,7 @@ const dialog = ref<HTMLDialogElement>(),
   llmTest = ref<{ ok: boolean; text: string } | null>(null),
   llmStatus = ref<LlmStatus | null>(null),
   ossPreset = ref<string>('aliyun'),
-  backupBusy = ref<'test' | 'backup' | 'list' | 'restore' | 'pull' | 'merge' | ''>(''),
+  backupBusy = ref<'test' | 'verify' | 'backup' | 'list' | 'restore' | 'pull' | 'merge' | ''>(''),
   backupFeedback = ref<{ ok: boolean; text: string } | null>(null),
   showForceFull = ref(false),
   backupStatus = ref<BackupStatus | null>(null),
@@ -85,8 +85,13 @@ const hasShortcutConflict = computed(() => Object.values(conflicts.value).some(B
 const currentProvider = computed(
   () => llmProviders.find((p) => p.id === info.value?.config.llm_provider) ?? llmProviders[0],
 )
+let statusTimer: number | undefined
+onUnmounted(() => window.clearInterval(statusTimer))
 let checkSeq = 0
 onMounted(async () => {
+  statusTimer = window.setInterval(() => {
+    if (tab.value === 'backup') void loadBackupStatus()
+  }, 1200)
   dialog.value!.showModal()
   await reload()
 })
@@ -155,7 +160,7 @@ async function pickBackupDir() {
   }
 }
 async function runBackupAction(
-  kind: 'test' | 'backup' | 'list' | 'restore' | 'pull' | 'merge',
+  kind: 'test' | 'verify' | 'backup' | 'list' | 'restore' | 'pull' | 'merge',
   fn: () => Promise<void>,
   silent = false,
 ) {
@@ -218,6 +223,8 @@ function runBackupNow(force = false) {
         text: `${kindLabel} · 新增附件块 ${r.uploaded_blobs}（去重跳过 ${r.skipped_blobs}）· ${r.ms}ms`,
       }
       await loadBackupStatus()
+      if (r.cleanup_failed) backupFeedback.value.text += ` · ${r.cleanup_failed} 个过期文件清理失败`
+      remoteSummary.value = ''
       snapshots.value = r.snapshots
     } else {
       await loadBackupStatus()
@@ -297,6 +304,7 @@ function conflictKindLabel(kind: string) {
 }
 async function confirmMergeResolve() {
   if (!mergePlan.value || backupBusy.value) return
+  const { target_id, local_rev } = mergePlan.value
   const snapId = mergeTargetSnapId.value
   const resolutions = { ...mergeResolutions.value }
   const autoPush = mergeAutoPush.value
@@ -306,7 +314,7 @@ async function confirmMergeResolve() {
       'backup_resolve_merge',
       backupPayload({
         ...(snapId ? { snapshot_id: snapId } : {}),
-        resolutions,
+        target_id, local_rev, resolutions,
         auto_push: autoPush,
       }),
     )
@@ -317,9 +325,11 @@ async function confirmMergeResolve() {
         `新增 ${r.added_items}、更新 ${r.updated_items}`,
       ]
       if (r.conflict_copies) parts.push(`生成 ${r.conflict_copies} 条冲突副本`)
-      if (r.pushed) parts.push('已自动推送同步')
+      if (r.push_error) parts.push('推送失败，修改已保留在本地，请重试备份。' + error(r.push_error))
+      else if (r.pending) parts.push('本地仍有修改等待上传')
+      else if (r.pushed) parts.push('已自动推送同步')
       backupFeedback.value = {
-        ok: true,
+        ok: !r.push_error,
         text: `${parts.join(' · ')} · 共 ${r.item_count} 条记录 (${r.ms}ms)`,
       }
       await reload()
@@ -335,6 +345,9 @@ function loadSnapshots(silent = false) {
       const res = await call<BackupListResult>('backup_list', backupPayload())
       if (res.ok && res.manifest) {
         snapshots.value = res.manifest.snapshots || []
+        const deltas = res.manifest.deltas || []
+        const bytes = deltas.reduce((n, d) => n + d.bytes, 0) + snapshots.value.reduce((n, s) => n + s.db_bytes, 0)
+        remoteSummary.value = `${snapshots.value.length} 份全量快照 · ${deltas.length} 个增量包 · ${formatBytes(bytes)}（不含附件）· ${res.manifest.encrypted ? '已加密' : '未加密'}`
         if (!silent) {
           backupFeedback.value = {
             ok: true,
@@ -350,12 +363,24 @@ function loadSnapshots(silent = false) {
     silent,
   )
 }
+const latestRestore = ref(false)
+const remoteSummary = ref('')
+async function verifyBackup() {
+  await runBackupAction('verify', async () => {
+    const res = await call<BackupRestoreResult>('backup_verify', backupPayload())
+    const r = res.result
+    backupFeedback.value = res.ok && r
+      ? { ok: true, text: `最新版本试恢复通过 · ${r.item_count} 条记录 · ${r.restored_blobs} 个附件块 · ${r.ms}ms` }
+      : { ok: false, text: error(res.error || '试恢复失败') }
+  })
+}
 const restoreDialog = ref<HTMLDialogElement>()
 const pendingRestoreSnap = ref<BackupSnapshot | null>(null)
 const restoreMode = ref<'merge' | 'overwrite'>('merge')
 
-function openRestoreDialog(snap: BackupSnapshot) {
+function openRestoreDialog(snap: BackupSnapshot | null) {
   if (!info.value || backupBusy.value) return
+  latestRestore.value = !snap
   pendingRestoreSnap.value = snap
   restoreMode.value = 'merge'
   restoreDialog.value?.showModal()
@@ -363,18 +388,19 @@ function openRestoreDialog(snap: BackupSnapshot) {
 
 function closeRestoreDialog() {
   restoreDialog.value?.close()
+  latestRestore.value = false
   pendingRestoreSnap.value = null
 }
 
 async function confirmRestoreSnapshot() {
   const snap = pendingRestoreSnap.value
   const mode = restoreMode.value
-  if (!info.value || !snap || backupBusy.value) return
+  if (!info.value || (!latestRestore.value && !snap) || backupBusy.value) return
   closeRestoreDialog()
   await runBackupAction('restore', async () => {
     const res = await call<BackupRestoreResult>(
       'backup_restore',
-      backupPayload({ snapshot_id: snap.id, mode }),
+      backupPayload({ snapshot_id: snap?.id, mode }),
     )
     if (res.ok && res.result) {
       const r = res.result
@@ -619,6 +645,17 @@ function resetShortcuts() {
               </div>
             </div>
 
+            <div v-if="info.config.backup_enabled" class="row wrap" style="gap: 14px">
+              <label v-if="info.config.backup_interval_min">
+                <input type="checkbox" v-model="info.config.backup_auto_pull" />
+                本地无修改时自动拉取增量
+              </label>
+              <label>
+                <input type="checkbox" v-model="info.config.backup_on_exit" />
+                退出前备份未上传的修改
+              </label>
+            </div>
+
             <div class="row backup-mode-row">
               <span class="field-label">存储方式</span>
               <div class="switcher grow">
@@ -699,14 +736,14 @@ function resetShortcuts() {
                   <FolderOpen />选择
                 </button>
               </div>
-              <small>所有备份文件均为不可变去重块与独立压缩快照，放进任意网盘客户端同步目录均不会损坏 SQLite。</small>
+              <small>使用网盘同步目录时，请等待文件同步完成后再切换设备，避免多台设备同时写入。</small>
             </div>
 
             <div class="row">
               <span class="field-label">加密密码</span>
               <SecretInput
                 v-model="info.config.backup_password"
-                placeholder="可选：留空不加密；填写后本地 AES-256-GCM 加密上传"
+                placeholder="新备份可选 AES-256-GCM 加密，已加密的备份须填写原密码"
               />
             </div>
 
@@ -720,7 +757,7 @@ function resetShortcuts() {
                 :disabled="!!backupBusy || busy || !info.ready"
                 @click="runBackupNow(false)"
               >
-                <CloudUpload />{{ backupBusy === 'backup' ? '备份中…' : '立即备份' }}
+                <CloudUpload />{{ backupBusy === 'backup' ? '备份中…' : backupStatus?.sync_state === 'error' ? '重试备份' : '立即备份' }}
               </button>
               <button
                 v-if="backupStatus?.sync_state === 'remote_ahead'"
@@ -740,11 +777,20 @@ function resetShortcuts() {
               >
                 <GitMerge />{{ backupBusy === 'merge' ? '分析中…' : '对比并解决冲突' }}
               </button>
+              <button type="button" class="btn-secondary" :disabled="!!backupBusy || busy" @click="openRestoreDialog(null)">
+                <CloudDownload />恢复最新版本
+              </button>
+              <button type="button" class="btn-secondary" title="从云端下载最新版本并在临时目录试恢复，不修改本地库" :disabled="!!backupBusy || busy" @click="verifyBackup">
+                <Lock />{{ backupBusy === 'verify' ? '正在试恢复…' : '校验备份' }}
+              </button>
               <button type="button" class="btn-secondary" :disabled="!!backupBusy || busy" @click="loadSnapshots(false)">
                 <History />{{ backupBusy === 'list' ? '读取中…' : '历史快照' }}
               </button>
             </div>
 
+            <small v-if="(backupStatus?.running || backupBusy === 'verify') && backupStatus?.progress" role="status">
+              {{ backupStatus.progress }}
+            </small>
             <div v-if="backupFeedback" class="row wrap" style="gap: 8px; align-items: center">
               <small class="llm-test-result" :class="backupFeedback.ok ? 'ok' : 'danger'">
                 {{ backupFeedback.text }}
@@ -780,7 +826,8 @@ function resetShortcuts() {
                 本地（{{ backupStatus.dirty_count || 1 }} 项变更）与云端（{{ backupStatus.remote_newer.device || '其他设备' }}）均有新修改，自动上传已暂停。请点击「对比并解决冲突」。
               </small>
               <small v-else-if="backupStatus.sync_state === 'dirty'">
-                本地有 {{ backupStatus.dirty_count || 1 }} 项未同步变更（开启自动备份后将在停止编辑约 1 分钟后自动增量上传）。
+                本地有 {{ backupStatus.dirty_count || 1 }} 项未同步变更。
+                <span v-if="info.config.backup_enabled && info.config.backup_interval_min">停止编辑约 1 分钟后自动上传。</span>
               </small>
               <small v-else-if="backupStatus.sync_state === 'synced'">
                 已与云端保持同步，本地无未备份变更。
@@ -796,6 +843,13 @@ function resetShortcuts() {
               </small>
             </div>
 
+            <details v-if="backupStatus?.history?.length">
+              <summary>本次运行的备份记录</summary>
+              <small v-for="([at, text], index) in backupStatus.history" :key="index" style="display:block; margin:6px 0">
+                {{ formatTime(at) }} · {{ text }}
+              </small>
+            </details>
+            <small v-if="remoteSummary">{{ remoteSummary }}</small>
             <div v-if="snapshots.length" class="snapshot-list">
               <div v-for="s in snapshots" :key="s.id" class="snapshot-item row between">
                 <div class="snapshot-info">
@@ -814,7 +868,7 @@ function resetShortcuts() {
                   :disabled="!!backupBusy || busy"
                   @click="openRestoreDialog(s)"
                 >
-                  {{ backupBusy === 'restore' ? '拉取中…' : '拉取恢复' }}
+                  {{ backupBusy === 'restore' ? '恢复中…' : '恢复此快照' }}
                 </button>
               </div>
             </div>
@@ -988,11 +1042,12 @@ function resetShortcuts() {
     </template>
   </dialog>
   <dialog ref="restoreDialog" class="restore-dialog" @cancel.prevent="closeRestoreDialog">
-    <template v-if="pendingRestoreSnap">
-      <h2>选择拉取方式</h2>
-      <p class="restore-meta">
+    <template v-if="pendingRestoreSnap || latestRestore">
+      <h2>{{ latestRestore ? '恢复云端最新版本' : '恢复历史快照' }}</h2>
+      <p v-if="latestRestore" class="restore-meta">将下载最近一次全量快照，并依次应用之后的全部增量更新。</p>
+      <p v-else-if="pendingRestoreSnap" class="restore-meta">
         目标快照：<b>{{ formatTime(pendingRestoreSnap.created_at) }}</b>（{{ pendingRestoreSnap.device || '未知设备' }} ·
-        {{ pendingRestoreSnap.item_count }} 条记录）
+        {{ pendingRestoreSnap.item_count }} 条记录）。不包含该快照之后的增量更新。
       </p>
       <div class="restore-options">
         <label class="restore-option" :class="{ active: restoreMode === 'merge' }">
