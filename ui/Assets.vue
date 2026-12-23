@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssetRow from './AssetRow.vue'
 import { computed, ref } from 'vue'
 import { ChevronDown, FileCode2, FileText, Globe, Image as ImageIcon, Paperclip } from 'lucide-vue-next'
 import { call, error, type Detail } from './api'
@@ -95,13 +96,15 @@ async function toggle(a: Asset) {
     <div v-if="mode === 'snapshot'" class="assetList">
       <p class="snapshotHint">离线纯文本预览，不加载脚本、外部资源或原始排版。</p>
       <div v-for="a in htmlAssets" :key="a.id" class="assetCard open">
-        <div class="assetHead static">
-          <div class="assetTitle">
-            <Globe class="assetIcon" />
-            <span class="assetName" :title="a.name">{{ a.name }}</span>
-            <span class="assetBadge">HTML</span>
+        <AssetRow :asset="a" @notify="notify">
+          <div class="assetHead static">
+            <div class="assetTitle">
+              <Globe class="assetIcon" />
+              <span class="assetName" :title="a.name">{{ a.name }}</span>
+              <span class="assetBadge">HTML</span>
+            </div>
           </div>
-        </div>
+        </AssetRow>
         <div class="assetBody">
           <p v-if="!a.text.trim()" class="emptyText">未提取到文本，仅支持元数据检索</p>
           <pre v-else class="assetText">{{ a.text }}</pre>
@@ -116,24 +119,26 @@ async function toggle(a: Asset) {
         class="assetCard"
         :class="{ open: !!expanded[a.id], disabled: !canPreview(a) }"
       >
-        <button
-          type="button"
-          class="assetHead"
-          :disabled="!canPreview(a)"
-          :aria-expanded="!!expanded[a.id]"
-          @click="toggle(a)"
-        >
-          <div class="assetTitle">
-            <component :is="kindIcon(a.kind)" class="assetIcon" />
-            <span class="assetName" :title="a.name">{{ a.name }}</span>
-            <span class="assetBadge">{{ kindBadge(a.kind) }}</span>
-            <span v-if="!a.text.trim() && !isImage(a)" class="assetSub">未提取到文本，仅支持元数据检索</span>
-          </div>
-          <span v-if="canPreview(a)" class="assetAction">
-            {{ expanded[a.id] ? '收起' : '预览' }}
-            <ChevronDown class="chevron" :class="{ rotated: !!expanded[a.id] }" />
-          </span>
-        </button>
+        <AssetRow :asset="a" @notify="notify">
+          <button
+            type="button"
+            class="assetHead"
+            :disabled="!canPreview(a)"
+            :aria-expanded="!!expanded[a.id]"
+            @click="toggle(a)"
+          >
+            <div class="assetTitle">
+              <component :is="kindIcon(a.kind)" class="assetIcon" />
+              <span class="assetName" :title="a.name">{{ a.name }}</span>
+              <span class="assetBadge">{{ kindBadge(a.kind) }}</span>
+              <span v-if="!a.text.trim() && !isImage(a)" class="assetSub">未提取到文本，仅支持元数据检索</span>
+            </div>
+            <span v-if="canPreview(a)" class="assetAction">
+              {{ expanded[a.id] ? '收起' : '预览' }}
+              <ChevronDown class="chevron" :class="{ rotated: !!expanded[a.id] }" />
+            </span>
+          </button>
+        </AssetRow>
 
         <div v-if="expanded[a.id]" class="assetBody" :class="{ mediaBody: isImage(a) }">
           <template v-if="isImage(a)">

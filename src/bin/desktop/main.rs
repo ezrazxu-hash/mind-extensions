@@ -1043,6 +1043,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 | "select"
                 | "attach"
                 | "asset"
+                | "reveal_asset"
                 | "export"
                 | "preview_import"
                 | "import"
@@ -1229,6 +1230,31 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     with_db(&app_h, &cfg, |db| {
                         archive::attach(db, parent.as_deref(), &path)
                     })
+                })
+                .await?;
+            }
+            "reveal_asset" => {
+                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
+                let id = data["id"].as_str().ok_or(INVALID)?.to_owned();
+                let copy = data["copy"] == true;
+                let app_h = app.clone();
+                return run_blocking("READ_FAILED", move || {
+                    let path = with_db(&app_h, &cfg, |db| {
+                        if copy {
+                            archive::asset_copy(db, &id).map(Some)
+                        } else {
+                            archive::asset_source(db, &id)
+                        }
+                    })?;
+                    let Some(path) = path else {
+                        return Ok(json!(false));
+                    };
+                    std::process::Command::new("explorer.exe")
+                        .arg("/select,")
+                        .arg(path)
+                        .spawn()
+                        .map_err(|_| "EXPLORER_FAILED")?;
+                    Ok(json!(true))
                 })
                 .await?;
             }

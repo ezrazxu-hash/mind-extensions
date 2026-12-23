@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssetRow from './AssetRow.vue'
 import { computed, ref } from 'vue'
 import { ChevronDown, FileCode2, FileText, GitMerge, Globe, Image as ImageIcon, Paperclip, Sparkles } from 'lucide-vue-next'
 import { call, error, stages, titleOf, source, type Detail, type Project } from './api'
@@ -231,18 +232,20 @@ async function toggleAsset(a: Detail['assets'][number]) {
         class="projAssetCard"
         :class="{ open: !!expandedAssets[a.id] }"
       >
-        <button type="button" class="projAssetHead" @click="toggleAsset(a)">
-          <span class="projAssetTitle">
-            <component :is="kindIcon(a.kind)" class="projAssetIcon" />
-            <span class="projAssetName" :title="a.name">{{ a.name }}</span>
-            <span class="projAssetBadge">{{ kindBadge(a.kind) }}</span>
-            <small class="projAssetFrom">来自 {{ titleOf(x) }}</small>
-          </span>
-          <span v-if="a.text.trim() || isImage(a.kind)" class="projAssetAction">
-            {{ expandedAssets[a.id] ? '收起' : '预览' }}
-            <ChevronDown class="chevron" :class="{ rotated: !!expandedAssets[a.id] }" />
-          </span>
-        </button>
+        <AssetRow :asset="a" @notify="notify">
+          <button type="button" class="projAssetHead" @click="toggleAsset(a)">
+            <span class="projAssetTitle">
+              <component :is="kindIcon(a.kind)" class="projAssetIcon" />
+              <span class="projAssetName" :title="a.name">{{ a.name }}</span>
+              <span class="projAssetBadge">{{ kindBadge(a.kind) }}</span>
+              <small class="projAssetFrom">来自 {{ titleOf(x) }}</small>
+            </span>
+            <span v-if="a.text.trim() || isImage(a.kind)" class="projAssetAction">
+              {{ expandedAssets[a.id] ? '收起' : '预览' }}
+              <ChevronDown class="chevron" :class="{ rotated: !!expandedAssets[a.id] }" />
+            </span>
+          </button>
+        </AssetRow>
         <div v-if="expandedAssets[a.id]" class="projAssetBody" :class="{ media: isImage(a.kind) }">
           <template v-if="isImage(a.kind)">
             <p v-if="loadingImg[a.id]" class="muted">正在加载图片…</p>

@@ -7,6 +7,75 @@ pub fn asset(db: &Connection, id: &str) -> Result<Vec<u8>> {
         .map_err(|_| "READ_FAILED")
 }
 
+pub fn asset_source(db: &Connection, id: &str) -> Result<Option<std::path::PathBuf>> {
+    if !db
+        .table_exists(None, "asset_source_path")
+        .map_err(db_error)?
+    {
+        return Ok(None);
+    }
+    let path: Option<String> = db
+        .query_row(
+            "SELECT path FROM asset_source_path WHERE asset_id=?",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_error)?;
+    Ok(path
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_file()))
+}
+
+pub fn asset_copy(db: &Connection, id: &str) -> Result<std::path::PathBuf> {
+    let (name, kind, bytes): (String, String, Vec<u8>) = db
+        .query_row("SELECT name,kind,data FROM asset WHERE id=?", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .map_err(|_| "READ_FAILED")?;
+    // Imported names may contain paths or misleading extensions.
+    let ext = match kind.as_str() {
+        "markdown" => "md",
+        "jpeg" => "jpg",
+        "png" | "pdf" | "html" => &kind,
+        _ => return Err("UNSUPPORTED"),
+    };
+    let stem: String = Path::new(&name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " -_".contains(*c))
+        .take(48)
+        .collect();
+    let dir = std::env::temp_dir().join(format!("shinian-{}", uuid()));
+    fs::create_dir(&dir).map_err(|_| "WRITE_FAILED")?;
+    let path = dir.join(format!("附件-{stem}.{ext}"));
+    fs::write(&path, bytes).map_err(|_| "WRITE_FAILED")?;
+    Ok(path)
+}
+
+#[test]
+fn reveal_source_and_recover_missing_attachment() {
+    let db = crate::library::init_memory_db();
+    assert!(asset_source(&db, "old").unwrap().is_none());
+    let path = std::env::temp_dir().join(format!("测试 文件,{}.md", uuid()));
+    fs::write(&path, "hello").unwrap();
+    attach(&db, None, &path).unwrap();
+    let id: String = db
+        .query_row("SELECT id FROM asset", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(asset_source(&db, &id).unwrap().as_ref(), Some(&path));
+    fs::remove_file(path).unwrap();
+    assert!(asset_source(&db, &id).unwrap().is_none());
+    db.execute("UPDATE asset SET name='../a.exe'", []).unwrap();
+    let copy = asset_copy(&db, &id).unwrap();
+    assert_eq!(copy.file_name().unwrap(), "附件-a.md");
+    assert_eq!(fs::read(&copy).unwrap(), b"hello");
+    fs::remove_file(&copy).unwrap();
+    fs::remove_dir(copy.parent().unwrap()).unwrap();
+}
+
 fn extract(kind: &str, data: &[u8]) -> (String, String) {
     match kind {
         "html" => {
@@ -117,15 +186,27 @@ pub fn attach(db: &Connection, parent: Option<&str>, path: &Path) -> Result<Valu
         )
         .map_err(db_error)?;
     }
+    let asset_id = uuid();
     let n = tx
         .execute(
             "INSERT INTO asset SELECT ?,id,?,?,?,? FROM item WHERE id=? AND deleted_at IS NULL",
-            params![uuid(), name, kind, text, data, id],
+            params![asset_id, name, kind, text, data, id],
         )
         .map_err(db_error)?;
     if n == 0 {
         return Err("NOT_FOUND");
     }
+    // Keep source paths separate from the portable attachment records.
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS asset_source_path(
+        asset_id TEXT PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE, path TEXT NOT NULL)",
+    )
+    .map_err(db_error)?;
+    tx.execute(
+        "INSERT INTO asset_source_path VALUES(?,?)",
+        params![asset_id, path.to_string_lossy()],
+    )
+    .map_err(db_error)?;
     tx.commit().map_err(db_error)?;
     Ok(json!(id))
 }

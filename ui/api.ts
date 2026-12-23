@@ -197,6 +197,7 @@ const messages: Record<string, string> = {
   NOT_EMPTY: '请选择空目录',
   WRITE_FAILED: '写入失败，请检查磁盘空间及目录权限',
   READ_FAILED: '读取失败，请重试',
+  EXPLORER_FAILED: '无法打开文件资源管理器，请重试',
   LIBRARY_UNAVAILABLE: '记录库不可用，请检查路径与读写权限',
   UNSAVED: '请先处理浮窗草稿或待重试记录',
   FLASH_KEY: '选区闪存快捷键不可用，请换一个组合',
