@@ -75,10 +75,32 @@ export type ProjectDetail = {
   project: Project
   items: Detail[]
 }
+export type RelatedItem = {
+  id: string
+  title: string
+  preview: string
+  type: string
+  source: string
+  created_at: string
+}
+export function escapeHtml(s: string) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+export function highlightText(text: string, query: string) {
+  const safe = escapeHtml(text)
+  const words = query
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  if (!words.length) return safe
+  return safe.replace(new RegExp(`(${words.join('|')})`, 'gi'), '<mark class="hl">$1</mark>')
+}
 export type Info = {
   config: {
     path: string
     flash: string
+    clip?: string
     quick: string
     main: string
     retrieve: string
@@ -95,6 +117,7 @@ export type Info = {
     llm_model?: string
     llm_api_key?: string
     llm_auto_title?: boolean
+    show_review_nav?: boolean
     backup_enabled?: boolean
     backup_auto_pull?: boolean
     backup_on_exit?: boolean
@@ -172,6 +195,7 @@ const messages: Record<string, string> = {
   LIBRARY_UNAVAILABLE: '记录库不可用，请检查路径与读写权限',
   UNSAVED: '请先处理浮窗草稿或待重试记录',
   FLASH_KEY: '选区闪存快捷键不可用，请换一个组合',
+  CLIP_KEY: '保存剪贴板快捷键不可用，请换一个组合',
   QUICK_KEY: '快速浮窗快捷键不可用，请换一个组合',
   MAIN_KEY: '打开主页面快捷键不可用，请换一个组合',
   RETRIEVE_KEY: '快速调用快捷键不可用，请换一个组合',
@@ -232,20 +256,8 @@ export function reason(r: Summary) {
   return r.starred ? '重点关注' : stages[r.status]
 }
 
-export const reusableTypes = ['Prompt', '代码', '模板', '知识'] as const
-export const itemTypes = [
-  '日常任务',
-  '想法',
-  '问题',
-  '知识',
-  '参考',
-  '资料',
-  '摘录',
-  '讨论',
-  'Prompt',
-  '代码',
-  '模板',
-] as const
+export const reusableTypes = ['Prompt', '代码', '模板'] as const
+export const itemTypes = ['想法', '资料', 'Prompt', '代码', '模板'] as const
 export function assetType(r?: { type?: string }) {
   const t = String(r?.type || '').trim()
   return t.toLowerCase() === 'prompt' ? 'Prompt' : t

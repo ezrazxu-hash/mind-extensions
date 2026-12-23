@@ -49,6 +49,7 @@ import {
   day,
   defaultMethodOf,
   hasReminder,
+  highlightText,
   repeatName,
   reusableTypes,
   itemTypes,
@@ -75,6 +76,7 @@ import {
   type Project,
   type ProjectDetail,
   type MergeResult,
+  type RelatedItem,
 } from './api'
 import Brand from './Brand.vue'
 import Assets from './Assets.vue'
@@ -109,22 +111,42 @@ const bootPromise = call<Bootstrap>('bootstrap')
 const nav = [
   ['inbox', '收件箱', Inbox],
   ['all', '全部内容', Layers],
-  ['reuse', '快捷复用', List],
-  ['starred', '重点关注', Star],
   ['tasks', '待办', ListChecks],
   ['round', '周期回顾', History],
   ['reports', 'AI 报告', FileText],
-  ['archived', '归档', Archive],
   ['trash', '回收站', Trash2],
 ] as const
+const visibleNav = computed(() =>
+  nav.filter(([key]) => key !== 'round' || !!info.value?.config.show_review_nav),
+)
+const allScope = ref<'all' | 'starred' | 'reuse' | 'archived'>('all')
+function setAllScope(sc: 'all' | 'starred' | 'reuse' | 'archived') {
+  allScope.value = sc
+  rows.value = []
+  cursor.value = undefined
+  item.value = undefined
+  if (list.value) list.value.scrollTop = 0
+  load(false, '', 1)
+}
 const view = ref('inbox'),
   searching = ref(false),
   filtersOpen = ref(false),
   query = ref(''),
   app = ref(''),
   status = ref(''),
+  searchType = ref(''),
+  searchTag = ref(''),
+  searchProject = ref(''),
   days = ref(0)
-const activeFilterCount = computed(() => (app.value ? 1 : 0) + (status.value ? 1 : 0) + (days.value ? 1 : 0))
+const activeFilterCount = computed(
+  () =>
+    (app.value ? 1 : 0) +
+    (status.value ? 1 : 0) +
+    (searchType.value ? 1 : 0) +
+    (searchTag.value ? 1 : 0) +
+    (searchProject.value ? 1 : 0) +
+    (days.value ? 1 : 0),
+)
 const hasSearchCriteria = computed(() => query.value.trim().length > 0 || activeFilterCount.value > 0)
 const rows = ref<Summary[]>([]),
   item = ref<Detail>(),
@@ -270,6 +292,96 @@ async function jumpToMergedSource(sourceId: string) {
 }
 const bulkMode = ref(false)
 const bulkIds = ref<Set<string>>(new Set())
+const bulkDialog = ref<'tag' | 'type' | null>(null)
+const bulkDialogEl = ref<HTMLDialogElement>()
+const bulkTagInput = ref('')
+const bulkTypeVal = ref<string>('想法')
+function openBulkDialog(kind: 'tag' | 'type') {
+  bulkDialog.value = kind
+  nextTick(() => {
+    const dlg = bulkDialogEl.value
+    if (dlg && !dlg.open) dlg.showModal()
+  })
+}
+function closeBulkDialog() {
+  if (bulkDialogEl.value?.open) bulkDialogEl.value.close()
+  bulkDialog.value = null
+}
+const relatedItems = ref<RelatedItem[]>([])
+let relatedSeq = 0
+
+watch(
+  () => [item.value?.id, trash.value] as const,
+  async ([id, isTrash]) => {
+    const seq = ++relatedSeq
+    relatedItems.value = []
+    if (!id || isTrash || !info.value?.ready) return
+    try {
+      const res = await call<RelatedItem[]>('related', { id, limit: 3 })
+      if (seq === relatedSeq) relatedItems.value = res
+    } catch {
+      // ignore
+    }
+  },
+)
+
+async function openRelatedItem(rid: string) {
+  if (!(await leave())) return
+  await navigate('all')
+  allScope.value = 'all'
+  await load(false, rid)
+}
+
+async function runBulkAction(action: 'archive' | 'trash' | 'type' | 'add_tags', extra: Record<string, unknown> = {}) {
+  const ids = [...bulkIds.value]
+  if (!ids.length) return
+  if (action === 'trash' && !confirm(`将选中的 ${ids.length} 条记录移入回收站？之后可在回收站还原。`)) return
+  try {
+    await call('bulk_action', { action, ids, ...extra })
+    bulkMode.value = false
+    bulkIds.value = new Set()
+    closeBulkDialog()
+    bulkTagInput.value = ''
+    await load()
+    if (action === 'archive') {
+      notify(`已批量归档 ${ids.length} 条记录`, async () => {
+        await call('bulk_action', { action: 'unarchive', ids })
+        await load()
+        notify('已撤销批量归档')
+      })
+    } else if (action === 'trash') {
+      notify(`已将 ${ids.length} 条记录移入回收站`, async () => {
+        await call('bulk_action', { action: 'restore', ids })
+        await load()
+        notify('已撤销批量删除')
+      })
+    } else if (action === 'add_tags') {
+      notify(`已为 ${ids.length} 条记录添加标签`)
+    } else if (action === 'type') {
+      notify(`已修改 ${ids.length} 条记录分类`)
+    }
+  } catch (e) {
+    notify(error(e))
+  }
+}
+
+function submitBulkTags() {
+  const list = bulkTagInput.value
+    .split(/[,，]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (!list.length) return
+  void runBulkAction('add_tags', { tags: list })
+}
+
+function appendBulkTagChip(name: string) {
+  const arr = bulkTagInput.value
+    .split(/[,，]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (!arr.includes(name)) arr.push(name)
+  bulkTagInput.value = arr.join(', ')
+}
 
 const inProject = computed(() => !searching.value && view.value.startsWith('project:'))
 const activeProject = computed(() =>
@@ -411,9 +523,7 @@ async function onProjectModalDeleted(pid: string) {
 }
 const inbox = computed(() => !searching.value && view.value === 'inbox')
 const hasProgramFilter = computed(() => !searching.value && (view.value === 'inbox' || view.value === 'all'))
-const reusing = computed(() => !searching.value && view.value === 'reuse')
-const reuseType = ref(''),
-  reuseStarred = ref(false)
+const isReuseScope = computed(() => !searching.value && view.value === 'all' && allScope.value === 'reuse')
 const retrieveOpen = ref(false),
   retrieveInitialId = ref<string>()
 const promptOpen = ref(false)
@@ -545,8 +655,6 @@ function openNewPrompt() {
 }
 async function promptSaved(id: string) {
   promptOpen.value = false
-  reuseType.value = ''
-  reuseStarred.value = false
   await navigate('reuse')
   await load(false, id)
   notify('已保存 Prompt')
@@ -612,21 +720,20 @@ async function markPrompt(r: Summary) {
     notify(error(e))
   }
 }
-function setReuseFilter(type: string, starred: boolean) {
-  reuseType.value = type
-  reuseStarred.value = starred
-  list.value!.scrollTop = 0
-  load(false, '', 1)
-}
 const run = (op: string, data: unknown) => refreshAfter(call(op, data))
 function setField(action: string, value: string | number) {
   refreshAfter(changeItem(item.value!, action, { value: String(value) }))
 }
-const stageOptions: SelectOption[] = [
-  { value: 'inbox', label: '未整理', dot: '#64748b' },
-  { value: 'organized', label: '已整理', dot: '#10b981' },
-  { value: 'incubating', label: '孵化中', dot: '#f59e0b' },
-]
+const stageOptions = computed<SelectOption[]>(() => {
+  const opts: SelectOption[] = [
+    { value: 'inbox', label: '未整理', dot: '#64748b' },
+    { value: 'organized', label: '已整理', dot: '#10b981' },
+  ]
+  if (item.value?.status === 'incubating') {
+    opts.push({ value: 'incubating', label: '孵化中', dot: '#f59e0b' })
+  }
+  return opts
+})
 const typeOptions = computed<SelectOption[]>(() => {
   const reuseSet = new Set<string>(reusableTypes)
   const opts: SelectOption[] = [{ value: '', label: '未分类' }]
@@ -652,10 +759,6 @@ const programOptions = computed<SelectOption[]>(() => {
   }
   return opts
 })
-const reuseTypeOptions: SelectOption[] = [
-  { value: '', label: '全部类型' },
-  ...reusableTypes.map((t) => ({ value: t, label: t, dot: 'var(--accent)' })),
-]
 const dayOptions = [
   { value: 0, label: '不限' },
   { value: 1, label: '今天' },
@@ -664,8 +767,22 @@ const dayOptions = [
 ]
 const searchStatusOptions = [
   { value: '', label: '全部' },
-  ...Object.entries(stages).map(([value, label]) => ({ value, label })),
+  { value: 'inbox', label: '未整理' },
+  { value: 'organized', label: '已整理' },
+  { value: 'archived', label: '已归档' },
 ]
+const filterTypeOptions = computed<SelectOption[]>(() => [
+  { value: '', label: '全部分类' },
+  ...itemTypes.map((t) => ({ value: t, label: t })),
+])
+const filterTagOptions = computed<SelectOption[]>(() => [
+  { value: '', label: '全部标签' },
+  ...tags.value.map((t) => ({ value: t.id, label: '# ' + t.name })),
+])
+const filterProjectOptions = computed<SelectOption[]>(() => [
+  { value: '', label: '全部项目' },
+  ...projects.value.map((p) => ({ value: p.id, label: p.name, dot: p.color })),
+])
 const searchBar = ref<HTMLElement>()
 const filterButton = ref<HTMLButtonElement>()
 const filterPanel = ref<HTMLElement>()
@@ -768,6 +885,9 @@ function filters() {
   const f: Record<string, string> = {}
   if (app.value) f.source = app.value
   if (status.value) f.status = status.value
+  if (searchType.value) f.type = searchType.value
+  if (searchTag.value) f.tag = searchTag.value
+  if (searchProject.value) f.project = searchProject.value
   if (days.value) {
     const d = new Date()
     d.setHours(0, 0, 0, 0)
@@ -783,11 +903,11 @@ function listRequest() {
   if (searching.value) return { view: 'all', query: query.value, filters: filters() }
   if (currentTag.value) return { view: 'tag', filters: { tag: name } }
   if (reviewing.value) return { view: name, filters: { round: JSON.stringify(queue.value) } }
-  if (reusing.value) {
+  if (name === 'all') {
     const f: Record<string, string> = {}
-    if (reuseType.value) f.type = reuseType.value
-    if (reuseStarred.value) f.starred = '1'
-    return { view: 'reuse', filters: f }
+    if (allScope.value !== 'all') f.scope = allScope.value
+    if (program.value) f.source = program.value
+    return { view: 'all', filters: f }
   }
   if (hasProgramFilter.value && program.value) return { view: name, filters: { source: program.value } }
   return { view: name }
@@ -1085,7 +1205,7 @@ async function exitSearch(blur = false, keepOpen = false) {
   searching.value = false
   if (!keepOpen) filtersOpen.value = false
   query.value = ''
-  app.value = status.value = ''
+  app.value = status.value = searchType.value = searchTag.value = searchProject.value = ''
   days.value = 0
   if (blur) search.value?.blur()
   if (!wasSearching) return
@@ -1133,10 +1253,10 @@ function clearQuery() {
   search.value?.focus()
 }
 function clear() {
-  app.value = status.value = ''
+  app.value = status.value = searchType.value = searchTag.value = searchProject.value = ''
   days.value = 0
 }
-watch([app, status, days, query], async () => {
+watch([app, status, searchType, searchTag, searchProject, days, query], async () => {
   clearTimeout(timer)
   if (!hasSearchCriteria.value) {
     if (searching.value) await exitSearch(false, filtersOpen.value)
@@ -1223,14 +1343,14 @@ async function navigate(name: string) {
     rows.value = []
     item.value = undefined
   }
+  if (name === 'reuse' || name === 'starred' || name === 'archived') {
+    allScope.value = name
+    name = 'all'
+  }
   view.value = name
   program.value = ''
   bulkMode.value = false
   bulkIds.value = new Set()
-  if (name === 'reuse') {
-    reuseType.value = ''
-    reuseStarred.value = false
-  }
   document.body.classList.remove('read')
   await load(false, '', 1)
   await nextTick()
@@ -1476,9 +1596,9 @@ onMounted(async () => {
     <div class="sideScroll">
       <div id="nav">
         <button
-          v-for="[key, name, icon] in nav"
+          v-for="[key, name, icon] in visibleNav"
           :key="key"
-          :class="{ active: !searching && view === key }"
+          :class="{ active: !searching && view === key, navTrash: key === 'trash' }"
           @click="navigate(key)"
         >
           <component :is="icon" />
@@ -1524,7 +1644,6 @@ onMounted(async () => {
       </div>
     </div>
     <div class="sideFoot">
-      <button @click="exchange = true" :disabled="!!edit || !info?.ready"><Paperclip />思维存档</button>
       <button @click="navigate('settings')">
         <Gear />
         设置
@@ -1598,6 +1717,39 @@ onMounted(async () => {
           />
         </div>
         <button v-if="sourceError" @click="refreshSources">来源读取失败，点击重试</button>
+        <div class="filterGroup" role="group" aria-label="分类">
+          <span><List />分类</span>
+          <SelectMenu
+            :modelValue="searchType"
+            :options="filterTypeOptions"
+            ariaLabel="按分类筛选"
+            variant="filter"
+            :active="!!searchType"
+            @update:modelValue="searchType = String($event)"
+          />
+        </div>
+        <div class="filterGroup" role="group" aria-label="标签">
+          <span><Layers />标签</span>
+          <SelectMenu
+            :modelValue="searchTag"
+            :options="filterTagOptions"
+            ariaLabel="按标签筛选"
+            variant="filter"
+            :active="!!searchTag"
+            @update:modelValue="searchTag = String($event)"
+          />
+        </div>
+        <div v-if="projects.length" class="filterGroup" role="group" aria-label="项目">
+          <span><CircleDot />项目</span>
+          <SelectMenu
+            :modelValue="searchProject"
+            :options="filterProjectOptions"
+            ariaLabel="按项目筛选"
+            variant="filter"
+            :active="!!searchProject"
+            @update:modelValue="searchProject = String($event)"
+          />
+        </div>
         <div class="filterGroup" role="group" aria-label="时间范围">
           <span><CalendarDays />时间范围</span>
           <div class="filterOptions">
@@ -1632,6 +1784,16 @@ onMounted(async () => {
       <Bell />
       <span v-if="dueCount" class="bellDot">{{ dueCount > 99 ? '99+' : dueCount }}</span>
       <span v-else-if="upcomingCount" class="bellDot upcoming">{{ upcomingCount > 99 ? '99+' : upcomingCount }}</span>
+    </button>
+    <button
+      type="button"
+      class="outline"
+      :disabled="!info?.ready || !!edit"
+      title="导入本地原件（PNG / JPEG / HTML / PDF / MD）"
+      @click="attach()"
+    >
+      <Paperclip />
+      导入
     </button>
     <button class="primary" @click="call('quick')">
       <Plus />
@@ -1719,7 +1881,54 @@ onMounted(async () => {
     <div v-else-if="hasProgramFilter" class="listHeading inboxHeading">
       <div class="row between">
         <h2>{{ heading }}</h2>
-        <small v-if="info?.ready && !failure" aria-live="polite">{{ programCount }} 条</small>
+        <small v-if="info?.ready && !failure" aria-live="polite">{{ rows.length }}{{ cursor ? '+' : '' }} 条</small>
+      </div>
+      <div v-if="view === 'all'" class="allFilterBar">
+        <button type="button" :class="{ active: allScope === 'all' }" :disabled="!!edit" @click="setAllScope('all')">
+          全部
+        </button>
+        <button
+          type="button"
+          :class="{ active: allScope === 'starred' }"
+          :disabled="!!edit"
+          @click="setAllScope('starred')"
+        >
+          <Star />仅收藏
+        </button>
+        <button
+          type="button"
+          :class="{ active: allScope === 'reuse' }"
+          :disabled="!!edit"
+          @click="setAllScope('reuse')"
+        >
+          <List />可复用
+        </button>
+        <button
+          type="button"
+          :class="{ active: allScope === 'archived' }"
+          :disabled="!!edit"
+          @click="setAllScope('archived')"
+        >
+          <Archive />已归档
+        </button>
+        <template v-if="allScope === 'reuse'">
+          <button
+            type="button"
+            class="outline allQuickBtn"
+            :disabled="!!edit || !info?.ready"
+            @click="openNewPrompt()"
+          >
+            <Plus />新建 Prompt
+          </button>
+          <button
+            type="button"
+            class="outline"
+            :disabled="!!edit || !info?.ready"
+            @click="openRetrieve()"
+          >
+            <Search />快速调用
+          </button>
+        </template>
       </div>
       <div class="row inboxToolbar">
         <div class="row programFilter">
@@ -1749,42 +1958,6 @@ onMounted(async () => {
         </button>
       </div>
     </div>
-    <div v-else-if="reusing" class="reuseHeading">
-      <div class="row between">
-        <h2>快捷复用</h2>
-        <small>{{ rows.length }} 条</small>
-      </div>
-      <p class="muted">Prompt、代码与模板，随时复制</p>
-      <div class="reuseToolbar">
-        <div class="row reuseActions">
-          <button class="primary" :disabled="!!edit || !info?.ready" @click="openNewPrompt()">
-            <Plus />新建 Prompt
-          </button>
-          <button class="outline" :disabled="!!edit || !info?.ready" @click="openRetrieve()">
-            <Search />快速调用
-          </button>
-        </div>
-        <div class="row filters">
-          <SelectMenu
-            :modelValue="reuseType"
-            :options="reuseTypeOptions"
-            ariaLabel="类型"
-            variant="filter"
-            :active="!!reuseType"
-            :disabled="!!edit || !info?.ready"
-            @change="setReuseFilter(String($event), reuseStarred)"
-          />
-          <button
-            :class="reuseStarred ? 'active' : 'outline'"
-            :aria-pressed="reuseStarred"
-            :disabled="!!edit || !info?.ready"
-            @click="setReuseFilter(reuseType, !reuseStarred)"
-          >
-            <Star />仅收藏
-          </button>
-        </div>
-      </div>
-    </div>
     <div v-else-if="searching" class="searchHeading">
       <div class="row between listHeading">
         <div class="row searchHeadingTitle">
@@ -1795,6 +1968,9 @@ onMounted(async () => {
       </div>
       <div v-if="activeFilterCount" class="row searchFilters" :inert="!!edit">
         <button v-if="app" :title="'移除来源 ' + app" @click="app = ''"><Monitor /><span>{{ app }}</span><X /></button>
+        <button v-if="searchType" :title="'移除分类 ' + searchType" @click="searchType = ''"><List /><span>{{ searchType }}</span><X /></button>
+        <button v-if="searchTag" title="移除标签筛选" @click="searchTag = ''"><Layers /><span># {{ tags.find(t => t.id === searchTag)?.name || searchTag }}</span><X /></button>
+        <button v-if="searchProject" title="移除项目筛选" @click="searchProject = ''"><CircleDot /><span>{{ projects.find(p => p.id === searchProject)?.name || '项目' }}</span><X /></button>
         <button v-if="days" title="移除时间限制" @click="days = 0"><CalendarDays />{{ dayOptions.find(d => d.value === days)?.label }}<X /></button>
         <button v-if="status" title="移除状态限制" @click="status = ''"><CircleDot />{{ stages[status] }}<X /></button>
         <button v-if="activeFilterCount > 1" class="searchResetBtn" @click="clear">重置</button>
@@ -1851,10 +2027,9 @@ onMounted(async () => {
       <p>{{ inbox ? '该程序暂无待整理的记录' : '该程序暂无记录' }}</p>
       <button class="outline" @click="setProgram('')">查看全部程序</button>
     </div>
-    <div v-else-if="reusing && !rows.length && !loading" class="empty">
+    <div v-else-if="isReuseScope && !rows.length && !loading" class="empty">
       <p>没有匹配的可复用内容</p>
       <button class="primary" @click="openNewPrompt()"><Plus />新建 Prompt</button>
-      <button v-if="reuseType || reuseStarred" @click="setReuseFilter('', false)">清除筛选</button>
     </div>
     <div v-else-if="!rows.length" class="empty">
       <template v-if="inProject && activeProject && !loading">
@@ -1942,14 +2117,14 @@ onMounted(async () => {
         <div
           v-if="
             !reviewing &&
-            !reusing &&
+            !isReuseScope &&
             (!i || day(r.deleted_at || r.created_at) !== day(rows[i - 1].deleted_at || rows[i - 1].created_at))
           "
           class="cap"
         >
           {{ day(r.deleted_at || r.created_at) }}
         </div>
-        <div class="card" :class="{ reuseEntry: reusing, bulkItem: canBulk && bulkMode }">
+        <div class="card" :class="{ reuseEntry: isReuseScope, bulkItem: canBulk && bulkMode }">
           <input
             v-if="canBulk && bulkMode"
             type="checkbox"
@@ -1959,15 +2134,21 @@ onMounted(async () => {
           />
           <button class="item" :class="{ chosen: r.id === item?.id }" @click="canBulk && bulkMode ? toggleBulkItem(r.id) : choose(r)">
             <small v-if="reviewing" class="reason">{{ reason(r) }}</small>
-            <b>{{ titleOf(r) }}</b>
-            <span class="line" v-if="r.snippet || r.preview !== r.title">{{ r.snippet?.text || r.preview }}</span>
+            <b v-if="searching && query.trim()" v-html="highlightText(titleOf(r), query)"></b>
+            <b v-else>{{ titleOf(r) }}</b>
+            <span
+              v-if="(r.snippet || r.preview !== r.title) && searching && query.trim()"
+              class="line"
+              v-html="highlightText(r.snippet?.text || r.preview, query)"
+            ></span>
+            <span v-else-if="r.snippet || r.preview !== r.title" class="line">{{ r.snippet?.text || r.preview }}</span>
             <div v-if="projectsOfItem(r.id).length" class="cardProjects">
               <span v-for="p in projectsOfItem(r.id)" :key="p.id" class="cardProjectTag">
                 <i :style="{ background: p.color }"></i>{{ p.name }}
               </span>
             </div>
             <span class="row">
-              <small>{{ reusing ? assetType(r) + ' · ' : '' }}{{ source(r) }}</small>
+              <small>{{ isReuseScope ? assetType(r) + ' · ' : '' }}{{ source(r) }}</small>
               <span
                 v-if="r.merged_from?.length"
                 class="cardMergeBadge"
@@ -1992,7 +2173,7 @@ onMounted(async () => {
             <Star />
           </button>
           <button
-            v-if="!trash && reusing"
+            v-if="!trash && isReuseScope"
             class="copyFast"
             title="复制内容"
             @click="copyAsset(r)"
@@ -2009,7 +2190,31 @@ onMounted(async () => {
       <button v-if="cursor" :disabled="loading" @click="load(true)">加载更多</button>
       <div v-if="canBulk && bulkMode" class="bulkBar">
         <small>已选 {{ bulkIds.size }} 条</small>
-        <div class="row" style="gap: 5px">
+        <div class="row wrap" style="gap: 5px">
+          <button
+            type="button"
+            class="outline"
+            :disabled="!bulkIds.size"
+            @click="runBulkAction('archive')"
+          >
+            归档
+          </button>
+          <button
+            type="button"
+            class="outline"
+            :disabled="!bulkIds.size"
+            @click="openBulkDialog('tag')"
+          >
+            打标签
+          </button>
+          <button
+            type="button"
+            class="outline"
+            :disabled="!bulkIds.size"
+            @click="openBulkDialog('type')"
+          >
+            改分类
+          </button>
           <button
             type="button"
             class="outline"
@@ -2025,7 +2230,15 @@ onMounted(async () => {
             :title="bulkIds.size >= 2 ? '将选中记录合并为 1 条' : '至少选择 2 条记录才能合并'"
             @click="openMerge([...bulkIds])"
           >
-            <GitMerge />合并为一条
+            <GitMerge />合并
+          </button>
+          <button
+            type="button"
+            class="danger"
+            :disabled="!bulkIds.size"
+            @click="runBulkAction('trash')"
+          >
+            删除
           </button>
           <button type="button" @click="toggleBulkMode">取消</button>
         </div>
@@ -2133,27 +2346,7 @@ onMounted(async () => {
           <button title="创建待办" @click="openPlan('tasks', item)"><ListChecks />待办</button>
         </div>
         <button
-          type="button"
-          class="right wideToggleBtn"
-          :class="{ active: wideReading }"
-          :aria-pressed="wideReading"
-          :title="wideReading ? '切换为居中阅读' : '切换为全宽铺满'"
-          @click="toggleWideReading"
-        >
-          <FoldHorizontal v-if="wideReading" /><UnfoldHorizontal v-else />
-          {{ wideReading ? '居中' : '全宽' }}
-        </button>
-        <button
-          v-if="item.content.trim()"
-          :class="{ active: rawView }"
-          :aria-pressed="rawView"
-          :title="rawView ? '切换为 Markdown 渲染' : '查看纯文本原文'"
-          @click="rawView = !rawView"
-        >
-          <Eye v-if="rawView" /><Code2 v-else />
-          {{ rawView ? '预览' : '原文' }}
-        </button>
-        <button
+          class="right"
           :class="{ primary: !item.png && reusable(item) }"
           :disabled="!item.content && !item.png"
           @click="item.png ? copy(item.id, true) : reusable(item) ? copyAsset(item) : copy(item.content)"
@@ -2162,6 +2355,14 @@ onMounted(async () => {
           {{ item.png ? '复制图片' : reusable(item) ? '复制内容' : '复制' }}
         </button>
         <button v-if="!trash" :disabled="loading" @click="startEdit(item)">编辑</button>
+        <button
+          v-if="!trash && item.format !== 'image' && item.content.trim()"
+          class="aiBtn"
+          :disabled="!!aiBusy"
+          @click="runAi(item, 'summary')"
+        >
+          <Sparkles />{{ isAiBusy(item.id, 'summary') ? '总结中…' : 'AI 总结' }}
+        </button>
         <button @click="change(item, trash ? 'restore' : item.status === 'archived' ? 'unarchive' : 'archive')">
           {{ trash ? '还原' : item.status === 'archived' ? '恢复' : '归档' }}
         </button>
@@ -2229,16 +2430,6 @@ onMounted(async () => {
               :minMenuWidth="176"
               @change="setField('type', $event)"
             />
-            <SelectMenu
-              v-if="item.status !== 'archived'"
-              :modelValue="item.status"
-              :options="stageOptions"
-              ariaLabel="整理状态"
-              title="切换整理状态"
-              variant="prop"
-              :minMenuWidth="148"
-              @change="setField('stage', $event)"
-            />
             <span class="propSep" aria-hidden="true"></span>
             <button
               v-for="p in projectsOfItem(item.id)"
@@ -2258,32 +2449,7 @@ onMounted(async () => {
               ＋ 项目
             </button>
             <button v-for="t in item.tags" :key="t" class="pill tagChip" @click="tagPanel = true"># {{ t }}</button>
-            <button class="addTagBtn" @click="tagPanel = true">＋ 添加标签</button>
-          </div>
-          <div class="row wrap detailActions">
-            <button v-if="!reviewing && item.status !== 'archived'" @click="planning = !planning">
-              <History />{{
-                item.next_review
-                  ? '下次回顾 · ' + item.next_review
-                  : item.next_review === null
-                    ? '重新安排回顾'
-                    : '安排回顾'
-              }}
-            </button>
-            <button @click="openMerge([item.id], { openAdd: true })" title="与其他记录合并为一条">
-              <GitMerge />合并
-            </button>
-            <button @click="attach(item.id)"><Paperclip />添加原件</button>
-            <button @click="exportItems(item.id)"><Download />导出</button>
-            <template v-if="item.format !== 'image' && item.content.trim()">
-              <span class="actionSep" aria-hidden="true"></span>
-              <button class="aiBtn" :disabled="!!aiBusy" @click="runAi(item, 'title')">
-                <Sparkles />{{ isAiBusy(item.id, 'title') ? '生成标题中…' : 'AI 重拟标题' }}
-              </button>
-              <button class="aiBtn" :disabled="!!aiBusy" @click="runAi(item, 'summary')">
-                <Sparkles />{{ isAiBusy(item.id, 'summary') ? '生成总结中…' : item.summary ? 'AI 重新总结' : 'AI 总结' }}
-              </button>
-            </template>
+            <button class="addTagBtn" @click="tagPanel = true">＋ 标签</button>
           </div>
         </template>
       </div>
@@ -2368,12 +2534,22 @@ onMounted(async () => {
       <Assets :key="item.id" :item="item" @notify="notify">
         <img v-if="item.png" :src="'data:image/png;base64,' + item.png" :alt="item.content" style="max-width: 100%" />
         <template v-if="item.content">
-          <div v-if="rawView" :class="reusable(item) ? 'reuseBody' : 'body'">{{ item.content }}</div>
+          <div
+            v-if="rawView"
+            :class="[reusable(item) ? 'reuseBody' : 'body', !trash && 'bodyEditable']"
+            title="双击正文快速编辑"
+            @dblclick="!trash && startEdit(item)"
+          >
+            {{ item.content }}
+          </div>
           <div
             v-else
             class="markdown"
+            :class="{ bodyEditable: !trash }"
+            title="双击正文快速编辑"
             v-html="renderedMarkdown"
             @click="handleMarkdownClick($event, notify)"
+            @dblclick="!trash && startEdit(item)"
           ></div>
         </template>
         <p v-if="!item.content && item.assets.length" class="meta">可编辑补充正文，或查看原始快照和附件。</p>
@@ -2400,10 +2576,25 @@ onMounted(async () => {
       >
         <template v-if="item.context[key]">{{ title }}　{{ item.context[key] }}</template>
       </p>
-      <footer>
-        <small>{{ item.id }}</small>
-        <button @click="copy(item.id)">复制 ID</button>
-      </footer>
+      <div v-if="!trash && relatedItems.length" class="relatedSection">
+        <div class="relatedHead"><Sparkles />相关历史记录 · {{ relatedItems.length }} 条</div>
+        <div class="relatedGrid">
+          <button
+            v-for="rel in relatedItems"
+            :key="rel.id"
+            type="button"
+            class="relatedCard"
+            @click="openRelatedItem(rel.id)"
+          >
+            <b>{{ rel.title }}</b>
+            <small>{{ rel.preview }}</small>
+            <span class="row" style="gap: 5px; margin-top: 2px">
+              <span class="pill tag">{{ rel.type || '未分类' }}</span>
+              <small v-if="rel.source">{{ rel.source }}</small>
+            </span>
+          </button>
+        </div>
+      </div>
     </template>
     </div>
   </article>
@@ -2456,6 +2647,29 @@ onMounted(async () => {
           >
             <GitMerge />与其他记录合并…
           </button>
+          <button class="full" @click="menu?.close(); attach(target.id)">
+            <Paperclip />添加原件附件
+          </button>
+          <button class="full" @click="menu?.close(); exportItems(target.id)">
+            <Download />导出单条记录
+          </button>
+          <button
+            v-if="!reviewing && target.status !== 'archived' && target.id === item?.id"
+            class="full"
+            @click="menu?.close(); planning = !planning"
+          >
+            <History />{{ item.next_review ? '调整回顾 · ' + item.next_review : '安排回顾' }}
+          </button>
+          <button
+            v-if="target.id === item?.id && item.content.trim()"
+            class="full"
+            @click="menu?.close(); rawView = !rawView"
+          >
+            <Eye v-if="rawView" /><Code2 v-else />{{ rawView ? '切换 Markdown 预览' : '查看纯文本原文' }}
+          </button>
+          <button v-if="target.id === item?.id" class="full" @click="menu?.close(); toggleWideReading()">
+            <FoldHorizontal v-if="wideReading" /><UnfoldHorizontal v-else />{{ wideReading ? '切换居中阅读' : '切换全宽阅读' }}
+          </button>
           <button
             v-if="target.format !== 'image'"
             class="full"
@@ -2471,6 +2685,9 @@ onMounted(async () => {
             @click="runAi(target, 'summary')"
           >
             <Sparkles />AI 生成总结
+          </button>
+          <button class="full" @click="menu?.close(); copy(target.id)">
+            <Copy />复制记录 ID
           </button>
         </template>
         <button
@@ -2579,10 +2796,44 @@ onMounted(async () => {
     @changed="load()"
   />
   <PromptDialog v-if="promptOpen" @close="promptOpen = false" @saved="promptSaved" />
+  <dialog
+    ref="bulkDialogEl"
+    class="bulkModal"
+    @cancel.prevent="closeBulkDialog"
+    @click.self="closeBulkDialog"
+  >
+    <form v-if="bulkDialog === 'tag'" @submit.prevent="submitBulkTags">
+      <h2>为 {{ bulkIds.size }} 条记录批量打标签</h2>
+      <label>输入标签（用逗号分隔，或点选已有标签）</label>
+      <input v-model="bulkTagInput" autofocus placeholder="例如：架构设计, 待整理" />
+      <div v-if="tags.length" class="row wrap bulkTagChips">
+        <button v-for="t in tags" :key="t.id" type="button" class="pill tag" @click="appendBulkTagChip(t.name)">
+          # {{ t.name }}
+        </button>
+      </div>
+      <footer>
+        <button type="button" @click="closeBulkDialog">取消</button>
+        <button type="submit" class="primary" :disabled="!bulkTagInput.trim()">批量应用</button>
+      </footer>
+    </form>
+    <form v-else-if="bulkDialog === 'type'" @submit.prevent="runBulkAction('type', { value: bulkTypeVal })">
+      <h2>批量修改 {{ bulkIds.size }} 条记录分类</h2>
+      <label>目标分类</label>
+      <select v-model="bulkTypeVal">
+        <option v-for="t in itemTypes" :key="t" :value="t">{{ t }}</option>
+        <option value="">清空分类</option>
+      </select>
+      <footer>
+        <button type="button" @click="closeBulkDialog">取消</button>
+        <button type="submit" class="primary">确认修改</button>
+      </footer>
+    </form>
+  </dialog>
   <Settings
     v-if="panel"
     :retry="panel === 'retry'"
     :initialTab="settingsTab"
+    @openExchange="panel = ''; exchange = true"
     @close=";(settingsTab = undefined), init()"
   />
   <div id="toast" v-if="message">

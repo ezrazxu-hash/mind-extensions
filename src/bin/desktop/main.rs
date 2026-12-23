@@ -95,7 +95,7 @@ fn window(app: &AppHandle, name: &str) -> WebviewWindow {
         "quick" => WebviewWindowBuilder::new(app, "quick", url)
             .title("快速输入")
             .visible(false)
-            .inner_size(560.0, 365.0)
+            .inner_size(580.0, 420.0)
             .resizable(false)
             .always_on_top(true)
             .skip_taskbar(true)
@@ -336,36 +336,52 @@ fn validate_shortcuts(
 }
 fn check_shortcuts(app: &AppHandle, data: &Value) -> Result<Value> {
     let flash = data["flash"].as_str().ok_or(INVALID)?;
+    let clip = data["clip"].as_str().unwrap_or("");
     let quick = data["quick"].as_str().ok_or(INVALID)?;
     let main = data["main"].as_str().ok_or(INVALID)?;
     let retrieve = data["retrieve"].as_str().unwrap_or("Ctrl+Alt+K");
     let keys = app.global_shortcut();
-    Ok(validate_shortcuts(
-        &[
-            ("flash", "选区闪存", flash),
-            ("quick", "快速浮窗", quick),
-            ("main", "打开主页面", main),
-            ("retrieve", "快速调用", retrieve),
-        ],
-        |sc| {
-            if keys.is_registered(sc) {
-                return true;
-            }
-            if keys.register(sc).is_ok() {
-                let _ = keys.unregister(sc);
-                true
-            } else {
-                false
-            }
-        },
-    ))
+    let mut entries: Vec<(&str, &str, &str)> = vec![
+        ("flash", "选区闪存", flash),
+        ("quick", "快速浮窗", quick),
+        ("main", "打开主页面", main),
+        ("retrieve", "快速调用", retrieve),
+    ];
+    if !clip.trim().is_empty() {
+        entries.push(("clip", "保存剪贴板", clip));
+    }
+    let mut res = validate_shortcuts(&entries, |sc| {
+        if keys.is_registered(sc) {
+            return true;
+        }
+        if keys.register(sc).is_ok() {
+            let _ = keys.unregister(sc);
+            true
+        } else {
+            false
+        }
+    });
+    if clip.trim().is_empty() {
+        if let Some(obj) = res.as_object_mut() {
+            obj.insert("clip".into(), Value::String(String::new()));
+        }
+    }
+    Ok(res)
 }
 fn shortcuts(app: &AppHandle, c: &Settings) -> Result<()> {
     let flash = c.flash.parse::<Shortcut>().map_err(|_| "FLASH_KEY")?;
     let quick = c.quick.parse::<Shortcut>().map_err(|_| "QUICK_KEY")?;
     let main = c.main.parse::<Shortcut>().map_err(|_| "MAIN_KEY")?;
     let retrieve = c.retrieve.parse::<Shortcut>().map_err(|_| "RETRIEVE_KEY")?;
-    let all = [flash, quick, main, retrieve];
+    let clip = if c.clip.trim().is_empty() {
+        None
+    } else {
+        Some(c.clip.parse::<Shortcut>().map_err(|_| "CLIP_KEY")?)
+    };
+    let mut all = vec![flash, quick, main, retrieve];
+    if let Some(sc) = clip {
+        all.push(sc);
+    }
     for i in 0..all.len() {
         for j in (i + 1)..all.len() {
             if all[i] == all[j] {
@@ -374,19 +390,22 @@ fn shortcuts(app: &AppHandle, c: &Settings) -> Result<()> {
         }
     }
     // Our simulated copy must never trigger a second global shortcut.
-    for key in all {
-        if is_copy_key(key) {
+    for key in &all {
+        if is_copy_key(*key) {
             return Err("COPY_KEY");
         }
     }
     let keys = app.global_shortcut();
     keys.unregister_all().map_err(|_| "SHORTCUT")?;
-    let bindings: [(Shortcut, &'static str, &'static str); 4] = [
+    let mut bindings: Vec<(Shortcut, &'static str, &'static str)> = vec![
         (flash, "selection", "FLASH_KEY"),
         (quick, "quick", "QUICK_KEY"),
         (main, "main", "MAIN_KEY"),
         (retrieve, "retrieve", "RETRIEVE_KEY"),
     ];
+    if let Some(sc) = clip {
+        bindings.push((sc, "clipboard", "CLIP_KEY"));
+    }
     for (shortcut, action, err) in bindings {
         keys.on_shortcut(shortcut, move |a, _, e| {
             if e.state == ShortcutState::Pressed {
@@ -1225,16 +1244,51 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
     if window.label() == "quick" {
         let target = s.target;
         match op.as_str() {
+            "projects" => {
+                let cfg = s.config.clone();
+                drop(s);
+                return with_db(app, &cfg, |db| projects::list_projects(db));
+            }
             "save" => {
                 if s.config.source && data["keep"] == true {
                     if let Some(name) = &s.source {
                         data["source"] = json!({"app":name})
                     }
                 }
-                data.as_object_mut().ok_or(INVALID)?.remove("keep");
+                let obj = data.as_object_mut().ok_or(INVALID)?;
+                obj.remove("keep");
+                let project_id = obj
+                    .remove("project_id")
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .filter(|s| !s.trim().is_empty());
+                let png_bytes = match obj.remove("png").and_then(|v| v.as_str().map(str::to_owned)) {
+                    Some(b64) if !b64.trim().is_empty() => {
+                        Some(STANDARD.decode(b64.trim()).map_err(|_| INVALID)?)
+                    }
+                    _ => None,
+                };
+                if png_bytes.is_some()
+                    && obj
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .map_or(true, |s| s.trim().is_empty())
+                {
+                    obj.insert("content".into(), json!("图片"));
+                }
                 let cfg = s.config.clone();
                 drop(s);
-                with_db(app, &cfg, |db| capture(db, "quick", data))?;
+                let saved = with_db(app, &cfg, |db| {
+                    let res = capture_with_image(db, "quick", data, png_bytes.as_deref())?;
+                    if let (Some(pid), Some(iid)) = (project_id.as_deref(), res["id"].as_str()) {
+                        let _ = projects::add_items(db, &json!({ "project_id": pid, "item_ids": [iid] }));
+                    }
+                    Ok(res)
+                })?;
+                if png_bytes.is_none() {
+                    if let Some(id) = saved["id"].as_str() {
+                        llm_worker::enqueue_if_active(&cfg, id);
+                    }
+                }
                 state.lock().unwrap_or_else(|e| e.into_inner()).draft = false;
                 let _ = app.emit_to("main", "refresh", ());
                 toast(app, "已保存到收件箱");
@@ -1282,7 +1336,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 });
                 return Ok(Value::Null);
             }
-            "list" => return with_db(app, &cfg, |db| list(db, "reuse", &data["params"])),
+            "list" => {
+                let view = match data["view"].as_str() {
+                    Some("all") => "all",
+                    _ => "reuse",
+                };
+                return with_db(app, &cfg, |db| list(db, view, &data["params"]));
+            }
             "get" => {
                 let id = data["id"].as_str().ok_or(INVALID)?;
                 return with_db(app, &cfg, |db| get(db, id, false));
@@ -1544,10 +1604,17 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             }
             let changed = (
                 next.flash.as_str(),
+                next.clip.as_str(),
                 next.quick.as_str(),
                 next.main.as_str(),
                 next.retrieve.as_str(),
-            ) != (&old.flash, &old.quick, &old.main, &old.retrieve);
+            ) != (
+                &old.flash,
+                &old.clip,
+                &old.quick,
+                &old.main,
+                &old.retrieve,
+            );
             if let Err(e) = (if changed {
                 shortcuts(app, &next)
             } else {
@@ -1654,6 +1721,12 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     Ok(Value::Null)
                 }
                 "create" => capture(db, "manual", data),
+                "related" => {
+                    let id = data["id"].as_str().ok_or(INVALID)?;
+                    let limit = data["limit"].as_u64().unwrap_or(3).min(10) as usize;
+                    related_items(db, id, limit)
+                }
+                "bulk_action" => bulk_action(db, &data),
                 "change" => {
                     change(db, &data)?;
                     Ok(Value::Null)

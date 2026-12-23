@@ -6,6 +6,9 @@ import {
   call,
   changeItem,
   error,
+  highlightText,
+  itemTypes,
+  reusable,
   reusableTypes,
   titleOf,
   type Detail,
@@ -33,6 +36,7 @@ const emit = defineEmits<{
 const searchInput = ref<HTMLInputElement>()
 const resultsEl = ref<HTMLElement>()
 const query = ref('')
+const scope = ref<'reuse' | 'all'>('reuse')
 const activeType = ref<string>('全部')
 const onlyFav = ref(false)
 const items = ref<Summary[]>([])
@@ -42,20 +46,31 @@ const preview = ref<Detail>()
 const err = ref('')
 const loading = ref(false)
 
+const typeChoices = computed(() => (scope.value === 'all' ? itemTypes : reusableTypes))
+
 async function loadAll(preferredId?: string) {
   loading.value = true
   err.value = ''
   try {
     const collected: Summary[] = []
     let cursor: string | undefined
-    for (let i = 0; i < 20; i++) {
+    const maxPages = scope.value === 'all' ? 10 : 20
+    for (let i = 0; i < maxPages; i++) {
       const page = await call<Page>('list', {
-        view: 'reuse',
+        view: scope.value,
         params: { limit: 100, cursor },
       })
       collected.push(...page.items)
       cursor = page.next_cursor
       if (!cursor) break
+    }
+    if (scope.value === 'all') {
+      collected.sort(
+        (a, b) =>
+          Number(reusable(b)) - Number(reusable(a)) ||
+          Number(!!b.starred) - Number(!!a.starred) ||
+          b.created_at.localeCompare(a.created_at),
+      )
     }
     items.value = collected
     if (preferredId) selectedId.value = preferredId
@@ -65,6 +80,15 @@ async function loadAll(preferredId?: string) {
   } finally {
     loading.value = false
   }
+}
+
+async function setScope(next: 'reuse' | 'all') {
+  if (scope.value === next) return
+  scope.value = next
+  activeType.value = '全部'
+  selectedId.value = null
+  await loadAll()
+  searchInput.value?.focus()
 }
 
 const filtered = computed(() => {
@@ -197,42 +221,52 @@ defineExpose({
         ref="searchInput"
         v-model="query"
         autocomplete="off"
-        placeholder="搜索 Prompt、代码、模板、知识…"
-        aria-label="搜索可复用内容"
+        placeholder="搜索 Prompt、代码、模板，或切换搜索全部内容…"
+        aria-label="快速调用搜索"
       />
       <kbd>Esc</kbd>
     </div>
-    <button type="button" class="rqNewBtn outline" @click="emit('newPrompt')"><Plus />新建</button>
+    <button type="button" class="rqNewBtn outline" @click="emit('newPrompt')"><Plus />新建 Prompt</button>
   </div>
   <div class="rqToolRow">
-    <div class="rqFilters">
-      <button
-        v-for="t in ['全部', ...reusableTypes]"
-        :key="t"
-        type="button"
-        :class="activeType === t ? 'active' : 'outline'"
-        :aria-pressed="activeType === t"
-        @click="
-          activeType = t;
-          selectedId = null;
-          searchInput?.focus()
-        "
-      >
-        {{ t }}
-      </button>
-      <button
-        type="button"
-        :class="onlyFav ? 'active' : 'outline'"
-        :aria-pressed="onlyFav"
-        @click="
-          onlyFav = !onlyFav;
-          searchInput?.focus()
-        "
-      >
-        <Star />仅收藏
-      </button>
+    <div class="row wrap" style="gap: 8px">
+      <div class="rqScopeSwitch" role="tablist" aria-label="检索范围">
+        <button type="button" role="tab" :aria-selected="scope === 'reuse'" :class="{ active: scope === 'reuse' }" @click="setScope('reuse')">
+          仅可复用
+        </button>
+        <button type="button" role="tab" :aria-selected="scope === 'all'" :class="{ active: scope === 'all' }" @click="setScope('all')">
+          全部内容
+        </button>
+      </div>
+      <div class="rqFilters">
+        <button
+          v-for="t in ['全部', ...typeChoices]"
+          :key="t"
+          type="button"
+          :class="activeType === t ? 'active' : 'outline'"
+          :aria-pressed="activeType === t"
+          @click="
+            activeType = t;
+            selectedId = null;
+            searchInput?.focus()
+          "
+        >
+          {{ t }}
+        </button>
+        <button
+          type="button"
+          :class="onlyFav ? 'active' : 'outline'"
+          :aria-pressed="onlyFav"
+          @click="
+            onlyFav = !onlyFav;
+            searchInput?.focus()
+          "
+        >
+          <Star />仅收藏
+        </button>
+      </div>
     </div>
-    <small class="rqMetaCount">{{ filtered.length }} 条 · {{ query.trim() ? '搜索结果' : '收藏优先' }}</small>
+    <small class="rqMetaCount">{{ filtered.length }} 条 · {{ scope === 'all' ? '全库范围' : '可复用优先' }}</small>
   </div>
   <div class="rqLayout">
     <div id="rqResults" ref="resultsEl" role="list" aria-label="搜索结果">
@@ -249,8 +283,9 @@ defineExpose({
             "
             @dblclick="triggerApply(x.id, canPaste)"
           >
-            <b>{{ titleOf(x) }}</b>
-            <small>{{ assetType(x) }}{{ x.tags.length ? ' · ' + x.tags.join(' · ') : '' }}</small>
+            <b v-if="query.trim()" v-html="highlightText(titleOf(x), query)"></b>
+            <b v-else>{{ titleOf(x) }}</b>
+            <small>{{ assetType(x) || '未分类' }}{{ x.tags.length ? ' · ' + x.tags.join(' · ') : '' }}</small>
           </button>
           <button
             type="button"

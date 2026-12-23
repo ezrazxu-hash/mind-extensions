@@ -39,8 +39,8 @@ import {
 } from './api'
 const confirm = window.confirm.bind(window)
 const props = defineProps<{ retry: boolean; initialTab?: 'library' | 'backup' | 'reminder' | 'shortcuts' | 'llm' | 'agent' }>()
-const emit = defineEmits<{ close: [] }>()
-type ShortcutKey = 'main' | 'flash' | 'quick' | 'retrieve'
+const emit = defineEmits<{ close: []; openExchange: [] }>()
+type ShortcutKey = 'main' | 'flash' | 'clip' | 'quick' | 'retrieve'
 type SettingsTab = 'library' | 'backup' | 'reminder' | 'shortcuts' | 'llm' | 'agent'
 const tabs: { key: SettingsTab; label: string }[] = [
   { key: 'library', label: '本地库' },
@@ -50,9 +50,10 @@ const tabs: { key: SettingsTab; label: string }[] = [
   { key: 'llm', label: 'LLM' },
   { key: 'agent', label: 'Agent' },
 ]
-const shortcutItems: { key: ShortcutKey; label: string }[] = [
+const shortcutItems: { key: ShortcutKey; label: string; optional?: boolean }[] = [
   { key: 'main', label: '打开主页面' },
   { key: 'flash', label: '选区闪存' },
+  { key: 'clip', label: '保存剪贴板', optional: true },
   { key: 'quick', label: '快速浮窗' },
   { key: 'retrieve', label: '快速调用' },
 ]
@@ -61,7 +62,7 @@ const dialog = ref<HTMLDialogElement>(),
   tab = ref<SettingsTab>(props.initialTab || 'library'),
   message = ref(''),
   busy = ref(false),
-  conflicts = ref<Record<ShortcutKey, string>>({ main: '', flash: '', quick: '', retrieve: '' }),
+  conflicts = ref<Record<ShortcutKey, string>>({ main: '', flash: '', clip: '', quick: '', retrieve: '' }),
   showLlmAdvanced = ref(false),
   testingLlm = ref(false),
   llmTest = ref<{ ok: boolean; text: string } | null>(null),
@@ -98,9 +99,15 @@ onMounted(async () => {
 async function checkShortcuts() {
   if (!info.value || props.retry) return
   const seq = ++checkSeq
-  const { flash, quick, main, retrieve } = info.value.config
+  const { flash, clip, quick, main, retrieve } = info.value.config
   try {
-    const res = await call<Record<ShortcutKey, string>>('check_shortcuts', { flash, quick, main, retrieve })
+    const res = await call<Record<ShortcutKey, string>>('check_shortcuts', {
+      flash,
+      clip: clip || '',
+      quick,
+      main,
+      retrieve,
+    })
     if (seq === checkSeq) conflicts.value = res
   } catch {
     // ignore transient check failure
@@ -519,6 +526,11 @@ async function run(op: string, data: unknown = {}) {
 function record(e: KeyboardEvent, k: ShortcutKey) {
   if (e.key === 'Tab') return
   e.preventDefault()
+  if (k === 'clip' && (e.key === 'Backspace' || e.key === 'Delete')) {
+    info.value!.config.clip = ''
+    void checkShortcuts()
+    return
+  }
   if (!(e.ctrlKey || e.altKey || e.metaKey) || !e.code.match(/^(Key|Digit|F\d)/)) return
   info.value!.config[k] = [
     e.ctrlKey && 'Ctrl',
@@ -535,10 +547,23 @@ function resetShortcuts() {
   Object.assign(info.value!.config, {
     main: 'Ctrl+Alt+M',
     flash: 'Ctrl+Alt+C',
+    clip: '',
     quick: 'Ctrl+Alt+I',
     retrieve: 'Ctrl+Alt+K',
   })
   void checkShortcuts()
+}
+const mcpConfigJson = computed(() => {
+  const cliPath = info.value?.cli || 'shinian.exe'
+  return JSON.stringify({ mcpServers: { shinian: { command: cliPath, args: ['mcp'] } } }, null, 2)
+})
+async function copyMcpConfig() {
+  try {
+    await call('copy', { text: mcpConfigJson.value })
+    message.value = '已复制 MCP 配置 JSON'
+  } catch (e) {
+    message.value = error(e)
+  }
 }
 </script>
 <template>
@@ -619,8 +644,17 @@ function resetShortcuts() {
               >
                 <FolderSync />迁移
               </button>
+              <button
+                v-if="info.ready"
+                type="button"
+                class="btn-secondary"
+                :disabled="busy"
+                @click="emit('openExchange')"
+              >
+                导入 / 导出存档包…
+              </button>
             </div>
-            <small>记录以明文保存。新建或迁移请选择空目录，避免使用共享位置。</small>
+            <small>记录以明文保存。新建或迁移请选择空目录，避免使用共享位置。整库存档包导入导出已整合至此。</small>
           </template>
 
           <template v-else-if="tab === 'backup'">
@@ -893,6 +927,10 @@ function resetShortcuts() {
             <div v-if="info.config.bark_enabled" class="row">
               <input v-model="info.config.bark_url" placeholder="https://api.day.app/你的Key" />
             </div>
+            <label>
+              <input type="checkbox" v-model="info.config.show_review_nav" />
+              在侧边栏显示「周期回顾」入口（默认隐藏，减少复盘压迫感）
+            </label>
             <div class="row">
               回顾提示
               <select v-model="info.config.review">
@@ -920,7 +958,8 @@ function resetShortcuts() {
                   <input
                     readonly
                     :class="{ conflict: !!conflicts[item.key] }"
-                    :value="info.config[item.key]"
+                    :value="info.config[item.key] || ''"
+                    :placeholder="item.optional ? '未设置（点击录制，退格清空）' : ''"
                     @keydown="record($event, item.key)"
                   />
                 </div>
@@ -1027,7 +1066,15 @@ function resetShortcuts() {
                 允许读取历史记录
               </label>
             </div>
-            <small>撤销权限无法收回已分享的内容。示例用 shinian capture 从标准输入接收</small>
+            <div class="mcp-card">
+              <div class="row between">
+                <b>MCP Server（推荐 · Cursor / Claude / Antigravity 原生接入）</b>
+                <button type="button" class="btn-secondary btn-sm" @click="copyMcpConfig">复制配置</button>
+              </div>
+              <small>复用上方读写权限，通过 stdio 暴露 capture / search / list_inbox / get_item 工具。</small>
+              <pre>{{ mcpConfigJson }}</pre>
+            </div>
+            <small>仍兼容原有 CLI（stdin JSON）：shinian capture</small>
             <pre>{"request_id":"req-042","content":"共享登录"}</pre>
           </template>
         </div>

@@ -39,7 +39,7 @@ const schedules = ref<ReportSchedules>({
     time: '18:30',
     weekday: 5,
     month_day: 'last',
-    types: ['日常任务'],
+    types: ['资料'],
     include_done_tasks: true,
     auto_save_note: false,
     push_bark: false,
@@ -49,7 +49,7 @@ const schedules = ref<ReportSchedules>({
     time: '17:30',
     weekday: 5,
     month_day: 'last',
-    types: ['日常任务', '问题'],
+    types: ['资料', '想法'],
     include_done_tasks: true,
     auto_save_note: true,
     push_bark: false,
@@ -59,7 +59,7 @@ const schedules = ref<ReportSchedules>({
     time: '18:00',
     weekday: 5,
     month_day: 'last',
-    types: ['日常任务', '知识', '参考', '想法'],
+    types: ['资料', '想法', '代码', '模板'],
     include_done_tasks: true,
     auto_save_note: true,
     push_bark: false,
@@ -78,7 +78,7 @@ const manualDialog = ref<HTMLDialogElement>()
 const mPeriod = ref<ReportPeriod>('weekly')
 const mFrom = ref(localDay(-6))
 const mTo = ref(localDay(0))
-const mTypes = ref<string[]>(['日常任务'])
+const mTypes = ref<string[]>(['资料', '想法'])
 const mTag = ref('')
 const mDone = ref(true)
 const mInst = ref('')
@@ -242,7 +242,7 @@ async function openManualModal() {
   const [f, t] = periodDefaultRange('weekly')
   mFrom.value = f
   mTo.value = t
-  mTypes.value = ['日常任务']
+  mTypes.value = ['资料', '想法']
   mTag.value = ''
   mDone.value = true
   mInst.value = ''

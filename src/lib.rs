@@ -105,6 +105,15 @@ pub fn capture(db: &mut Connection, channel: &str, v: Value) -> Result<Value> {
     save(db, channel, v, None)
 }
 
+pub fn capture_with_image(
+    db: &mut Connection,
+    channel: &str,
+    v: Value,
+    png: Option<&[u8]>,
+) -> Result<Value> {
+    save(db, channel, v, png)
+}
+
 pub fn flash(db: &mut Connection, v: Value, png: Option<&[u8]>) -> Result<Value> {
     save(db, "flash", v, png)
 }
@@ -405,6 +414,272 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
 }
 pub use search::{all_sources, inbox_sources, list, sources};
 
+pub fn related_items(db: &Connection, id: &str, limit: usize) -> Result<Value> {
+    let cur = get(db, id, false)?;
+    let cur_tags: std::collections::HashSet<String> = cur["tags"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.to_ascii_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
+    let cur_type = cur["type"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let cur_projects: std::collections::HashSet<String> = {
+        let mut ps = db
+            .prepare("SELECT project_id FROM project_item WHERE item_id=?1")
+            .map_err(|_| "READ_FAILED")?;
+        let rows = ps
+            .query_map([id], |r| r.get::<_, String>(0))
+            .map_err(|_| "READ_FAILED")?;
+        rows.filter_map(std::result::Result::ok).collect()
+    };
+    let seed_text = format!(
+        "{} {}",
+        cur["title"].as_str().unwrap_or(""),
+        cur["content"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(200)
+            .collect::<String>()
+    )
+    .to_ascii_lowercase();
+    let cur_words: Vec<String> = seed_text
+        .split(|c: char| !c.is_alphanumeric() && !('\u{4e00}'..='\u{9fff}').contains(&c))
+        .filter(|w| w.chars().count() >= 2)
+        .take(16)
+        .map(str::to_owned)
+        .collect();
+
+    let mut stmt = db
+        .prepare(
+            "SELECT r.id, r.body, r.created_at, r.tags,
+                    coalesce((SELECT json_group_array(project_id) FROM project_item pi WHERE pi.item_id=r.id),'[]')
+             FROM records r
+             WHERE r.deleted_at IS NULL AND r.id != ?1
+             ORDER BY r.created_at DESC
+             LIMIT 250",
+        )
+        .map_err(|_| "READ_FAILED")?;
+    let rows = stmt
+        .query_map([id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .map_err(|_| "READ_FAILED")?;
+
+    let mut scored: Vec<(i32, String, Value)> = Vec::new();
+    for row in rows {
+        let (rid, body_raw, created_at, tags_raw, proj_raw) = row.map_err(|_| "READ_FAILED")?;
+        let body: Value = serde_json::from_str(&body_raw).unwrap_or_else(|_| json!({}));
+        let rtags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+        let rprojs: Vec<String> = serde_json::from_str(&proj_raw).unwrap_or_default();
+        let mut score = 0i32;
+        for t in &rtags {
+            if cur_tags.contains(&t.to_ascii_lowercase()) {
+                score += 40;
+            }
+        }
+        for p in &rprojs {
+            if cur_projects.contains(p) {
+                score += 30;
+            }
+        }
+        let rtype = body["type"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if !cur_type.is_empty() && cur_type == rtype {
+            score += 10;
+        }
+        let title_str = body["title"].as_str().unwrap_or("");
+        let content_str = body["content"].as_str().unwrap_or("");
+        let hay = format!(
+            "{} {}",
+            title_str,
+            content_str.chars().take(240).collect::<String>()
+        )
+        .to_ascii_lowercase();
+        let mut word_hits = 0;
+        for w in &cur_words {
+            if hay.contains(w) {
+                word_hits += 1;
+                if word_hits >= 3 {
+                    break;
+                }
+            }
+        }
+        score += word_hits * 15;
+        if score >= 30 {
+            let preview: String = body["summary"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(content_str)
+                .trim()
+                .chars()
+                .take(100)
+                .collect();
+            let title_display = if !title_str.trim().is_empty() {
+                title_str.trim().to_owned()
+            } else {
+                content_str
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or("无标题")
+                    .chars()
+                    .take(80)
+                    .collect()
+            };
+            scored.push((
+                score,
+                created_at.clone(),
+                json!({
+                    "id": rid,
+                    "title": title_display,
+                    "preview": preview,
+                    "type": body["type"].as_str().unwrap_or(""),
+                    "source": body["source"]["app"].as_str().unwrap_or(""),
+                    "created_at": created_at,
+                }),
+            ));
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    let items: Vec<Value> = scored.into_iter().take(limit).map(|(_, _, v)| v).collect();
+    Ok(json!(items))
+}
+
+pub fn bulk_action(db: &mut Connection, data: &Value) -> Result<Value> {
+    let action = required(data, "action")?;
+    let ids: Vec<String> = data["ids"]
+        .as_array()
+        .ok_or(INVALID)?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    if ids.is_empty() {
+        return Err(INVALID);
+    }
+    let tx = immediate_tx(db)?;
+    let time = now();
+    let mut affected = 0usize;
+    match action {
+        "archive" => {
+            for id in &ids {
+                affected += tx
+                    .execute(
+                        "UPDATE item SET revision=revision+1, updated_at=?2, status='archived' WHERE id=?1 AND deleted_at IS NULL AND status='inbox'",
+                        params![id, time],
+                    )
+                    .map_err(db_error)?;
+            }
+        }
+        "unarchive" => {
+            for id in &ids {
+                affected += tx
+                    .execute(
+                        "UPDATE item SET revision=revision+1, updated_at=?2, status='inbox' WHERE id=?1 AND deleted_at IS NULL AND status='archived'",
+                        params![id, time],
+                    )
+                    .map_err(db_error)?;
+            }
+        }
+        "trash" => {
+            for id in &ids {
+                affected += tx
+                    .execute(
+                        "UPDATE item SET revision=revision+1, updated_at=?2, deleted_at=?2 WHERE id=?1 AND deleted_at IS NULL",
+                        params![id, time],
+                    )
+                    .map_err(db_error)?;
+            }
+        }
+        "restore" => {
+            for id in &ids {
+                affected += tx
+                    .execute(
+                        "UPDATE item SET revision=revision+1, updated_at=?2, deleted_at=NULL WHERE id=?1 AND deleted_at IS NOT NULL",
+                        params![id, time],
+                    )
+                    .map_err(db_error)?;
+                tx.execute(
+                    "UPDATE reminder SET state='inactive' WHERE item_id=?1 AND state!='done' AND due<=?2",
+                    params![id, time],
+                )
+                .map_err(db_error)?;
+            }
+        }
+        "type" => {
+            let val = data["value"].as_str().unwrap_or("");
+            for id in &ids {
+                affected += tx
+                    .execute(
+                        "UPDATE item SET revision=revision+1, updated_at=?2, body=json_set(body,'$.type',?3) WHERE id=?1 AND deleted_at IS NULL",
+                        params![id, time, val],
+                    )
+                    .map_err(db_error)?;
+            }
+        }
+        "add_tags" => {
+            let add_list: Vec<String> = data["tags"]
+                .as_array()
+                .ok_or(INVALID)?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|s| organize::tag_name(s).map(str::to_owned))
+                .collect::<Result<_>>()?;
+            if add_list.is_empty() {
+                return Err(INVALID);
+            }
+            for id in &ids {
+                let updated = tx
+                    .execute(
+                        "UPDATE item SET revision=revision+1, updated_at=?2 WHERE id=?1 AND deleted_at IS NULL",
+                        params![id, time],
+                    )
+                    .map_err(db_error)?;
+                if updated == 0 {
+                    continue;
+                }
+                let existing: Vec<String> = {
+                    let mut st = tx
+                        .prepare("SELECT t.name FROM item_tag it JOIN tag t ON t.id=it.tag_id WHERE it.item_id=?1")
+                        .map_err(db_error)?;
+                    let mapped = st
+                        .query_map([id], |r| r.get::<_, String>(0))
+                        .map_err(db_error)?;
+                    mapped.collect::<rusqlite::Result<_>>().map_err(db_error)?
+                };
+                let mut merged = existing;
+                for t in &add_list {
+                    if !merged.iter().any(|e| e.eq_ignore_ascii_case(t)) {
+                        merged.push(t.clone());
+                    }
+                }
+                organize::set_tags(&tx, id, &json!(merged))?;
+                affected += 1;
+            }
+        }
+        _ => return Err(INVALID),
+    }
+    tx.commit().map_err(db_error)?;
+    Ok(json!({ "ok": true, "affected": affected }))
+}
+
 pub fn agent(settings: &library::Settings, cmd: &str, input: Value) -> Result<Value> {
     let permitted = match cmd {
         "capture" => settings.write,
@@ -431,5 +706,118 @@ pub fn agent(settings: &library::Settings, cmd: &str, input: Value) -> Result<Va
             }
             list(&db, "all", &input)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_db() -> (Connection, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("shinian-lib-test-{}", uuid()));
+        let cfg = library::Settings::default()
+            .select(dir.clone(), "create")
+            .unwrap();
+        let db = cfg.open().unwrap();
+        (db, dir)
+    }
+
+    #[test]
+    fn bulk_action_updates_only_live_items_and_supports_undo() {
+        let (mut db, dir) = temp_db();
+        let a = capture(
+            &mut db,
+            "manual",
+            json!({"request_id":"r1","content":"第一条想法","type":"想法"}),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let b = capture(
+            &mut db,
+            "manual",
+            json!({"request_id":"r2","content":"第二条资料","type":"资料"}),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // Bulk add_tags ignores nonexistent ids
+        let res = bulk_action(
+            &mut db,
+            &json!({"action":"add_tags","ids":[a, "missing-id"],"tags":["架构"]}),
+        )
+        .unwrap();
+        assert_eq!(res["affected"], 1);
+        assert_eq!(get(&db, &a, false).unwrap()["tags"], json!(["架构"]));
+
+        // Bulk type change
+        bulk_action(
+            &mut db,
+            &json!({"action":"type","ids":[a, b],"value":"Prompt"}),
+        )
+        .unwrap();
+        assert_eq!(get(&db, &a, false).unwrap()["type"], "Prompt");
+        assert_eq!(get(&db, &b, false).unwrap()["type"], "Prompt");
+
+        // Bulk archive & unarchive
+        bulk_action(&mut db, &json!({"action":"archive","ids":[a, b]})).unwrap();
+        assert_eq!(get(&db, &a, false).unwrap()["status"], "archived");
+        bulk_action(&mut db, &json!({"action":"unarchive","ids":[a]})).unwrap();
+        assert_eq!(get(&db, &a, false).unwrap()["status"], "inbox");
+
+        // Bulk trash & restore, and verify add_tags skips trashed items
+        bulk_action(&mut db, &json!({"action":"trash","ids":[b]})).unwrap();
+        let skipped = bulk_action(
+            &mut db,
+            &json!({"action":"add_tags","ids":[b],"tags":["不应写入"]}),
+        )
+        .unwrap();
+        assert_eq!(skipped["affected"], 0);
+        bulk_action(&mut db, &json!({"action":"restore","ids":[b]})).unwrap();
+        assert_eq!(get(&db, &b, false).unwrap()["tags"], json!([]));
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn related_items_ranks_by_shared_tags_and_projects() {
+        let (mut db, dir) = temp_db();
+        let a = capture(
+            &mut db,
+            "manual",
+            json!({"request_id":"rel1","content":"登录架构与会话共享","tags":["架构"],"type":"想法"}),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let b = capture(
+            &mut db,
+            "manual",
+            json!({"request_id":"rel2","content":"会话缓存失效边界","tags":["架构"],"type":"想法"}),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let _c = capture(
+            &mut db,
+            "manual",
+            json!({"request_id":"rel3","content":"周末买菜清单","type":"资料"}),
+        )
+        .unwrap();
+
+        let rel = related_items(&db, &a, 3).unwrap();
+        let arr = rel.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["id"], b);
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

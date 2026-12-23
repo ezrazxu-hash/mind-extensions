@@ -80,7 +80,8 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
     strings(
         f,
         &[
-            "status", "source", "from", "to", "tag", "round", "type", "starred",
+            "status", "source", "from", "to", "tag", "round", "type", "starred", "project",
+            "scope",
         ],
     )?;
     let (from, to) = (date(f, "from")?, date(f, "to")?);
@@ -128,7 +129,7 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         ),
         "all" => ("deleted_at IS NULL", "created_at"),
         "reuse" => (
-            "deleted_at IS NULL AND status!='archived' AND lower(trim(coalesce(body->>'$.type',''))) IN ('prompt','代码','模板','知识')",
+            "deleted_at IS NULL AND status!='archived' AND lower(trim(coalesce(body->>'$.type',''))) IN ('prompt','代码','模板')",
             "created_at",
         ),
         "trash" => ("deleted_at IS NOT NULL", "deleted_at"),
@@ -169,7 +170,7 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
     let assets = if words.is_empty() { "NULL" } else { "assets" };
     let (cursor_cond, order_by) = if view == "reuse" {
         (
-            "(?5 IS NULL OR (coalesce(body->>'$.starred',0),created_at,id)<(?11,?5,?6))",
+            "(?5 IS NULL OR (coalesce(body->>'$.starred',0),created_at,id)<(?12,?5,?6))",
             "coalesce(body->>'$.starred',0) DESC,created_at DESC,id DESC".to_owned(),
         )
     } else {
@@ -179,6 +180,18 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         )
     };
     let cursor_cond = cursor_cond.replace("{key}", key);
+    let project_id = f["project"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let scope_cond = match f["scope"].as_str() {
+        None | Some("") | Some("all") => "",
+        Some("starred") => " AND status!='archived' AND coalesce(body->>'$.starred',0)=1",
+        Some("reuse") => " AND status!='archived' AND lower(trim(coalesce(body->>'$.type',''))) IN ('prompt','代码','模板')",
+        Some("archived") => " AND status='archived'",
+        _ => return Err(INVALID),
+    };
     let mut sql_args: Vec<rusqlite::types::Value> = vec![
         status.map(str::to_owned).into(),
         f["source"].as_str().map(str::to_owned).into(),
@@ -190,6 +203,7 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         f["round"].as_str().map(str::to_owned).into(),
         item_type.into(),
         only_starred.into(),
+        project_id.into(),
     ];
     if view == "reuse" {
         sql_args.push(cursor_star.into());
@@ -220,6 +234,7 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
  AND (?8 IS NULL OR id IN (SELECT value FROM json_each(?8)))
  AND (?9 IS NULL OR lower(trim(coalesce(body->>'$.type','')))=?9)
  AND (?10 IS NULL OR coalesce(body->>'$.starred',0)=1)
+ AND (?11 IS NULL OR id IN (SELECT item_id FROM project_item WHERE project_id=?11)){scope_cond}
  AND {cursor_cond}{word_clauses} ORDER BY {order_by}{limit_clause}"
     );
     let mut stmt = db.prepare(&sql).map_err(|_| "READ_FAILED")?;
