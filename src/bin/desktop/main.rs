@@ -57,6 +57,7 @@ struct State {
     target: Target,
     source: Option<String>,
     draft: bool,
+    pending_exit: Option<String>,
     failed: Vec<Snapshot>,
     warning: String,
 }
@@ -420,6 +421,21 @@ fn shortcuts(app: &AppHandle, c: &Settings) -> Result<()> {
     }
     Ok(())
 }
+fn copy_reusable_item(db: &rusqlite::Connection, data: &Value) -> Result<()> {
+    let id = data["id"].as_str().ok_or(INVALID)?;
+    let item = get(db, id, false)?;
+    copy(
+        data["rendered"]
+            .as_str()
+            .or(item["content"].as_str())
+            .ok_or(INVALID)?,
+    )?;
+    if let Err(err) = record_use(db, id) {
+        eprintln!("Call history update failed: {err}");
+    }
+    Ok(())
+}
+
 fn copy(text: &str) -> Result<()> {
     Clipboard::new()
         .and_then(|mut c| c.set_text(text))
@@ -509,6 +525,35 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         return check_shortcuts(app, &data);
     }
     let state = app.state::<Shared>();
+    if window.label() == "main" && matches!(op.as_str(), "related" | "today" | "discovery_page") {
+        let cfg = state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .config
+            .clone();
+        // Scoring and paged discovery run on a separate connection, outside the shared write lock.
+        return run_blocking("READ_FAILED", move || {
+            let db = cfg.open_reader()?;
+            match op.as_str() {
+                "today" => today(&db),
+                "discovery_page" => discovery_page(
+                    &db,
+                    data["kind"].as_str().ok_or(INVALID)?,
+                    data["offset"]
+                        .as_u64()
+                        .unwrap_or(0)
+                        .try_into()
+                        .map_err(|_| INVALID)?,
+                ),
+                _ => related_items(
+                    &db,
+                    data["id"].as_str().ok_or(INVALID)?,
+                    data["limit"].as_u64().unwrap_or(3).min(10) as usize,
+                ),
+            }
+        })
+        .await?;
+    }
     if window.label() == "main"
         && matches!(op.as_str(), "llm_regenerate_title" | "llm_generate_summary")
     {
@@ -597,11 +642,17 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 if !cfg.enabled || !settings_copy.backup_on_exit || !cfg.is_configured() {
                     return Ok(json!(false));
                 }
-                let result = run_blocking("BACKUP_FAILED", move || backup::local_change_summary(&settings_copy, &cfg)).await?;
+                let result = run_blocking("BACKUP_FAILED", move || {
+                    backup::local_change_summary(&settings_copy, &cfg)
+                })
+                .await?;
                 return result.map(|s| json!(s.0)).map_err(|_| "BACKUP_FAILED");
             }
             "backup_verify" => {
-                let res = run_blocking("BACKUP_FAILED", move || backup::verify_latest(&settings_copy, &cfg)).await?;
+                let res = run_blocking("BACKUP_FAILED", move || {
+                    backup::verify_latest(&settings_copy, &cfg)
+                })
+                .await?;
                 return match res {
                     Ok(result) => Ok(json!({ "ok": true, "result": result })),
                     Err(err) => Ok(json!({ "ok": false, "error": err })),
@@ -1244,6 +1295,38 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
     if window.label() == "quick" {
         let target = s.target;
         match op.as_str() {
+            "exit_ready" => {
+                if s.pending_exit.as_deref() != Some(data["token"].as_str().ok_or(INVALID)?) {
+                    return Err(INVALID);
+                }
+                s.pending_exit = None;
+                drop(s);
+                if data["ok"] == true {
+                    app.exit(0);
+                } else {
+                    let _ = app.emit_to("main", "exit_blocked", ());
+                }
+                return Ok(Value::Null);
+            }
+            "draft_read" => {
+                let mut draft = s.config.read_draft()?;
+                if draft.is_object() {
+                    s.source = if s.config.source {
+                        draft["app"].as_str().map(str::to_owned)
+                    } else {
+                        None
+                    };
+                    draft["app"] = json!(s.source);
+                }
+                return Ok(draft);
+            }
+            "draft_write" => {
+                if !s.config.source && data["value"].is_object() {
+                    data["value"]["app"] = Value::Null;
+                }
+                s.config.write_draft(&data["value"])?;
+                return Ok(Value::Null);
+            }
             "projects" => {
                 let cfg = s.config.clone();
                 drop(s);
@@ -1289,9 +1372,17 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                         llm_worker::enqueue_if_active(&cfg, id);
                     }
                 }
+                let cleared = cfg.write_draft(&Value::Null).is_ok();
                 state.lock().unwrap_or_else(|e| e.into_inner()).draft = false;
                 let _ = app.emit_to("main", "refresh", ());
-                toast(app, "已保存到收件箱");
+                toast(
+                    app,
+                    if cleared {
+                        "已保存到收件箱"
+                    } else {
+                        "已保存，但旧草稿清理失败"
+                    },
+                );
             }
             "hide" => {
                 s.draft = data["draft"] == true;
@@ -1314,15 +1405,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         drop(s);
         match op.as_str() {
             "paste" | "copy_only" => {
-                let id = data["id"].as_str().ok_or(INVALID)?;
-                let text = with_db(app, &cfg, |db| {
-                    let item = get(db, id, false)?;
-                    item["content"]
-                        .as_str()
-                        .map(str::to_owned)
-                        .ok_or(INVALID)
-                })?;
-                copy(&text)?;
+                with_db(app, &cfg, |db| copy_reusable_item(db, &data))?;
                 let do_paste = op == "paste" && target.can_paste();
                 let app = app.clone();
                 let _ = window.hide();
@@ -1551,8 +1634,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             if ready {
                 let (overview, page, detail, latest) = with_db(app, &cfg, |db| {
                     let overview = organize::run(db, "overview", &Value::Null)?;
-                    let mut page = list(db, "inbox", &json!({}))?;
-                    page["programs"] = json!(inbox_sources(db)?);
+                    let page = if data["startPage"] == "today" {
+                        json!({"items":[],"next_cursor":null})
+                    } else {
+                        let mut page = list(db, "inbox", &json!({}))?;
+                        page["programs"] = json!(inbox_sources(db)?);
+                        page
+                    };
                     let detail = if let Some(first_id) = page["items"]
                         .as_array()
                         .and_then(|arr| arr.first())
@@ -1672,8 +1760,27 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             s.failed.remove(i);
         }
         "exit" => {
-            drop(s);
-            app.exit(0);
+            if s.draft {
+                let token = uuid();
+                s.pending_exit = Some(token.clone());
+                drop(s);
+                app.emit_to("quick", "flush_exit", &token)
+                    .map_err(|_| "WRITE_FAILED")?;
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(15));
+                    let state = app.state::<Shared>();
+                    let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+                    if s.pending_exit.as_ref() == Some(&token) {
+                        s.pending_exit = None;
+                        drop(s);
+                        let _ = app.emit_to("main", "exit_blocked", ());
+                    }
+                });
+            } else {
+                drop(s);
+                app.exit(0);
+            }
         }
         "ready" => {
             drop(s);
@@ -1705,27 +1812,22 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                             page["programs"] = json!(inbox_sources(db)?);
                         } else if view == "all" {
                             page["programs"] = json!(all_sources(db)?);
+                            page["types"] = json!(all_types(db)?);
                         }
                     }
                     Ok(page)
                 }
+                "types" => Ok(json!(all_types(db)?)),
                 "sources" => Ok(json!(sources(db)?)),
                 "get" => {
                     let id = data["id"].as_str().ok_or(INVALID)?;
                     get_item_with_image(db, id, data["trash"] == true)
                 }
                 "copy_item" => {
-                    let id = data["id"].as_str().ok_or(INVALID)?;
-                    let item = get(db, id, false)?;
-                    copy(item["content"].as_str().ok_or(INVALID)?)?;
+                    copy_reusable_item(db, &data)?;
                     Ok(Value::Null)
                 }
                 "create" => capture(db, "manual", data),
-                "related" => {
-                    let id = data["id"].as_str().ok_or(INVALID)?;
-                    let limit = data["limit"].as_u64().unwrap_or(3).min(10) as usize;
-                    related_items(db, id, limit)
-                }
                 "bulk_action" => bulk_action(db, &data),
                 "change" => {
                     change(db, &data)?;

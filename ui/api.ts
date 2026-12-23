@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 export const call = <T = void>(op: string, data: unknown = {}) => invoke<T>('call', { op, data })
 export type Summary = {
+  uses?: number
+  last_used?: number
   id: string
   revision: number
   title: string
@@ -49,8 +51,10 @@ export type MergeResult = {
   count: number
   undo: Record<string, unknown>
 }
-export type Page = { items: Summary[]; next_cursor?: string; programs?: [string, number][] }
+export type Page = { items: Summary[]; next_cursor?: string; programs?: [string, number][]; types?: [string, number][] }
 export type Detail = Summary & {
+  question?: 'open' | 'resolved' | 'none'
+  thoughts?: { kind: string; at: string; text: string }[]
   type?: string
   assets: { id: string; name: string; kind: string; text: string }[]
   png?: string
@@ -76,6 +80,7 @@ export type ProjectDetail = {
   items: Detail[]
 }
 export type RelatedItem = {
+  reason: string
   id: string
   title: string
   preview: string

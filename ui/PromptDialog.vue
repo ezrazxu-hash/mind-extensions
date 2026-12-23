@@ -94,7 +94,7 @@ function onKeydown(e: KeyboardEvent) {
           v-model="content"
           required
           rows="7"
-          placeholder="输入需要重复使用的指令…"
+          placeholder="输入指令，用 {{语言}} 等变量在调用时填入内容…"
           :disabled="busy"
         />
       </label>

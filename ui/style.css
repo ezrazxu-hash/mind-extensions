@@ -954,47 +954,60 @@ header > button svg {
   color: var(--text);
 }
 
-/* Header Bell */
-.bellBtn {
+/* Header Utility Circle Buttons & Bell */
+.headerDivider {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  margin: 0 2px;
+  flex: none;
+}
+.headerCircleBtn {
   position: relative;
   width: 34px;
   height: 34px;
   padding: 0 !important;
   justify-content: center;
   border-radius: 999px !important;
-  color: var(--warn) !important;
-  background: var(--warn-soft) !important;
-  border-color: var(--warn-border) !important;
 }
-.bellBtn:hover:not(:disabled) {
-  background: rgba(245, 158, 11, 0.2) !important;
-  border-color: var(--warn) !important;
-}
-.bellBtn svg {
-  width: 16px;
-  height: 16px;
+.headerCircleBtn svg {
+  width: 15.5px;
+  height: 15.5px;
 }
 .bellBtn.hasUpcoming {
-  background: rgba(245, 158, 11, 0.18) !important;
-  border-color: var(--warn) !important;
-  color: var(--warn) !important;
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.14);
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
+.bellBtn.hasUpcoming:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: var(--warn);
+  color: var(--warn);
 }
 .bellBtn.hasDue {
-  border-color: var(--danger) !important;
-  background: rgba(239, 68, 68, 0.18) !important;
-  color: var(--danger) !important;
-  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.18);
+  color: var(--danger);
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+.bellBtn.hasDue:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: var(--danger);
+  color: var(--danger);
 }
 .bellBtn.active {
-  background: var(--warn) !important;
-  border-color: var(--warn) !important;
-  color: #fff !important;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+}
+.bellBtn.hasUpcoming.active {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: #fff;
 }
 .bellBtn.hasDue.active {
-  background: var(--danger) !important;
-  border-color: var(--danger) !important;
-  color: #fff !important;
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
 }
 .bellDot {
   position: absolute;
@@ -1108,18 +1121,67 @@ h1 {
   gap: 8px;
 }
 
-.programFilter {
+.inboxFilterGroup {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.inboxFilterGroup.dual {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.programFilter,
+.typeFilter {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 184px;
 }
-.programFilter .smTrigger {
+
+.inboxFilterGroup.dual .programFilter,
+.inboxFilterGroup.dual .typeFilter {
+  width: 100%;
+  max-width: none;
+}
+
+.programFilter .smTrigger,
+.typeFilter .smTrigger {
   max-width: 100%;
 }
-.programFilter .lucide-monitor {
+
+.inboxFilterGroup.dual .programFilter .smTrigger,
+.inboxFilterGroup.dual .typeFilter .smTrigger {
+  width: 100%;
+}
+
+.programFilter .lucide-monitor,
+.typeFilter .lucide-list {
   width: 14px;
   height: 14px;
   flex: none;
+}
+
+.allReuseBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.allReuseBar button {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  gap: 4px;
+}
+
+.allReuseBar button svg {
+  width: 12.5px;
+  height: 12.5px;
 }
 
 .item {

@@ -40,6 +40,12 @@ import {
   FoldHorizontal,
   GitMerge,
 } from 'lucide-vue-next'
+import { useThoughtDrafts } from './useThoughtDrafts'
+import { buildTypeOptions } from './typeOptions'
+import { useSearch } from './useSearch'
+import Thoughts from './Thoughts.vue'
+import Today from './Today.vue'
+import MainNav from './MainNav.vue'
 import { theme, toggleTheme, toggleSidebar } from './theme'
 import { renderMarkdown, handleMarkdownClick, openExternalUrl, isSafeUrl } from './markdown'
 import {
@@ -76,7 +82,6 @@ import {
   type Project,
   type ProjectDetail,
   type MergeResult,
-  type RelatedItem,
 } from './api'
 import Brand from './Brand.vue'
 import Assets from './Assets.vue'
@@ -107,8 +112,10 @@ type Bootstrap = {
   detail?: Detail | null
   latest?: number | null
 }
-const bootPromise = call<Bootstrap>('bootstrap')
+const startPage = localStorage.getItem('shinian-start') === 'inbox' ? 'inbox' : 'today'
+const bootPromise = call<Bootstrap>('bootstrap', { startPage })
 const nav = [
+  ['today', '今日拾念', Sun],
   ['inbox', '收件箱', Inbox],
   ['all', '全部内容', Layers],
   ['tasks', '待办', ListChecks],
@@ -120,34 +127,22 @@ const visibleNav = computed(() =>
   nav.filter(([key]) => key !== 'round' || !!info.value?.config.show_review_nav),
 )
 const allScope = ref<'all' | 'starred' | 'reuse' | 'archived'>('all')
-function setAllScope(sc: 'all' | 'starred' | 'reuse' | 'archived') {
-  allScope.value = sc
+const allType = ref('')
+const allTypes = ref<[string, number][]>([])
+async function resetListFilter<T>(filter: {value:T}, value:T) {
+  if (!(await leave())) return
+  filter.value = value
   rows.value = []
   cursor.value = undefined
   item.value = undefined
   if (list.value) list.value.scrollTop = 0
-  load(false, '', 1)
+  await load(false, '', 1)
 }
-const view = ref('inbox'),
-  searching = ref(false),
-  filtersOpen = ref(false),
-  query = ref(''),
-  app = ref(''),
-  status = ref(''),
-  searchType = ref(''),
-  searchTag = ref(''),
-  searchProject = ref(''),
-  days = ref(0)
-const activeFilterCount = computed(
-  () =>
-    (app.value ? 1 : 0) +
-    (status.value ? 1 : 0) +
-    (searchType.value ? 1 : 0) +
-    (searchTag.value ? 1 : 0) +
-    (searchProject.value ? 1 : 0) +
-    (days.value ? 1 : 0),
-)
-const hasSearchCriteria = computed(() => query.value.trim().length > 0 || activeFilterCount.value > 0)
+const setAllScope = (value: typeof allScope.value) => resetListFilter(allScope, value)
+const setAllType = (value: string) => resetListFilter(allType, value)
+const view = ref(startPage)
+const { searching, filtersOpen, query, app, status, searchType, searchTag, searchProject,
+  days, activeFilterCount, hasSearchCriteria, filters, clear } = useSearch()
 const rows = ref<Summary[]>([]),
   item = ref<Detail>(),
   cursor = ref<string>(),
@@ -243,6 +238,7 @@ async function onMerged(res: MergeResult) {
   query.value = ''
   clear()
   program.value = ''
+  allType.value = ''
   rawView.value = false
   const staysInProject =
     view.value.startsWith('project:') &&
@@ -254,7 +250,7 @@ async function onMerged(res: MergeResult) {
     view.value = 'all'
   }
   document.body.classList.add('read')
-  await load(false, res.id)
+  await load(false, res.id, 1, true)
   void refreshProjects()
   mergeLandedId.value = res.id
   await nextTick()
@@ -307,29 +303,9 @@ function closeBulkDialog() {
   if (bulkDialogEl.value?.open) bulkDialogEl.value.close()
   bulkDialog.value = null
 }
-const relatedItems = ref<RelatedItem[]>([])
-let relatedSeq = 0
-
-watch(
-  () => [item.value?.id, trash.value] as const,
-  async ([id, isTrash]) => {
-    const seq = ++relatedSeq
-    relatedItems.value = []
-    if (!id || isTrash || !info.value?.ready) return
-    try {
-      const res = await call<RelatedItem[]>('related', { id, limit: 3 })
-      if (seq === relatedSeq) relatedItems.value = res
-    } catch {
-      // ignore
-    }
-  },
-)
-
 async function openRelatedItem(rid: string) {
-  if (!(await leave())) return
-  await navigate('all')
-  allScope.value = 'all'
-  await load(false, rid)
+  await navigate('all', rid)
+  if (item.value?.id === rid) document.body.classList.add('read')
 }
 
 async function runBulkAction(action: 'archive' | 'trash' | 'type' | 'add_tags', extra: Record<string, unknown> = {}) {
@@ -395,7 +371,7 @@ const canBulk = computed(
     !inProject.value &&
     !trash.value &&
     !managing.value &&
-    !reporting.value,
+    !reporting.value && !todayPage.value,
 )
 const projectsOfItem = (itemId: string) => projects.value.filter((p) => p.item_ids.includes(itemId))
 const projectOpenTodosCount = computed(() =>
@@ -543,6 +519,8 @@ watch(reminderDrawerOpen, (open) => {
 const defaultReminderMethod = computed(() => defaultMethodOf(info.value?.config))
 const agenda = computed(() => !searching.value && view.value === 'tasks')
 const managing = computed(() => !searching.value && view.value === 'tags')
+const todayPage = computed(() => !searching.value && view.value === 'today')
+const todayTick = ref(0)
 const reporting = computed(() => !searching.value && view.value === 'reports')
 const reportRefreshTick = ref(0)
 const currentTag = computed(() => tags.value.find((t) => t.id === view.value))
@@ -771,10 +749,8 @@ const searchStatusOptions = [
   { value: 'organized', label: '已整理' },
   { value: 'archived', label: '已归档' },
 ]
-const filterTypeOptions = computed<SelectOption[]>(() => [
-  { value: '', label: '全部分类' },
-  ...itemTypes.map((t) => ({ value: t, label: t })),
-])
+const allTypeOptions = computed(() => buildTypeOptions(itemTypes, allTypes.value, true, allType.value))
+const filterTypeOptions = computed(() => buildTypeOptions(itemTypes, allTypes.value, false, searchType.value))
 const filterTagOptions = computed<SelectOption[]>(() => [
   { value: '', label: '全部标签' },
   ...tags.value.map((t) => ({ value: t.id, label: '# ' + t.name })),
@@ -788,16 +764,36 @@ const filterButton = ref<HTMLButtonElement>()
 const filterPanel = ref<HTMLElement>()
 const sourceError = ref(false)
 const fetchingSources = ref(false)
+let metadataSeq = 0
+watch(() => info.value?.config.library_id, (_, previousLibrary) => {
+  if (previousLibrary === undefined) return
+  metadataSeq++
+  fetchingSources.value = false
+  allTypes.value = []
+  sources.value = []
+  programs.value = []
+  allScope.value = 'all'
+  thoughtDrafts.clear()
+  lastMergeUndo.value = null
+  message.value = ''
+  toastAction.value = undefined
+})
 async function refreshSources() {
   if (fetchingSources.value) return
+  const token = ++metadataSeq
   fetchingSources.value = true
   sourceError.value = false
   try {
-    sources.value = await call<string[]>('sources')
+    const [names, types] = await Promise.all([
+      call<string[]>('sources'), call<[string,number][]>('types'),
+    ])
+    if (token !== metadataSeq) return
+    sources.value = names
+    allTypes.value = types
   } catch {
-    sourceError.value = true
+    if (token === metadataSeq) sourceError.value = true
   } finally {
-    fetchingSources.value = false
+    if (token === metadataSeq) fetchingSources.value = false
   }
 }
 function scrollToAssets() {
@@ -854,14 +850,7 @@ const programs = ref<[string, number][]>([])
 const programCount = computed(() =>
   programs.value.reduce((total, [name, count]) => total + (!program.value || name === program.value ? count : 0), 0),
 )
-function setProgram(name: string) {
-  program.value = name
-  rows.value = []
-  cursor.value = undefined
-  item.value = undefined
-  list.value!.scrollTop = 0
-  load(false, '', 1)
-}
+const setProgram = (name: string) => resetListFilter(program, name)
 const trash = computed(() => !searching.value && view.value === 'trash')
 const heading = computed(() =>
   searching.value ? '搜索结果' : currentTag.value?.name || nav.find((n) => n[0] === view.value)?.[1],
@@ -881,23 +870,6 @@ function notify(text: string, action?: () => void, label = '撤销') {
   toastLabel.value = label
   toastTimer = window.setTimeout(() => (message.value = ''), 4500)
 }
-function filters() {
-  const f: Record<string, string> = {}
-  if (app.value) f.source = app.value
-  if (status.value) f.status = status.value
-  if (searchType.value) f.type = searchType.value
-  if (searchTag.value) f.tag = searchTag.value
-  if (searchProject.value) f.project = searchProject.value
-  if (days.value) {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    d.setDate(d.getDate() + 1)
-    f.to = d.toISOString()
-    d.setDate(d.getDate() - days.value)
-    f.from = d.toISOString()
-  }
-  return f
-}
 function listRequest() {
   const name = view.value
   if (searching.value) return { view: 'all', query: query.value, filters: filters() }
@@ -907,15 +879,18 @@ function listRequest() {
     const f: Record<string, string> = {}
     if (allScope.value !== 'all') f.scope = allScope.value
     if (program.value) f.source = program.value
+    if (allType.value) f.type = allType.value
     return { view: 'all', filters: f }
   }
   if (hasProgramFilter.value && program.value) return { view: name, filters: { source: program.value } }
   return { view: name }
 }
+let pinnedId: string | undefined
 async function load(
   more = false,
   id = item.value?.id,
   count = more ? 1 : Math.max(1, Math.ceil(rows.value.length / 50)),
+  direct = false,
 ) {
   if (!info.value?.ready || edit.value) return
   const token = ++sequence
@@ -934,7 +909,8 @@ async function load(
     upcomingCount.value = overview.upcoming ?? 0
     reviewDue.value = overview.reviewDue
     if (reminderDrawerOpen.value) reminderRefreshTick.value++
-    if (managing.value || reporting.value) {
+    if (managing.value || reporting.value || todayPage.value) {
+      if (todayPage.value) todayTick.value++
       rows.value = []
       item.value = undefined
       cursor.value = undefined
@@ -964,6 +940,7 @@ async function load(
     }
     const { view: pageView, ...params } = listRequest()
     let results = more ? rows.value : []
+    const existing = new Set(results.map(row => row.id))
     let next = more ? cursor.value : undefined
     for (let p = 0; p < count || agenda.value || reviewing.value; p++) {
       const page: Page = await call('list', {
@@ -972,7 +949,8 @@ async function load(
       })
       if (token !== sequence) return
       if (page.programs) programs.value = page.programs
-      results = results.concat(page.items)
+      if (page.types) allTypes.value = page.types
+      results = results.concat(page.items.filter(x => !existing.has(x.id)))
       next = page.next_cursor
       if (!next) break
     }
@@ -981,8 +959,20 @@ async function load(
       results = queue.value.flatMap((id) => lookup.get(id) ?? [])
       if (!later.value) round.value = results.map((r) => r.id)
     }
+    let pinned: Detail | undefined
+    if ((direct || (!more && pageView === 'all' && !searching.value && rows.value[0]?.id === id && rows.value[0]?.id === pinnedId))
+      && id && !results.some(r => r.id === id)) {
+      try {
+        pinned = await call<Detail>('get', { id, trash: false })
+        if (token !== sequence) return
+        results.unshift({ ...pinned, preview: pinned.content.slice(0, 120) })
+      } catch (e) {
+        if (direct) throw e
+      }
+    }
     const selected = results.find((r) => r.id === id) ?? results[Math.min(position, results.length - 1)]
-    const detail = selected ? await call<Detail>('get', { id: selected.id, trash: trash.value }) : undefined
+    if (!more) pinnedId = pinned?.id
+    const detail = pinned || (selected ? await call<Detail>('get', { id: selected.id, trash: trash.value }) : undefined)
     if (token !== sequence || edit.value) return
     rows.value = results
     cursor.value = next
@@ -1020,8 +1010,9 @@ function discardEdit() {
   editMode.value = 'edit'
   conflict.value = ''
 }
-function startEdit(targetItem: Detail) {
-  edit.value = { ...targetItem }
+async function startEdit(targetItem: Detail) {
+  if (!(await leave()) || item.value?.id !== targetItem.id) return
+  edit.value = { ...item.value }
   editMode.value = 'edit'
 }
 function toggleEditExpanded() {
@@ -1072,15 +1063,34 @@ async function save(asNew = false) {
     saving.value = false
   }
 }
+const thoughtPrompt = ref(false)
+const { drafts: thoughtDrafts, draftFor, appendThought, confirmThoughts, busy: thoughtBusy } =
+  useThoughtDrafts(async (id, draft) => {
+    try {
+      const target = item.value?.id === id ? item.value : await call<Detail>('get', { id, trash: false })
+      await changeItem(target, 'thought', { value: draft.kind, content: draft.text.trim() })
+      await load()
+      notify('已追加到思考时间线')
+      return true
+    } catch (e) {
+      notify(error(e))
+      return false
+    }
+  })
+async function confirmUnsaved(thought: boolean) {
+  const dialog = guard.value!
+  if (!dialog || dialog.open) return 'cancel'
+  thoughtPrompt.value = thought
+  dialog.returnValue = ''
+  dialog.showModal()
+  return new Promise<string>(resolve => (dialog.onclose = () => resolve(dialog.returnValue)))
+}
 async function leave() {
-  if (saving.value) return false
+  if (saving.value || thoughtBusy.value || guard.value?.open) return false
+  if (!(await confirmThoughts(item.value?.id, () => confirmUnsaved(true)))) return false
   if (!edit.value) return true
   if (dirty.value) {
-    const d = guard.value!
-    if (d.open) return false
-    d.returnValue = ''
-    d.showModal()
-    const answer = await new Promise<string>((resolve) => (d.onclose = () => resolve(d.returnValue)))
+    const answer = await confirmUnsaved(false)
     if (answer === 'save') return save()
     if (answer !== 'drop') return false
   }
@@ -1252,10 +1262,6 @@ function clearQuery() {
   query.value = ''
   search.value?.focus()
 }
-function clear() {
-  app.value = status.value = searchType.value = searchTag.value = searchProject.value = ''
-  days.value = 0
-}
 watch([app, status, searchType, searchTag, searchProject, days, query], async () => {
   clearTimeout(timer)
   if (!hasSearchCriteria.value) {
@@ -1276,8 +1282,9 @@ watch([app, status, searchType, searchTag, searchProject, days, query], async ()
     load(false, '', 1)
   }, 120)
 })
-async function navigate(name: string) {
+async function navigate(name: string, targetId?: string) {
   if (!(await leave())) return
+  if (targetId && name === 'all') allScope.value = 'all'
   if (name === 'backToList') {
     document.body.classList.remove('read')
     return
@@ -1296,7 +1303,7 @@ async function navigate(name: string) {
   }
   if (name === 'exit') {
     const state = await call<Info>('info')
-    if (state.draft && !confirm('退出会丢弃浮窗草稿。确定丢弃？取消可返回浮窗保存。')) return call('quick')
+    if (state.draft && !confirm('浮窗中还有草稿。已暂存的内容可在下次打开时恢复。确定退出？')) return call('quick')
     if (state.failed.length && !confirm('退出会丢弃 ' + state.failed.length + ' 条待重试记录，确定退出？')) {
       panel.value = 'retry'
       return
@@ -1315,7 +1322,12 @@ async function navigate(name: string) {
         if (!confirm(`退出前备份未完成（${reason}）。仍要退出吗？`)) return
       }
     }
-    return call('exit')
+    try {
+      await call('exit')
+    } catch (e) {
+      notify('草稿未确认保存，已取消退出 · ' + error(e))
+    }
+    return
   }
   if (name === 'hide') {
     await call('hide')
@@ -1349,10 +1361,11 @@ async function navigate(name: string) {
   }
   view.value = name
   program.value = ''
+  allType.value = ''
   bulkMode.value = false
   bulkIds.value = new Set()
   document.body.classList.remove('read')
-  await load(false, '', 1)
+  await load(false, targetId || '', 1, !!targetId)
   await nextTick()
   if (list.value) list.value.scrollTop = 0
 }
@@ -1364,7 +1377,7 @@ async function init() {
   if (info.value.ready) {
     if (!first && library !== info.value.config.library_id) {
       invited.value = false
-      await navigate('inbox')
+      await navigate(localStorage.getItem('shinian-start') || 'today')
     } else await load()
   } else if (first) panel.value = 'settings'
 }
@@ -1455,6 +1468,7 @@ onMounted(async () => {
   void w.onResized(() => void syncMaximized())
   w.listen<string>('navigate', (e) => navigate(e.payload))
   w.listen('close', () => navigate('hide'))
+  w.listen('exit_blocked', () => notify('浮窗正在处理或草稿未写入，已取消退出', () => call('quick'), '查看浮窗'))
   w.listen('refresh', () => load())
   w.listen('reports_updated', () => {
     reportRefreshTick.value++
@@ -1574,7 +1588,7 @@ onMounted(async () => {
         msg,
         () => {
           settingsTab.value = 'backup'
-          panel.value = 'settings'
+          void navigate('settings')
         },
         isAhead ? '去拉取更新' : '解决冲突',
       )
@@ -1594,18 +1608,8 @@ onMounted(async () => {
       @toggleSidebar="toggleSidebar"
     />
     <div class="sideScroll">
-      <div id="nav">
-        <button
-          v-for="[key, name, icon] in visibleNav"
-          :key="key"
-          :class="{ active: !searching && view === key, navTrash: key === 'trash' }"
-          @click="navigate(key)"
-        >
-          <component :is="icon" />
-          {{ name }} <small v-if="key === 'round' && reviewDue">{{ reviewDue }} 到期</small
-          ><small v-else-if="key === 'round' && invited">今天回顾</small>
-        </button>
-      </div>
+      <MainNav :visible-nav="visibleNav" :view="view" :searching="searching" :review-due="reviewDue"
+        :invited="invited" @navigate="navigate" />
       <div class="sideTagHead">
         <span class="cap">项目</span>
         <button
@@ -1652,7 +1656,7 @@ onMounted(async () => {
   </aside>
   <div class="columnGrip" data-column="sidebar" role="separator" aria-orientation="vertical" tabindex="0"
     aria-label="调整侧栏宽度" title="拖动或用左右方向键调整宽度，双击或按回车恢复默认"></div>
-  <div v-show="!managing" class="columnGrip" data-column="list" role="separator" aria-orientation="vertical" tabindex="0"
+  <div v-show="!managing && !todayPage && !reporting" class="columnGrip" data-column="list" role="separator" aria-orientation="vertical" tabindex="0"
     aria-label="调整列表宽度" title="拖动或用左右方向键调整宽度，双击或按回车恢复默认"></div>
   <header data-tauri-drag-region>
     <div class="headerBrand" data-tauri-drag-region>
@@ -1773,7 +1777,22 @@ onMounted(async () => {
     <small v-if="info?.warning">{{ error(info.warning) }}</small>
     <button
       type="button"
-      class="outline bellBtn"
+      class="outline"
+      :disabled="!info?.ready || !!edit"
+      title="导入本地原件（PNG / JPEG / HTML / PDF / MD）"
+      @click="attach()"
+    >
+      <Paperclip />
+      导入
+    </button>
+    <button class="primary" @click="call('quick')">
+      <Plus />
+      新建
+    </button>
+    <span class="headerDivider" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="outline headerCircleBtn bellBtn"
       :class="{ hasDue: dueCount > 0, hasUpcoming: dueCount === 0 && upcomingCount > 0, active: reminderDrawerOpen }"
       :disabled="!info?.ready || !!edit"
       :aria-expanded="reminderDrawerOpen"
@@ -1787,21 +1806,7 @@ onMounted(async () => {
     </button>
     <button
       type="button"
-      class="outline"
-      :disabled="!info?.ready || !!edit"
-      title="导入本地原件（PNG / JPEG / HTML / PDF / MD）"
-      @click="attach()"
-    >
-      <Paperclip />
-      导入
-    </button>
-    <button class="primary" @click="call('quick')">
-      <Plus />
-      新建
-    </button>
-    <button
-      type="button"
-      class="iconBtn"
+      class="outline headerCircleBtn"
       id="themeTopBtn"
       :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
       :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
@@ -1828,6 +1833,9 @@ onMounted(async () => {
     </div>
   </header>
   <Tags v-if="managing" :tags="tags" @browse="navigate" @changed="load()" />
+  <Today v-if="todayPage && info?.ready" :key="info.config.library_id" :tick="todayTick"
+    :config="info.config" @open="openRelatedItem" @merge="openMerge" @navigate="navigate"
+    @quick="call('quick')" @changed="load()" @notify="notify" />
   <Reports
     v-if="reporting"
     :tags="tags"
@@ -1848,7 +1856,7 @@ onMounted(async () => {
       }
     "
   />
-  <section ref="list" v-show="!managing && !reporting">
+  <section ref="list" v-show="!managing && !reporting && !todayPage">
     <div v-if="inProject && activeProject" class="projHeadCard">
       <div class="projHeadTitle">
         <i class="projDot" :style="{ background: activeProject.color }"></i>
@@ -1911,50 +1919,67 @@ onMounted(async () => {
         >
           <Archive />已归档
         </button>
-        <template v-if="allScope === 'reuse'">
-          <button
-            type="button"
-            class="outline allQuickBtn"
-            :disabled="!!edit || !info?.ready"
-            @click="openNewPrompt()"
-          >
-            <Plus />新建 Prompt
-          </button>
-          <button
-            type="button"
-            class="outline"
-            :disabled="!!edit || !info?.ready"
-            @click="openRetrieve()"
-          >
-            <Search />快速调用
-          </button>
-        </template>
       </div>
       <div class="row inboxToolbar">
-        <div class="row programFilter">
-          <SelectMenu
-            :modelValue="program"
-            :options="programOptions"
-            ariaLabel="按来源程序筛选"
-            :title="program || '全部程序'"
-            variant="filter"
-            :active="!!program"
-            :disabled="!!edit || !info?.ready"
-            :minMenuWidth="180"
-            @change="setProgram(String($event))"
-          >
-            <template #leading><Monitor aria-hidden="true" /></template>
-          </SelectMenu>
+        <div class="row inboxFilterGroup" :class="{ dual: view === 'all' }">
+          <div class="row programFilter">
+            <SelectMenu
+              :modelValue="program"
+              :options="programOptions"
+              ariaLabel="按来源程序筛选"
+              :title="program || '全部程序'"
+              variant="filter"
+              :active="!!program"
+              :disabled="!!edit || !info?.ready"
+              :minMenuWidth="180"
+              @change="setProgram(String($event))"
+            >
+              <template #leading><Monitor aria-hidden="true" /></template>
+            </SelectMenu>
+          </div>
+          <div v-if="view === 'all'" class="row typeFilter">
+            <SelectMenu
+              :modelValue="allType"
+              :options="allTypeOptions"
+              ariaLabel="按分类筛选"
+              :title="allType === '__none__' ? '未分类' : allType || '全部分类'"
+              variant="filter"
+              :active="!!allType"
+              :disabled="!!edit || !info?.ready"
+              :minMenuWidth="168"
+              @change="setAllType(String($event))"
+            >
+              <template #leading><List aria-hidden="true" /></template>
+            </SelectMenu>
+          </div>
         </div>
         <button
-          v-if="canBulk && rows.length"
+          v-if="canBulk"
           type="button"
           class="bulkToggleBtn"
           :class="{ active: bulkMode }"
-          :disabled="!!edit"
+          :disabled="!!edit || !rows.length"
           @click="toggleBulkMode"
         >
           {{ bulkMode ? '退出多选' : '多选' }}
+        </button>
+      </div>
+      <div v-if="view === 'all' && allScope === 'reuse'" class="allReuseBar">
+        <button
+          type="button"
+          class="outline allQuickBtn"
+          :disabled="!!edit || !info?.ready"
+          @click="openNewPrompt()"
+        >
+          <Plus />新建 Prompt
+        </button>
+        <button
+          type="button"
+          class="outline"
+          :disabled="!!edit || !info?.ready"
+          @click="openRetrieve()"
+        >
+          <Search />快速调用
         </button>
       </div>
     </div>
@@ -1968,7 +1993,7 @@ onMounted(async () => {
       </div>
       <div v-if="activeFilterCount" class="row searchFilters" :inert="!!edit">
         <button v-if="app" :title="'移除来源 ' + app" @click="app = ''"><Monitor /><span>{{ app }}</span><X /></button>
-        <button v-if="searchType" :title="'移除分类 ' + searchType" @click="searchType = ''"><List /><span>{{ searchType }}</span><X /></button>
+        <button v-if="searchType" :title="'移除分类 ' + (searchType === '__none__' ? '未分类' : searchType)" @click="searchType = ''"><List /><span>{{ searchType === '__none__' ? '未分类' : searchType }}</span><X /></button>
         <button v-if="searchTag" title="移除标签筛选" @click="searchTag = ''"><Layers /><span># {{ tags.find(t => t.id === searchTag)?.name || searchTag }}</span><X /></button>
         <button v-if="searchProject" title="移除项目筛选" @click="searchProject = ''"><CircleDot /><span>{{ projects.find(p => p.id === searchProject)?.name || '项目' }}</span><X /></button>
         <button v-if="days" title="移除时间限制" @click="days = 0"><CalendarDays />{{ dayOptions.find(d => d.value === days)?.label }}<X /></button>
@@ -2022,6 +2047,13 @@ onMounted(async () => {
       <p>{{ info?.config.path }}</p>
       <button @click="init">重试</button>
       <button @click="navigate('settings')">设置</button>
+    </div>
+    <div v-else-if="view === 'all' && allType && !rows.length && !loading" class="empty">
+      <p>{{ program ? '当前程序与分类下暂无记录' : '该分类暂无记录' }}</p>
+      <div class="row">
+        <button class="outline" @click="setAllType('')">查看全部分类</button>
+        <button v-if="program" class="outline" @click="setProgram('')">查看全部程序</button>
+      </div>
     </div>
     <div v-else-if="hasProgramFilter && program && !rows.length && !loading" class="empty">
       <p>{{ inbox ? '该程序暂无待整理的记录' : '该程序暂无记录' }}</p>
@@ -2246,7 +2278,7 @@ onMounted(async () => {
     </template>
   </section>
   <article
-    v-if="!managing && !reporting && inProject && activeProject && projectViewMode === 'overview' && !failure"
+    v-if="!managing && !reporting && !todayPage && inProject && activeProject && projectViewMode === 'overview' && !failure"
     :key="'proj-' + activeProject.id"
     class="detailPane wide"
   >
@@ -2265,7 +2297,7 @@ onMounted(async () => {
     </div>
   </article>
   <article
-    v-else-if="!managing && !reporting && item && !failure"
+    v-else-if="!managing && !reporting && !todayPage && item && !failure"
     :key="item.id"
     class="detailPane"
     :class="{
@@ -2576,29 +2608,13 @@ onMounted(async () => {
       >
         <template v-if="item.context[key]">{{ title }}　{{ item.context[key] }}</template>
       </p>
-      <div v-if="!trash && relatedItems.length" class="relatedSection">
-        <div class="relatedHead"><Sparkles />相关历史记录 · {{ relatedItems.length }} 条</div>
-        <div class="relatedGrid">
-          <button
-            v-for="rel in relatedItems"
-            :key="rel.id"
-            type="button"
-            class="relatedCard"
-            @click="openRelatedItem(rel.id)"
-          >
-            <b>{{ rel.title }}</b>
-            <small>{{ rel.preview }}</small>
-            <span class="row" style="gap: 5px; margin-top: 2px">
-              <span class="pill tag">{{ rel.type || '未分类' }}</span>
-              <small v-if="rel.source">{{ rel.source }}</small>
-            </span>
-          </button>
-        </div>
-      </div>
+      <Thoughts v-if="!trash" :key="item.id" :item="item" :draft="draftFor(item.id)"
+        :saving="thoughtBusy" @append="appendThought(item.id)" @open="openRelatedItem"
+        @merge="openMerge" @changed="load()" @notify="notify" />
     </template>
     </div>
   </article>
-  <article v-else-if="!managing && !reporting">
+  <article v-else-if="!managing && !reporting && !todayPage">
     <div class="empty">
       {{
         reviewing
@@ -2717,7 +2733,7 @@ onMounted(async () => {
   </dialog>
   <dialog ref="guard">
     <form method="dialog">
-      <h2>保存对这条记录的修改？</h2>
+      <h2>{{ thoughtPrompt ? '追加尚未保存的思考？' : '保存对这条记录的修改？' }}</h2>
       <footer>
         <button value="cancel">取消</button>
         <button value="drop">放弃</button>

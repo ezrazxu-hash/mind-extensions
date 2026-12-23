@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, nextTick } from 'vue'
-import { call, error, titleOf, type Summary } from './api'
+import { titleOf, type Summary } from './api'
 import RetrievePanel from './RetrievePanel.vue'
 
 defineProps<{ initialId?: string }>()
@@ -14,14 +14,9 @@ const emit = defineEmits<{
 const dialog = ref<HTMLDialogElement>()
 const panel = ref<InstanceType<typeof RetrievePanel>>()
 
-async function applySelected({ id, item }: { id: string; paste: boolean; item?: Summary }) {
-  try {
-    await call('copy_item', { id })
-    emit('copied', item ? titleOf(item) : '')
-    emit('close')
-  } catch (e) {
-    panel.value?.setError(error(e))
-  }
+function copied(item?: Summary) {
+  emit('copied', item ? titleOf(item) : '')
+  emit('close')
 }
 
 onMounted(async () => {
@@ -47,7 +42,7 @@ onMounted(async () => {
       stop-keys
       @close="emit('close')"
       @new-prompt="emit('newPrompt')"
-      @apply="applySelected"
+      @applied="copied"
       @changed="emit('changed')"
     />
   </dialog>

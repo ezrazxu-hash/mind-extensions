@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { call, error } from './api'
+import { call } from './api'
 import PromptDialog from './PromptDialog.vue'
 import RetrievePanel from './RetrievePanel.vue'
 
@@ -9,14 +9,6 @@ const win = getCurrentWindow()
 const panel = ref<InstanceType<typeof RetrievePanel>>()
 const canPaste = ref(false)
 const promptOpen = ref(false)
-
-async function applySelected({ id, paste }: { id: string; paste: boolean }) {
-  try {
-    await call(paste ? 'paste' : 'copy_only', { id })
-  } catch (e) {
-    panel.value?.setError(error(e))
-  }
-}
 
 async function hideWindow() {
   promptOpen.value = false
@@ -55,7 +47,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       :hint-right="canPaste ? '已检测到输入光标 · 自动粘贴' : '未检测到输入光标 · 仅复制'"
       @close="hideWindow"
       @new-prompt="promptOpen = true"
-      @apply="applySelected"
+      standalone
     />
     <PromptDialog v-if="promptOpen" @close="promptOpen = false" @saved="promptSaved" />
   </main>

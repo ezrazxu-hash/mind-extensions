@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod backup;
+mod discovery;
 pub mod library;
 pub mod llm;
 pub mod merge;
@@ -8,6 +9,7 @@ pub mod projects;
 pub mod reports;
 mod search;
 use chrono::{SecondsFormat, Utc};
+pub use discovery::{discovery_page, related_items, today};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -131,7 +133,9 @@ fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) ->
     let stage = if local {
         match obj.remove("stage") {
             None | Some(Value::Null) => "inbox".to_owned(),
-            Some(Value::String(s)) if matches!(s.as_str(), "inbox" | "organized" | "incubating") => {
+            Some(Value::String(s))
+                if matches!(s.as_str(), "inbox" | "organized" | "incubating") =>
+            {
                 s
             }
             _ => return Err(INVALID),
@@ -334,6 +338,14 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
                 json(CASE WHEN body->>'$.starred' THEN 'false' ELSE 'true' END))",
             "deleted_at IS NULL",
         ),
+        "question" if v.get("value") == Some(&Value::Null) =>
+            ("body=json_remove(body,'$.question')", "deleted_at IS NULL"),
+        "type" if v.get("value") == Some(&Value::Null) =>
+            ("body=json_remove(body,'$.type')", "deleted_at IS NULL"),
+        "question" if matches!(v["value"].as_str(),Some("open"|"resolved"|"none")) =>
+            ("body=json_set(body,'$.question',?4)", "deleted_at IS NULL"),
+        "thought" if matches!(v["value"].as_str(),Some("延续"|"证据"|"反例"|"结论")) && !required(v,"content")?.trim().is_empty() =>
+            ("body=json_insert(json_insert(body,'$.thoughts',json('[]')),'$.thoughts[#]',json_object('at',?3,'kind',?4,'text',?5))","deleted_at IS NULL"),
         "tags" => ("", "deleted_at IS NULL"),
         "review" | "reschedule" => {
             // A missing key means automatic selection. Explicit null ends this item's reviews.
@@ -412,155 +424,7 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
     }
     tx.commit().map_err(db_error)
 }
-pub use search::{all_sources, inbox_sources, list, sources};
-
-pub fn related_items(db: &Connection, id: &str, limit: usize) -> Result<Value> {
-    let cur = get(db, id, false)?;
-    let cur_tags: std::collections::HashSet<String> = cur["tags"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(|s| s.to_ascii_lowercase())
-                .collect()
-        })
-        .unwrap_or_default();
-    let cur_type = cur["type"]
-        .as_str()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
-    let cur_projects: std::collections::HashSet<String> = {
-        let mut ps = db
-            .prepare("SELECT project_id FROM project_item WHERE item_id=?1")
-            .map_err(|_| "READ_FAILED")?;
-        let rows = ps
-            .query_map([id], |r| r.get::<_, String>(0))
-            .map_err(|_| "READ_FAILED")?;
-        rows.filter_map(std::result::Result::ok).collect()
-    };
-    let seed_text = format!(
-        "{} {}",
-        cur["title"].as_str().unwrap_or(""),
-        cur["content"]
-            .as_str()
-            .unwrap_or("")
-            .chars()
-            .take(200)
-            .collect::<String>()
-    )
-    .to_ascii_lowercase();
-    let cur_words: Vec<String> = seed_text
-        .split(|c: char| !c.is_alphanumeric() && !('\u{4e00}'..='\u{9fff}').contains(&c))
-        .filter(|w| w.chars().count() >= 2)
-        .take(16)
-        .map(str::to_owned)
-        .collect();
-
-    let mut stmt = db
-        .prepare(
-            "SELECT r.id, r.body, r.created_at, r.tags,
-                    coalesce((SELECT json_group_array(project_id) FROM project_item pi WHERE pi.item_id=r.id),'[]')
-             FROM records r
-             WHERE r.deleted_at IS NULL AND r.id != ?1
-             ORDER BY r.created_at DESC
-             LIMIT 250",
-        )
-        .map_err(|_| "READ_FAILED")?;
-    let rows = stmt
-        .query_map([id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-            ))
-        })
-        .map_err(|_| "READ_FAILED")?;
-
-    let mut scored: Vec<(i32, String, Value)> = Vec::new();
-    for row in rows {
-        let (rid, body_raw, created_at, tags_raw, proj_raw) = row.map_err(|_| "READ_FAILED")?;
-        let body: Value = serde_json::from_str(&body_raw).unwrap_or_else(|_| json!({}));
-        let rtags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
-        let rprojs: Vec<String> = serde_json::from_str(&proj_raw).unwrap_or_default();
-        let mut score = 0i32;
-        for t in &rtags {
-            if cur_tags.contains(&t.to_ascii_lowercase()) {
-                score += 40;
-            }
-        }
-        for p in &rprojs {
-            if cur_projects.contains(p) {
-                score += 30;
-            }
-        }
-        let rtype = body["type"]
-            .as_str()
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
-        if !cur_type.is_empty() && cur_type == rtype {
-            score += 10;
-        }
-        let title_str = body["title"].as_str().unwrap_or("");
-        let content_str = body["content"].as_str().unwrap_or("");
-        let hay = format!(
-            "{} {}",
-            title_str,
-            content_str.chars().take(240).collect::<String>()
-        )
-        .to_ascii_lowercase();
-        let mut word_hits = 0;
-        for w in &cur_words {
-            if hay.contains(w) {
-                word_hits += 1;
-                if word_hits >= 3 {
-                    break;
-                }
-            }
-        }
-        score += word_hits * 15;
-        if score >= 30 {
-            let preview: String = body["summary"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(content_str)
-                .trim()
-                .chars()
-                .take(100)
-                .collect();
-            let title_display = if !title_str.trim().is_empty() {
-                title_str.trim().to_owned()
-            } else {
-                content_str
-                    .trim()
-                    .lines()
-                    .next()
-                    .unwrap_or("无标题")
-                    .chars()
-                    .take(80)
-                    .collect()
-            };
-            scored.push((
-                score,
-                created_at.clone(),
-                json!({
-                    "id": rid,
-                    "title": title_display,
-                    "preview": preview,
-                    "type": body["type"].as_str().unwrap_or(""),
-                    "source": body["source"]["app"].as_str().unwrap_or(""),
-                    "created_at": created_at,
-                }),
-            ));
-        }
-    }
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    let items: Vec<Value> = scored.into_iter().take(limit).map(|(_, _, v)| v).collect();
-    Ok(json!(items))
-}
+pub use search::{all_sources, all_types, inbox_sources, list, record_use, sources};
 
 pub fn bulk_action(db: &mut Connection, data: &Value) -> Result<Value> {
     let action = required(data, "action")?;
@@ -689,7 +553,11 @@ pub fn agent(settings: &library::Settings, cmd: &str, input: Value) -> Result<Va
     if !permitted {
         return Err("FORBIDDEN");
     }
-    let mut db = settings.open()?;
+    let mut db = if cmd == "capture" {
+        settings.open()?
+    } else {
+        settings.open_reader()?
+    };
     match cmd {
         "capture" => capture(&mut db, "agent", input),
         "get_item" => {
@@ -816,6 +684,54 @@ mod tests {
         let arr = rel.as_array().unwrap();
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["id"], b);
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn list_all_types_and_untyped_filter() {
+        let (mut db, dir) = temp_db();
+        let id_prompt = capture(
+            &mut db,
+            "manual",
+            json!({"request_id":"t1","content":"p1","type":"prompt"}),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let id_custom = capture(
+            &mut db,
+            "manual",
+            json!({"request_id":"t2","content":"c1","type":"读书笔记"}),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let id_untyped = capture(&mut db, "manual", json!({"request_id":"t3","content":"u1"}))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let counts = all_types(&db).unwrap();
+        assert!(counts.contains(&("Prompt".to_owned(), 1)));
+        assert!(counts.contains(&("读书笔记".to_owned(), 1)));
+        assert!(counts.contains(&("".to_owned(), 1)));
+
+        let res_prompt = list(&db, "all", &json!({"filters":{"type":"Prompt"}})).unwrap();
+        assert_eq!(res_prompt["items"].as_array().unwrap().len(), 1);
+        assert_eq!(res_prompt["items"][0]["id"], id_prompt);
+
+        let res_custom = list(&db, "all", &json!({"filters":{"type":"读书笔记"}})).unwrap();
+        assert_eq!(res_custom["items"].as_array().unwrap().len(), 1);
+        assert_eq!(res_custom["items"][0]["id"], id_custom);
+
+        let res_untyped = list(&db, "all", &json!({"filters":{"type":"__none__"}})).unwrap();
+        assert_eq!(res_untyped["items"].as_array().unwrap().len(), 1);
+        assert_eq!(res_untyped["items"][0]["id"], id_untyped);
 
         drop(db);
         let _ = std::fs::remove_dir_all(dir);

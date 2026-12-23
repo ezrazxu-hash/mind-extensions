@@ -245,6 +245,18 @@ fn restore(db: &Connection, root: &Path, old: &str, checks: &Value, copy: bool) 
         &v["context"],
         &["project", "session_ref", "location", "evidence"],
     )?;
+    if let Some(question) = v.get("question") {
+        if !matches!(question.as_str(), Some("open" | "resolved" | "none")) {
+            return Err(INVALID);
+        }
+    }
+    if let Some(nodes) = v.get("thoughts") {
+        for node in nodes.as_array().ok_or(INVALID)? {
+            timestamp(required(node, "at")?)?;
+            required(node, "text")?;
+            required(node, "kind")?;
+        }
+    }
     let mut body = json!({"content":content});
     for key in [
         "format",
@@ -257,6 +269,8 @@ fn restore(db: &Connection, root: &Path, old: &str, checks: &Value, copy: bool) 
         "type",
         "starred",
         "next_review",
+        "question",
+        "thoughts",
     ] {
         if let Some(val) = v.get(key) {
             body[key] = val.clone()

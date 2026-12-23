@@ -19,9 +19,7 @@ fn dpapi_protect(plain: &str) -> std::result::Result<String, ()> {
     use std::ptr;
     use windows_sys::Win32::{
         Foundation::LocalFree,
-        Security::Cryptography::{
-            CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
-        },
+        Security::Cryptography::{CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB},
     };
     let bytes = plain.as_bytes();
     let in_blob = CRYPT_INTEGER_BLOB {
@@ -109,7 +107,10 @@ fn dpapi_protect(plain: &str) -> std::result::Result<String, ()> {
 
 #[cfg(not(windows))]
 fn dpapi_unprotect(stored: &str) -> std::result::Result<String, ()> {
-    Ok(stored.strip_prefix(DPAPI_PREFIX).unwrap_or(stored).to_owned())
+    Ok(stored
+        .strip_prefix(DPAPI_PREFIX)
+        .unwrap_or(stored)
+        .to_owned())
 }
 
 const UNAVAILABLE: &str = "LIBRARY_UNAVAILABLE";
@@ -313,6 +314,53 @@ impl Settings {
         }
         Ok(settings)
     }
+    fn draft_path(&self) -> Result<PathBuf> {
+        let id = uuid::Uuid::parse_str(&self.library_id).map_err(|_| INVALID)?;
+        Ok(home().join(format!("quick-{id}.draft")))
+    }
+    pub fn read_draft(&self) -> Result<serde_json::Value> {
+        match fs::read_to_string(self.draft_path()?) {
+            Ok(raw) => {
+                #[cfg(windows)]
+                if !raw.starts_with(DPAPI_PREFIX) {
+                    return Err("READ_FAILED");
+                }
+                let draft: serde_json::Value =
+                    serde_json::from_str(&dpapi_unprotect(&raw).map_err(|_| "READ_FAILED")?)
+                        .map_err(|_| "READ_FAILED")?;
+                if !draft.is_object()
+                    || !["content", "note", "png"]
+                        .iter()
+                        .any(|key| draft[*key].as_str().is_some_and(|s| !s.is_empty()))
+                {
+                    return Err("READ_FAILED");
+                }
+                Ok(draft)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::Value::Null),
+            _ => Err("READ_FAILED"),
+        }
+    }
+    pub fn write_draft(&self, value: &serde_json::Value) -> Result<()> {
+        let path = self.draft_path()?;
+        if value.is_null() {
+            return match fs::remove_file(path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err("WRITE_FAILED"),
+            };
+        }
+        fs::create_dir_all(home()).map_err(|_| "WRITE_FAILED")?;
+        let tmp = path.with_extension(format!("tmp.{}", uuid()));
+        let encrypted = dpapi_protect(&value.to_string()).map_err(|_| "WRITE_FAILED")?;
+        let result = fs::File::create(&tmp)
+            .and_then(|mut f| f.write_all(encrypted.as_bytes()).and_then(|_| f.sync_all()))
+            .and_then(|_| atomic_replace(&tmp, &path));
+        if result.is_err() {
+            let _ = fs::remove_file(tmp);
+        }
+        result.map_err(|_| "WRITE_FAILED")
+    }
     pub fn save(&self) -> Result<()> {
         let mut disk = self.clone();
         for field in disk.secret_fields_mut() {
@@ -335,6 +383,30 @@ impl Settings {
             return Err("WRITE_FAILED");
         }
         Ok(())
+    }
+    /// Reader connections never run migrations, index maintenance or write pragmas.
+    pub fn open_reader(&self) -> Result<Connection> {
+        if self.library_id.is_empty() {
+            return Err(UNAVAILABLE);
+        }
+        let db = Connection::open_with_flags(
+            self.path.join("items.db"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|_| UNAVAILABLE)?;
+        db.busy_timeout(Duration::from_millis(5000))
+            .map_err(|_| UNAVAILABLE)?;
+        let id: String = db
+            .query_row(
+                "SELECT id FROM library,pragma_user_version WHERE user_version IN (8,9)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|_| UNAVAILABLE)?;
+        if id != self.library_id {
+            return Err(UNAVAILABLE);
+        }
+        Ok(db)
     }
     pub fn open(&self) -> Result<Connection> {
         if self.library_id.is_empty() {
@@ -380,6 +452,7 @@ impl Settings {
             }
         }
         let (db, id) = open(&path)?;
+        crate::search::ensure_search_index(&db);
         if db
             .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
             .as_deref()
@@ -408,6 +481,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (5, include_str!("reports.sql")),
     (6, include_str!("task_reminders.sql")),
     (7, include_str!("projects.sql")),
+    (8, include_str!("memory.sql")),
 ];
 
 #[cfg(test)]
@@ -439,6 +513,7 @@ impl CachedDb {
         let want = (settings.path.clone(), settings.library_id.clone());
         if self.key.as_ref() != Some(&want) || self.conn.is_none() {
             let conn = settings.open()?;
+            crate::search::ensure_search_index(&conn);
             self.conn = Some(conn);
             self.key = Some(want);
         }
@@ -455,7 +530,7 @@ pub(crate) fn migrate_connection(db: &Connection) -> Result<()> {
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|_| UNAVAILABLE)?;
-    if (1..=7).contains(&version) {
+    if (1..=8).contains(&version) {
         for &(from_ver, sql) in &MIGRATIONS[1..] {
             if version <= from_ver {
                 db.execute_batch(sql).map_err(|_| UNAVAILABLE)?;
@@ -480,27 +555,25 @@ fn open(path: &Path) -> Result<(Connection, String)> {
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|_| UNAVAILABLE)?;
-    if (1..=7).contains(&version) {
+    if (1..=8).contains(&version) {
         db.backup(
             "main",
             path.join(format!("backup-v{version}-{}.db", uuid())),
             None,
         )
         .map_err(|_| UNAVAILABLE)?;
-        for &(from_ver, sql) in &MIGRATIONS[1..] {
-            if version <= from_ver {
-                db.execute_batch(sql).map_err(|_| UNAVAILABLE)?;
-            }
-        }
+        migrate_connection(&db)?;
     }
     let id = db
         .query_row(
-            "SELECT id FROM library,pragma_user_version WHERE user_version=8",
+            "SELECT id FROM library,pragma_user_version WHERE user_version=9",
             [],
             |r| r.get(0),
         )
         .map_err(|_| UNAVAILABLE)?;
-    let _ = db.execute_batch(PERF_INDEXES);
+    if version == 9 {
+        let _ = db.execute_batch(PERF_INDEXES);
+    }
     Ok((db, id))
 }
 
@@ -518,7 +591,10 @@ mod tests {
             assert_ne!(protected, secret);
         }
         assert_eq!(dpapi_unprotect(&protected).unwrap(), secret);
-        assert_eq!(dpapi_unprotect("legacy-plain-value").unwrap(), "legacy-plain-value");
+        assert_eq!(
+            dpapi_unprotect("legacy-plain-value").unwrap(),
+            "legacy-plain-value"
+        );
         assert_eq!(dpapi_protect("").unwrap(), "");
     }
 }

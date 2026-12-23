@@ -361,12 +361,19 @@ button.destructive:hover{opacity:.9}
 @media(max-width:540px){.prefTabs button{padding:6px}.preferences .grow{flex-basis:100%}.preferences .row{flex-wrap:wrap}}
 .inboxHeading{display:flex;flex-direction:column;gap:8px}
 .inboxToolbar{justify-content:space-between;gap:8px}
-.programFilter{position:relative;flex:0 1 auto;min-width:0;max-width:184px;color:var(--m);gap:0}
-.programFilter svg{position:absolute;left:10px;width:14px;height:14px;pointer-events:none}
-.programFilter select{max-width:100%;height:28px;padding:0 8px 0 28px;font-size:12.5px;cursor:pointer;text-overflow:ellipsis;background:var(--bg-subtle);border-color:var(--line);border-radius:8px}
-.programFilter select:hover{border-color:var(--line-strong)}
-.programFilter.filtered{background:var(--accent-soft);color:var(--accent);border-radius:8px}
-.programFilter.filtered select{background:transparent;border-color:transparent;font-weight:600;color:var(--accent)}
+.inboxFilterGroup{flex:1 1 auto;min-width:0;gap:6px;flex-wrap:nowrap}
+.inboxFilterGroup.dual{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+.programFilter,.typeFilter{position:relative;flex:0 1 auto;min-width:0;max-width:184px;color:var(--m);gap:0}
+.inboxFilterGroup.dual .programFilter,.inboxFilterGroup.dual .typeFilter{width:100%;max-width:none}
+.programFilter svg,.typeFilter svg{position:absolute;left:10px;width:14px;height:14px;pointer-events:none}
+.programFilter select,.typeFilter select{max-width:100%;height:28px;padding:0 8px 0 28px;font-size:12.5px;cursor:pointer;text-overflow:ellipsis;background:var(--bg-subtle);border-color:var(--line);border-radius:8px}
+.inboxFilterGroup.dual .programFilter select,.inboxFilterGroup.dual .typeFilter select{width:100%}
+.programFilter select:hover,.typeFilter select:hover{border-color:var(--line-strong)}
+.programFilter.filtered,.typeFilter.filtered{background:var(--accent-soft);color:var(--accent);border-radius:8px}
+.programFilter.filtered select,.typeFilter.filtered select{background:transparent;border-color:transparent;font-weight:600;color:var(--accent)}
+.allReuseBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.allReuseBar button{height:26px;padding:0 10px;font-size:12px;border-radius:999px;gap:4px}
+.allReuseBar button svg{width:12.5px;height:12.5px}
 .inboxHeading h2,.inboxHeading small{white-space:nowrap;flex:none}
 .card .item{padding:12px 13px;min-height:78px}
 .card .item b{padding-right:62px;width:100%}
@@ -2500,21 +2507,50 @@ function setProgram(value){
 }
 let allScope='all' // 'all' | 'starred' | 'reuse' | 'archived'
 function setAllScope(sc){allScope=sc;draw();$('list').scrollTop=$('detail').scrollTop=0}
-function inboxHeading(programs){
+function setAllType(value){
+ filter.全部分类=value
+ draw()
+ $('list').scrollTop=$('detail').scrollTop=0
+ $('allType')?.focus()
+}
+function inboxHeading(programs,typeCounts){
  const selected=filter.程序
+ const selectedType=filter.全部分类||''
  const isAll=view==='全部内容'
  const scopeBar=isAll?`<div class="allFilterBar">
   <button type="button" class="${allScope==='all'?'active':''}" onclick="setAllScope('all')">全部</button>
   <button type="button" class="${allScope==='starred'?'active':''}" onclick="setAllScope('starred')">${icon('重点关注')}仅收藏</button>
   <button type="button" class="${allScope==='reuse'?'active':''}" onclick="setAllScope('reuse')">${icon('快捷复用')}可复用</button>
   <button type="button" class="${allScope==='archived'?'active':''}" onclick="setAllScope('archived')">${icon('归档')}已归档</button>
-  ${allScope==='reuse'?`<button type="button" class="outline" style="margin-left:auto" onclick="quickRetrieve()">${icon('搜索')}快速调用</button>`:''}
+ </div>`:''
+ let typeFilterHtml=''
+ if(isAll){
+  const counts=typeCounts||new Map()
+  let total=0
+  counts.forEach(c=>{total+=c})
+  const known=new Set(itemTypes)
+  const opts=[`<option value="" ${selectedType===''?'selected':''}>全部分类 (${total})</option>`]
+  itemTypes.forEach(t=>{opts.push(`<option value="${esc(t)}" ${selectedType===t?'selected':''}>${esc(t)} (${counts.get(t)||0})</option>`)})
+  counts.forEach((c,name)=>{
+   if(name&&!known.has(name))opts.push(`<option value="${esc(name)}" ${selectedType===name?'selected':''}>${esc(name)} (${c})</option>`)
+  })
+  if(selectedType&&selectedType!=='__none__'&&!known.has(selectedType)&&!counts.has(selectedType)){
+   opts.push(`<option value="${esc(selectedType)}" selected>${esc(selectedType)}</option>`)
+  }
+  opts.push(`<option value="__none__" ${selectedType==='__none__'?'selected':''}>未分类 (${counts.get('')||0})</option>`)
+  typeFilterHtml=`<div class="row typeFilter ${selectedType?'filtered':''}">${icon('快捷复用')}
+  <select id="allType" aria-label="按分类筛选" onchange="setAllType(this.value)">${opts.join('')}</select></div>`
+ }
+ const reuseBar=isAll&&allScope==='reuse'?`<div class="allReuseBar">
+  <button type="button" class="outline" onclick="newPrompt()">${icon('加')}新建 Prompt</button>
+  <button type="button" class="outline" onclick="quickRetrieve()">${icon('搜索')}快速调用</button>
  </div>`:''
  return `<div class="listHeading inboxHeading"><div class="row between"><h2>${esc(view)}</h2><small>${rows.length} 条</small></div>${scopeBar}<div class="row inboxToolbar">
+ <div class="row inboxFilterGroup ${isAll?'dual':''}">
  <div class="row programFilter ${selected?'filtered':''}">${icon('来源')}
  <select id="program" aria-label="按来源程序筛选" onchange="setProgram(this.value)">
  <option value="">全部程序</option>${options([...programs],selected)}</select>
- </div>${rows.length?`<button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" onclick="toggleBulkMode()">${bulkMode?'退出多选':'多选'}</button>`:''}</div></div>`
+ </div>${typeFilterHtml}</div><button type="button" class="bulkToggleBtn ${bulkMode?'active':''}" ${rows.length?'':'disabled'} onclick="toggleBulkMode()">${bulkMode?'退出多选':'多选'}</button></div>${reuseBar}</div>`
 }
 const searchFilterCount=()=>(filter.来源?1:0)+(filter.时间?1:0)+(filter.状态?1:0)+(filter.类型?1:0)+(filter.标签?1:0)+(filter.项目?1:0)
 function highlightText(text,words){
@@ -2721,7 +2757,7 @@ rows=data.filter(x=>{
 if(!s&&view==='回收站')return !!x.deletedAt
 if(x.deletedAt)return false
 if(!s&&view==='快捷复用')return reusable(x)&&(!filter.类型||assetType(x)===filter.类型)&&(!filter.收藏||x.star)
-if(s)return (!filter.来源||filter.来源===x.src)&&(!filter.状态||filter.状态===state(x))&&(!filter.类型||assetType(x)===filter.类型)&&(!filter.标签||x.tags.includes(filter.标签))&&(!filter.项目||groupsOfItem(x.id).some(g=>g.name===filter.项目))&&(!filter.时间||x.time>=new Date().setHours(0,0,0,0)-(filter.时间=='今天'?0:6*day))&&words.every(w=>[x.title,x.body,x.note,x.src,x.type,...x.tags].some(v=>String(v??'').toLowerCase().includes(w)))
+if(s)return (!filter.来源||filter.来源===x.src)&&(!filter.状态||filter.状态===state(x))&&(!filter.类型||(filter.类型==='未分类'?!assetType(x):assetType(x)===filter.类型))&&(!filter.标签||x.tags.includes(filter.标签))&&(!filter.项目||groupsOfItem(x.id).some(g=>g.name===filter.项目))&&(!filter.时间||x.time>=new Date().setHours(0,0,0,0)-(filter.时间=='今天'?0:6*day))&&words.every(w=>[x.title,x.body,x.note,x.src,x.type,...x.tags].some(v=>String(v??'').toLowerCase().includes(w)))
 if(view.startsWith('#'))return x.tags.includes(view.slice(1))&&!x.arch
 if(view.startsWith('group:')){const g=currentGroup();return !!g&&g.itemIds.includes(x.id)}
 if(view==='全部内容'){
@@ -2753,16 +2789,27 @@ if(isGroupView()){
 }
 if(!s&&(view==='收件箱'||view==='全部内容')){
  const programs=new Set(rows.map(x=>x.src))
+ const typeCounts=new Map()
+ if(view==='全部内容'){
+  data.filter(x=>!x.deletedAt).forEach(x=>{
+   const t=assetType(x)
+   typeCounts.set(t,(typeCounts.get(t)||0)+1)
+  })
+ }
  if(filter.程序){
   programs.add(filter.程序)
   rows=rows.filter(x=>x.src===filter.程序)
  }
- heading=inboxHeading(programs)
+ if(view==='全部内容'&&filter.全部分类){
+  rows=rows.filter(x=>filter.全部分类==='__none__'?!assetType(x):assetType(x)===filter.全部分类)
+ }
+ heading=inboxHeading(programs,typeCounts)
 }
 if(!rows.some(x=>x.id==id))id=rows[0]?.id
 let prev=''
-const searchHead=`<div class="searchHeading"><div class="row between listHeading"><div class="row searchHeadingTitle"><h2>搜索结果</h2><small>${rows.length} 条</small></div><span class="searchScope">全部 · 含归档</span></div><div class="row searchFilters">${choose('来源',[...new Set(data.filter(x=>!x.deletedAt).map(x=>x.src))])}${choose('类型',itemTypes)}${choose('标签',tags)}${choose('项目',groups.map(g=>g.name))}${choose('时间',['今天','最近七天'])}${choose('状态',['未整理','已整理','归档'])}${searchFilterCount()?'<button type="button" class="searchResetBtn" onclick="resetSearchFilters()">重置</button>':''}</div></div>`
-const listBody=(!rows.length&&!s&&filter.程序)?`<div class="empty"><p>该程序暂无待整理的记录</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:tasks?renderTodoList(rows):isGroupView()?rows.map((x,idx)=>{
+const searchTypeChoices=[...itemTypes,...[...new Set(data.filter(x=>!x.deletedAt).map(x=>assetType(x)).filter(t=>t&&!itemTypes.includes(t)))],'未分类']
+const searchHead=`<div class="searchHeading"><div class="row between listHeading"><div class="row searchHeadingTitle"><h2>搜索结果</h2><small>${rows.length} 条</small></div><span class="searchScope">全部 · 含归档</span></div><div class="row searchFilters">${choose('来源',[...new Set(data.filter(x=>!x.deletedAt).map(x=>x.src))])}${choose('类型',searchTypeChoices)}${choose('标签',tags)}${choose('项目',groups.map(g=>g.name))}${choose('时间',['今天','最近七天'])}${choose('状态',['未整理','已整理','归档'])}${searchFilterCount()?'<button type="button" class="searchResetBtn" onclick="resetSearchFilters()">重置</button>':''}</div></div>`
+const listBody=(!rows.length&&!s&&view==='全部内容'&&filter.全部分类)?`<div class="empty"><p>${filter.程序?'当前程序与分类下暂无记录':'该分类暂无记录'}</p><div class="row"><button class="outline" onclick="setAllType('')">查看全部分类</button>${filter.程序?`<button class="outline" onclick="setProgram('')">查看全部程序</button>`:''}</div></div>`:(!rows.length&&!s&&filter.程序)?`<div class="empty"><p>${view==='收件箱'?'该程序暂无待整理的记录':'该程序暂无记录'}</p><button class="outline" onclick="setProgram('')">查看全部程序</button></div>`:tasks?renderTodoList(rows):isGroupView()?rows.map((x,idx)=>{
  const g=currentGroup()
  return `<div class="entry card groupItemRow"><button class="item ${groupViewMode==='item'&&x.id==id?'chosen':''}" onclick="pick(${x.id})"><b class="row" style="gap:0"><span class="groupItemOrder">${idx+1}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(title(x))}</span></b><span class="line">${esc(x.body)}</span><small class="row">${esc(assetType(x)||'未分类')} · ${esc(x.src)}${x.assets?.length?` · 附件 ${x.assets.length}`:''}${x.tasks.some(t=>taskState(t)==='active')?icon('待办'):''}</small></button><div class="groupSortBtns"><button type="button" title="上移" ${idx===0?'disabled':''} onclick="moveInGroup('${esc(g.id)}',${x.id},-1)">↑</button><button type="button" title="下移" ${idx===rows.length-1?'disabled':''} onclick="moveInGroup('${esc(g.id)}',${x.id},1)">↓</button><button type="button" class="danger" title="移出项目" onclick="removeFromGroup('${esc(g.id)}',${x.id})">×</button></div></div>`
 }).join(''):rows.map(x=>{

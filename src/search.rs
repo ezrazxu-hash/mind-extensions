@@ -17,6 +17,20 @@ pub fn inbox_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
 pub fn all_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
     source_counts(db, "")
 }
+pub fn all_types(db: &Connection) -> Result<Vec<(String, u64)>> {
+    query_rows(
+        db,
+        "SELECT CASE
+            WHEN lower(trim(coalesce(body->>'$.type',''))) = 'prompt' THEN 'Prompt'
+            ELSE trim(coalesce(body->>'$.type',''))
+         END AS t, count(*)
+         FROM item
+         WHERE deleted_at IS NULL
+         GROUP BY 1
+         ORDER BY 1",
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+}
 pub fn sources(db: &Connection) -> Result<Vec<String>> {
     query_rows(
         db,
@@ -46,7 +60,15 @@ fn snippet(v: &Value, words: &[String]) -> Option<Value> {
         ))
         .collect::<Vec<_>>()
         .join(" "));
+    let thoughts = json!(v["thoughts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x["text"].as_str())
+        .collect::<Vec<_>>()
+        .join(" "));
     let fields = [
+        ("thoughts", &thoughts),
         ("tags", &tags),
         ("assets", &assets),
         ("title", &v["title"]),
@@ -73,6 +95,45 @@ fn snippet(v: &Value, words: &[String]) -> Option<Value> {
     }
     Some(hit)
 }
+// Only the desktop library lifecycle may repair the derived index. Search is read-only.
+pub(crate) fn indexed(db: &Connection) -> bool {
+    db.query_row(
+        "SELECT count(*)=6 FROM sqlite_schema WHERE
+        (type='table' AND name IN ('search_text','search_key')) OR
+        (type='trigger' AND name IN ('search_insert','search_update','search_delete')) OR
+        (type='index' AND name='search_format_v1')",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap_or(false)
+}
+
+pub(crate) fn ensure_search_index(db: &Connection) {
+    if indexed(db) {
+        return;
+    }
+    if let Err(err) = rebuild_search_index(db) {
+        eprintln!("Search index unavailable, using substring search: {err}");
+    }
+}
+
+fn rebuild_search_index(db: &Connection) -> Result<()> {
+    let tx = immediate_tx(db)?;
+    tx.execute_batch(include_str!("search_index.sql"))
+        .map_err(db_error)?;
+    tx.commit().map_err(db_error)
+}
+
+pub fn record_use(db: &Connection, id: &str) -> Result<()> {
+    db.execute(
+        "INSERT INTO call_history VALUES(?1,1,?2) ON CONFLICT(item_id)
+        DO UPDATE SET uses=uses+1,last_used=excluded.last_used",
+        params![id, Utc::now().timestamp_millis()],
+    )
+    .map_err(db_error)?;
+    Ok(())
+}
+
 pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
     fields(v, &["query", "filters", "limit", "cursor"])?;
     let empty = json!({});
@@ -81,7 +142,7 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         f,
         &[
             "status", "source", "from", "to", "tag", "round", "type", "starred", "project",
-            "scope",
+            "scope", "usage",
         ],
     )?;
     let (from, to) = (date(f, "from")?, date(f, "to")?);
@@ -135,13 +196,28 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         "trash" => ("deleted_at IS NOT NULL", "deleted_at"),
         _ => return Err(INVALID),
     };
+    let rank = match f["usage"].as_str() {
+        Some("recent") => {
+            "coalesce((SELECT last_used FROM call_history WHERE item_id=records.id),0)"
+        }
+        Some("frequent") => "coalesce((SELECT uses FROM call_history WHERE item_id=records.id),0)",
+        Some("default") | None if view == "reuse" => "coalesce(body->>'$.starred',0)",
+        Some("default") | None => "",
+        _ => return Err(INVALID),
+    };
+    let usage = if f.get("usage").is_some() {
+        "(SELECT uses FROM call_history WHERE item_id=records.id),(SELECT last_used FROM call_history WHERE item_id=records.id)"
+    } else {
+        "NULL,NULL"
+    };
+    let ranked = !rank.is_empty();
     let binding = format!("{:x}", Sha256::digest(json!([view, f, query]).to_string()));
     let mut time = None;
     let mut id = None;
     let mut cursor_star: Option<i64> = None;
     if let Some(c) = v.get("cursor") {
         let raw = c.as_str().ok_or(INVALID)?;
-        let (hash, s, t, i) = if view == "reuse" {
+        let (hash, s, t, i) = if ranked {
             let (h, s, t, i): (String, i64, String, String) =
                 serde_json::from_str(raw).map_err(|_| INVALID)?;
             (h, Some(s), t, i)
@@ -157,10 +233,11 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         time = Some(t);
         id = Some(i);
     }
-    let item_type = f["type"]
-        .as_str()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty());
+    let (item_type, untyped_cond) = match f["type"].as_str().map(str::trim) {
+        None | Some("") => (None, ""),
+        Some("__none__") => (None, " AND trim(coalesce(body->>'$.type',''))=''"),
+        Some(s) => (Some(s.to_ascii_lowercase()), ""),
+    };
     let only_starred = match f["starred"].as_str() {
         None | Some("") | Some("0") | Some("false") => None,
         Some("1") | Some("true") => Some(1i64),
@@ -168,18 +245,17 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
     };
     // Only text searches need the potentially large extracted attachment contents.
     let assets = if words.is_empty() { "NULL" } else { "assets" };
-    let (cursor_cond, order_by) = if view == "reuse" {
+    let (cursor_cond, order_by) = if ranked {
         (
-            "(?5 IS NULL OR (coalesce(body->>'$.starred',0),created_at,id)<(?12,?5,?6))",
-            "coalesce(body->>'$.starred',0) DESC,created_at DESC,id DESC".to_owned(),
+            format!("(?5 IS NULL OR ({rank},{key},id)<(?12,?5,?6))"),
+            format!("{rank} DESC,{key} DESC,id DESC"),
         )
     } else {
         (
-            "(?5 IS NULL OR ({key},id)<(?5,?6))",
+            format!("(?5 IS NULL OR ({key},id)<(?5,?6))"),
             format!("{key} DESC,id DESC"),
         )
     };
-    let cursor_cond = cursor_cond.replace("{key}", key);
     let project_id = f["project"]
         .as_str()
         .map(str::trim)
@@ -205,10 +281,11 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         only_starred.into(),
         project_id.into(),
     ];
-    if view == "reuse" {
+    if ranked {
         sql_args.push(cursor_star.into());
     }
     let mut word_clauses = String::new();
+    let use_index = words.iter().any(|w| w.chars().count() >= 3) && indexed(db);
     for word in &words {
         // Skip JSON-escaped characters so raw `body` pre-filtering never misses a valid match.
         if word.contains('"') || word.contains('\\') {
@@ -216,8 +293,16 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         }
         sql_args.push(word.clone().into());
         let idx = sql_args.len();
+        let body_match = if use_index && word.chars().count() >= 3 && !word.contains('\0') {
+            sql_args.push(format!("\"{word}\"").into());
+            format!("SELECT item_id FROM search_key JOIN search_text ON k=search_text.rowid WHERE search_text MATCH ?{}",sql_args.len())
+        } else {
+            format!("SELECT id FROM item WHERE instr(lower(body),?{idx})>0")
+        };
         word_clauses.push_str(&format!(
-            " AND (instr(lower(body), ?{idx})>0 OR EXISTS(SELECT 1 FROM item_tag it JOIN tag t ON t.id=it.tag_id WHERE it.item_id=records.id AND instr(lower(t.name), ?{idx})>0) OR EXISTS(SELECT 1 FROM asset a WHERE a.item_id=records.id AND (instr(lower(a.name), ?{idx})>0 OR instr(lower(a.extracted), ?{idx})>0)))"
+            " AND records.id IN ({body_match}
+             UNION ALL SELECT it.item_id FROM item_tag it JOIN tag t ON t.id=it.tag_id WHERE instr(lower(t.name),?{idx})>0
+             UNION ALL SELECT item_id FROM asset WHERE instr(lower(name),?{idx})>0 OR instr(lower(extracted),?{idx})>0)"
         ));
     }
     let limit_clause = if words.is_empty() {
@@ -227,24 +312,30 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
     };
     let sql = format!(
         "SELECT id,body,status,created_at,updated_at,deleted_at,stage,reviewed,revision,
-                tags,tasks,reminder,{assets} AS assets FROM records WHERE {condition}
+                tags,tasks,reminder,{assets} AS assets,{usage} FROM records WHERE {condition}
  AND (?1 IS NULL OR status=?1) AND (?2 IS NULL OR {SOURCE}=?2)
  AND (?3 IS NULL OR created_at>=?3) AND (?4 IS NULL OR created_at<?4)
  AND (?7 IS NULL OR id IN (SELECT item_id FROM item_tag WHERE tag_id=?7))
  AND (?8 IS NULL OR id IN (SELECT value FROM json_each(?8)))
  AND (?9 IS NULL OR lower(trim(coalesce(body->>'$.type','')))=?9)
  AND (?10 IS NULL OR coalesce(body->>'$.starred',0)=1)
- AND (?11 IS NULL OR id IN (SELECT item_id FROM project_item WHERE project_id=?11)){scope_cond}
+ AND (?11 IS NULL OR id IN (SELECT item_id FROM project_item WHERE project_id=?11)){scope_cond}{untyped_cond}
  AND {cursor_cond}{word_clauses} ORDER BY {order_by}{limit_clause}"
     );
     let mut stmt = db.prepare(&sql).map_err(|_| "READ_FAILED")?;
     let rows = stmt
-        .query_map(rusqlite::params_from_iter(sql_args.iter()), read_row)
+        .query_map(rusqlite::params_from_iter(sql_args.iter()), |row| {
+            Ok((
+                read_row(row)?,
+                row.get::<_, Option<i64>>(13)?,
+                row.get::<_, Option<i64>>(14)?,
+            ))
+        })
         .map_err(|_| "READ_FAILED")?;
     let mut items: Vec<Value> = vec![];
     let mut cursor = None;
     for row in rows {
-        let mut item = row.map_err(|_| "READ_FAILED")?;
+        let (mut item, uses, last_used) = row.map_err(|_| "READ_FAILED")?;
         let hit = if words.is_empty() {
             Value::Null
         } else if let Some(s) = snippet(&item, &words) {
@@ -254,11 +345,11 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         };
         if items.len() == limit {
             let last = &items[limit - 1];
-            cursor = Some(if view == "reuse" {
-                let s = if last["starred"].as_bool().unwrap_or(false) {
-                    1i64
-                } else {
-                    0i64
+            cursor = Some(if ranked {
+                let s = match f["usage"].as_str() {
+                    Some("recent") => last["last_used"].as_i64().unwrap_or(0),
+                    Some("frequent") => last["uses"].as_i64().unwrap_or(0),
+                    _ => i64::from(last["starred"] == true),
                 };
                 json!([binding, s, last[key], last["id"]]).to_string()
             } else {
@@ -294,6 +385,10 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
             "merge_strategy",
         ] {
             summary[k] = item[k].take()
+        }
+        if f.get("usage").is_some() {
+            summary["uses"] = json!(uses.unwrap_or(0));
+            summary["last_used"] = json!(last_used);
         }
         items.push(summary);
     }

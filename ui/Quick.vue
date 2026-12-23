@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { call, error, itemTypes, type Project } from './api'
 const content = ref(''),
@@ -72,20 +72,106 @@ function clearImage() {
   pngPreview.value = ''
 }
 
-win.listen<string>('opened', async (e) => {
-  app.value = e.payload
-  message.value = content.value || note.value || pngBase64.value ? '已恢复草稿' : ''
-  void loadProjects()
-  await nextTick()
-  input.value?.focus()
+const snapshot = () => ({
+  content: content.value,
+  note: note.value,
+  type: itemType.value,
+  project: projectId.value,
+  png: pngBase64.value,
+  keep: keep.value,
+  starred: starred.value,
+  app: keep.value ? app.value : '',
+})
+let timer: ReturnType<typeof setTimeout>
+let pending = Promise.resolve()
+const draftState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+function persist(clear = false) {
+  clearTimeout(timer)
+  const value = clear || !(content.value || note.value || pngBase64.value) ? null : snapshot()
+  pending = pending.catch(() => {}).then(() => call<void>('draft_write', { value }))
+  return pending
+}
+watch(
+  snapshot,
+  () => {
+    if (draftState.value !== 'ready' || busy.value) return
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      persist().catch(() => {
+        message.value = '草稿写入失败，请先保存再退出'
+      })
+    }, 300)
+  },
+  { flush: 'sync' },
+)
+
+async function restore(source: string) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    app.value = source || ''
+    if (draftState.value !== 'ready') {
+      draftState.value = 'loading'
+      const saved = await call<ReturnType<typeof snapshot> | null>('draft_read')
+      if (saved) {
+        content.value = saved.content ?? ''
+        note.value = saved.note ?? ''
+        itemType.value = saved.type ?? ''
+        projectId.value = saved.project ?? ''
+        pngBase64.value = saved.png ?? ''
+        pngPreview.value = saved.png ? 'data:image/png;base64,' + saved.png : ''
+        keep.value = saved.keep ?? true
+        starred.value = saved.starred ?? false
+        app.value = saved.app || ''
+      }
+    }
+    draftState.value = 'ready'
+    message.value = content.value || note.value || pngBase64.value ? '已恢复草稿' : ''
+  } catch (e) {
+    draftState.value = 'error'
+    message.value = '无法恢复草稿 · ' + error(e)
+  } finally {
+    busy.value = false
+    void loadProjects()
+    await nextTick()
+    input.value?.focus()
+  }
+}
+win.listen<string>('opened', (e) => restore(e.payload))
+win.listen<string>('flush_exit', async ({ payload: token }) => {
+  if (busy.value) {
+    await call('exit_ready', { token, ok: false })
+    return
+  }
+  busy.value = true
+  try {
+    // Hidden drafts already reached disk. An unreadable draft must remain untouched.
+    if (draftState.value === 'ready') await persist()
+    await call('exit_ready', { token, ok: true })
+  } catch (e) {
+    message.value = '无法写入草稿，已取消退出 · ' + error(e)
+    await call('exit_ready', { token, ok: false })
+  } finally {
+    busy.value = false
+  }
 })
 win.listen('privacy', () => (app.value = ''))
 win.listen('close', () => finish('hide'))
 async function finish(action: 'save' | 'hide' | 'discard') {
   if (busy.value || (action === 'save' && !content.value.trim() && !pngBase64.value)) return
+  if (draftState.value === 'error') {
+    if (action === 'save') return
+    if (action === 'hide') {
+      await call('hide', { draft: false })
+      return
+    }
+    if (!confirm('草稿无法读取。确定永久删除这份草稿？')) return
+  }
   busy.value = true
   const draft = action === 'hide' && !!(content.value || note.value || pngBase64.value)
   try {
+    clearTimeout(timer)
+    await pending.catch(() => {})
     if (action === 'save') {
       const tags = extractHashTags(`${content.value} ${note.value}`)
       await call('save', {
@@ -99,7 +185,11 @@ async function finish(action: 'save' | 'hide' | 'discard') {
         keep: keep.value,
         plan: starred.value ? { op: 'star' } : undefined,
       })
-    } else await call('hide', { draft })
+    } else {
+      await persist(!draft)
+      await call('hide', { draft })
+    }
+    draftState.value = 'idle'
     if (!draft) {
       content.value = note.value = itemType.value = projectId.value = ''
       clearImage()
@@ -108,6 +198,10 @@ async function finish(action: 'save' | 'hide' | 'discard') {
     }
   } catch (e) {
     message.value = error(e)
+    if (action === 'save')
+      await persist().catch(() => {
+        message.value += ' · 草稿写入失败'
+      })
   } finally {
     busy.value = false
   }
@@ -128,43 +222,64 @@ window.onkeydown = (e) => {
       <label class="quickStar"><input type="checkbox" v-model="starred" :disabled="busy" /> 重点关注</label>
       <small>Esc 暂存草稿</small>
     </div>
-    <textarea
-      ref="input"
-      v-model="content"
-      :disabled="busy"
-      rows="5"
-      placeholder="此刻想到什么？支持输入 #标签，或 Ctrl+V 直接粘贴截图…"
-      class="quickBody"
-      @paste="onPaste"
-    />
-    <div v-if="pngPreview" class="quickImgPreview">
-      <img :src="pngPreview" alt="粘贴的图片预览" />
-      <div class="quickImgInfo">
-        <b>已附带截图</b>
-        <small>将与文字说明一起保存</small>
+    <div v-if="draftState === 'error'" role="alert">
+      <p>{{ message }}</p>
+      <p>原文件已保留。可稍后重试，或按 Esc 关闭。</p>
+      <div class="row">
+        <button class="primary" :disabled="busy" @click="restore(app)">重试恢复</button>
+        <button :disabled="busy" @click="finish('hide')">关闭</button>
+        <button class="danger" :disabled="busy" @click="finish('discard')">删除损坏草稿</button>
       </div>
-      <button type="button" class="danger" :disabled="busy" @click="clearImage">移除</button>
     </div>
-    <input v-model="note" :disabled="busy" placeholder="为什么想记住它？（选填）" class="quickNote" />
-    <div class="row wrap quickFoot">
-      <label v-if="app" class="line quickKeep">
-        <input type="checkbox" v-model="keep" />
-        保留 {{ app }}
-      </label>
-      <select v-model="itemType" :disabled="busy" aria-label="分类" class="quickType">
-        <option value="">不指定分类</option>
-        <option v-for="t in itemTypes" :key="t" :value="t">{{ t }}</option>
-      </select>
-      <select v-if="projects.length" v-model="projectId" :disabled="busy" aria-label="加入项目" class="quickType">
-        <option value="">不加入项目</option>
-        <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select>
-      <button class="right" :disabled="busy" @click="finish('discard')">丢弃</button>
-      <button class="primary quickSave" :disabled="busy || (!content.trim() && !pngBase64)" @click="finish('save')">
-        保存 <kbd>Ctrl + Enter</kbd>
-      </button>
-    </div>
-    <small v-if="message" class="quickMsg">{{ message }}</small>
+    <template v-else>
+      <textarea
+        ref="input"
+        v-model="content"
+        :disabled="busy"
+        rows="5"
+        placeholder="此刻想到什么？支持输入 #标签，或 Ctrl+V 直接粘贴截图…"
+        class="quickBody"
+        @paste="onPaste"
+      />
+      <div v-if="pngPreview" class="quickImgPreview">
+        <img :src="pngPreview" alt="粘贴的图片预览" />
+        <div class="quickImgInfo">
+          <b>已附带截图</b>
+          <small>将与文字说明一起保存</small>
+        </div>
+        <button type="button" class="danger" :disabled="busy" @click="clearImage">移除</button>
+      </div>
+      <input v-model="note" :disabled="busy" placeholder="为什么想记住它？（选填）" class="quickNote" />
+      <div class="row wrap quickFoot">
+        <label v-if="app" class="line quickKeep">
+          <input type="checkbox" v-model="keep" :disabled="busy" />
+          保留 {{ app }}
+        </label>
+        <select v-model="itemType" :disabled="busy" aria-label="分类" class="quickType">
+          <option value="">不指定分类</option>
+          <option v-for="t in itemTypes" :key="t" :value="t">{{ t }}</option>
+        </select>
+        <select
+          v-if="projects.length"
+          v-model="projectId"
+          :disabled="busy"
+          aria-label="加入项目"
+          class="quickType"
+        >
+          <option value="">不加入项目</option>
+          <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+        <button class="right" :disabled="busy" @click="finish('discard')">丢弃</button>
+        <button
+          class="primary quickSave"
+          :disabled="busy || (!content.trim() && !pngBase64)"
+          @click="finish('save')"
+        >
+          保存 <kbd>Ctrl + Enter</kbd>
+        </button>
+      </div>
+      <small v-if="message" class="quickMsg">{{ message }}</small>
+    </template>
   </main>
 </template>
 <style scoped>
