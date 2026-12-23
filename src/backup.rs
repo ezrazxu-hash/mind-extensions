@@ -37,7 +37,7 @@ const ENC_MAGIC: &[u8; 12] = b"SHINIAN_ENC1";
 const ENC_CHECK_PLAIN: &[u8] = b"SHINIAN_BACKUP_KEY_OK_V1";
 const PBKDF2_ITERS: u32 = 210_000;
 const MANIFEST_KEY: &str = "manifest.json";
-const DELTA_COMPACT_COUNT: usize = 25;
+const DELTA_COMPACT_COUNT: usize = 50;
 const PK_SEP: char = '\x1f';
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -188,6 +188,14 @@ impl Manifest {
         } else {
             0
         }
+    }
+
+    pub fn active_blob_keys(&self) -> HashSet<String> {
+        self.snapshots
+            .iter()
+            .flat_map(|s| s.blob_keys.iter().cloned())
+            .chain(self.deltas.iter().flat_map(|d| d.blob_keys.iter().cloned()))
+            .collect()
     }
 
     pub fn latest_head_meta(&self) -> Option<SnapshotMeta> {
@@ -1144,6 +1152,7 @@ fn offload_blobs(
     enc_key: Option<&[u8; 32]>,
     blob_dir: &str,
     seen_keys: &mut HashSet<String>,
+    remote_known_blobs: &HashSet<String>,
     table: &BlobTable<'_>,
 ) -> std::result::Result<(usize, usize), String> {
     let label = table.label;
@@ -1182,14 +1191,25 @@ fn offload_blobs(
             let hash = sha256_hex(&data);
             let key = blob_object_key(blob_dir, &hash, enc_key.is_some());
             if seen_keys.insert(key.clone()) {
-                bytes += data.len();
-                batch.push((key,data));
+                if remote_known_blobs.contains(&key) {
+                    skipped += 1;
+                } else {
+                    bytes += data.len();
+                    batch.push((key, data));
+                }
             }
             index_stmt.execute(params![table.kind, &id, &hash])
                 .map_err(|e| format!("记录{label}索引失败: {e}"))?;
             clear_stmt.execute([&id]).map_err(|e| format!("清理快照{label}失败: {e}"))?;
+            let done = total - ids.len();
+            if batch.is_empty() && (done % 16 == 0 || done == total) {
+                report_progress(&format!("备份{label}"), done, total);
+            }
         }
         report_progress(&format!("备份{label}"), total - ids.len(), total);
+        if batch.is_empty() {
+            continue;
+        }
         std::thread::scope(|scope| -> Result<(), String> {
             let mut jobs = Vec::new();
             for (key,data) in batch {
@@ -1299,6 +1319,14 @@ pub(crate) fn run_backup_with_compact_limit(
     let enc_key = prepare_backup_key(&cfg.password, &mut manifest)?;
     let encrypted = enc_key.is_some();
 
+    // Trust active blob_keys from the freshly fetched manifest during normal delta/compaction;
+    // keep force_full verifying every blob via HEAD as a repair escape hatch.
+    let remote_known_blobs = if force_full {
+        HashSet::new()
+    } else {
+        manifest.active_blob_keys()
+    };
+
     // Decide whether we can push a lightweight incremental Delta instead of a full Base Snapshot.
     let base_bytes = manifest.snapshots.first().map(|s| s.db_bytes).unwrap_or(0);
     let deltas_bytes: u64 = manifest.deltas.iter().map(|d| d.bytes).sum();
@@ -1319,6 +1347,7 @@ pub(crate) fn run_backup_with_compact_limit(
             &fp,
             &head,
             enc_key.as_ref(),
+            &remote_known_blobs,
             started,
         );
     }
@@ -1349,7 +1378,9 @@ pub(crate) fn run_backup_with_compact_limit(
             .unwrap_or(0);
         tmp_db
             .execute_batch(
-                "PRAGMA journal_mode=DELETE;
+                "PRAGMA journal_mode=MEMORY;
+                 PRAGMA synchronous=OFF;
+                 PRAGMA temp_store=MEMORY;
                  DELETE FROM llm_job;
                  DELETE FROM _sync_changelog;
                  DELETE FROM _backup_known_blobs;
@@ -1383,6 +1414,7 @@ pub(crate) fn run_backup_with_compact_limit(
             enc_key.as_ref(),
             &blob_dir,
             &mut seen_keys,
+            &remote_known_blobs,
             &BlobTable {
                 kind: "asset",
                 label: "附件",
@@ -1397,6 +1429,7 @@ pub(crate) fn run_backup_with_compact_limit(
             enc_key.as_ref(),
             &blob_dir,
             &mut seen_keys,
+            &remote_known_blobs,
             &BlobTable {
                 kind: "image",
                 label: "图片",
@@ -1411,7 +1444,7 @@ pub(crate) fn run_backup_with_compact_limit(
         blob_keys.sort();
 
         tmp_db
-            .execute_batch("VACUUM;")
+            .execute_batch("PRAGMA journal_mode=DELETE; VACUUM;")
             .map_err(|e| format!("压缩快照库失败: {e}"))?;
         (item_count, asset_count, image_count, uploaded, skipped, blob_keys)
     };
@@ -3111,6 +3144,10 @@ mod tests {
             let result = apply_reviewed_merge(&b,&cfg,None,HashMap::from([(id,choice)]),
                 true,Some((&plan.target_id,plan.local_rev))).unwrap();
             assert!(!result.pending && result.push_error.is_none());
+            if choice == ConflictChoice::KeepLocal {
+                assert!(result.push_result.as_ref().is_some_and(|r| r.incremental),
+                    "KeepLocal merge should converge via incremental delta push");
+            }
             pull_latest(&a,&cfg).unwrap();
             for device in [&a,&b] {
                 let state:String = device.open().unwrap().query_row("SELECT state FROM task",[],|r| r.get(0)).unwrap();
@@ -3118,6 +3155,142 @@ mod tests {
             }
             fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn keep_local_merge_clears_remote_only_children_via_incremental_delta() {
+        let (dir, a, b, cfg, id) = paired_libraries();
+        // Remote A adds a new task, removes existing reminder, adds a remote-only tag,
+        // and adds a same-name tag ("Shared") with a different tag ID from local B.
+        {
+            let db_a = a.open().unwrap();
+            db_a.execute(
+                "INSERT INTO task(id,item_id,description,created) VALUES('remote-only-task',?1,'remote','now')",
+                [&id],
+            ).unwrap();
+            db_a.execute("DELETE FROM reminder WHERE item_id=?1", [&id]).unwrap();
+            db_a.execute("INSERT INTO tag(id,name) VALUES('tag-r','RemoteTag')", []).unwrap();
+            db_a.execute("INSERT INTO item_tag(item_id,tag_id) VALUES(?1,'tag-r')", [&id]).unwrap();
+            db_a.execute("INSERT INTO tag(id,name) VALUES('tag-shared-a','Shared')", []).unwrap();
+            db_a.execute("INSERT INTO item_tag(item_id,tag_id) VALUES(?1,'tag-shared-a')", [&id]).unwrap();
+        }
+        run_backup(&a, &cfg, true, None).unwrap();
+
+        // Local B edits the original task and also attaches same-name tag ("shared") under its own ID.
+        {
+            let db_b = b.open().unwrap();
+            db_b.execute("UPDATE task SET state='doing' WHERE id='todo'", []).unwrap();
+            db_b.execute("INSERT INTO tag(id,name) VALUES('tag-shared-b','shared')", []).unwrap();
+            db_b.execute("INSERT INTO item_tag(item_id,tag_id) VALUES(?1,'tag-shared-b')", [&id]).unwrap();
+        }
+
+        let plan = analyze_merge(&b, &cfg, None).unwrap();
+        assert_eq!(plan.conflicts.len(), 1);
+        let result = apply_reviewed_merge(
+            &b,
+            &cfg,
+            None,
+            HashMap::from([(id.clone(), ConflictChoice::KeepLocal)]),
+            true,
+            Some((&plan.target_id, plan.local_rev)),
+        ).unwrap();
+        assert!(result.pushed);
+        assert!(!result.pending);
+        assert!(result.push_result.as_ref().is_some_and(|r| r.incremental));
+
+        // Remote A pulls B's incremental delta -> remote-only task & tag link must be removed, reminder restored.
+        let pulled = pull_latest(&a, &cfg).unwrap();
+        assert!(pulled.incremental);
+        let db_a = a.open().unwrap();
+        let remote_task_exists: bool = db_a
+            .query_row("SELECT EXISTS(SELECT 1 FROM task WHERE id='remote-only-task')", [], |r| r.get(0))
+            .unwrap();
+        assert!(!remote_task_exists, "remote-only child task must be deleted after KeepLocal delta");
+        let todo_state: String = db_a
+            .query_row("SELECT state FROM task WHERE id='todo'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(todo_state, "doing");
+        let rem_exists: bool = db_a
+            .query_row("SELECT EXISTS(SELECT 1 FROM reminder WHERE item_id=?1)", [&id], |r| r.get(0))
+            .unwrap();
+        assert!(rem_exists, "local reminder must be restored on remote");
+        let tag_link_exists: bool = db_a
+            .query_row("SELECT EXISTS(SELECT 1 FROM item_tag WHERE item_id=?1 AND tag_id='tag-r')", [&id], |r| r.get(0))
+            .unwrap();
+        assert!(!tag_link_exists, "remote-only item_tag must be deleted");
+        let shared_tag_kept: bool = db_a
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM item_tag it JOIN tag t ON t.id=it.tag_id WHERE it.item_id=?1 AND t.name='Shared' COLLATE NOCASE)",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(shared_tag_kept, "same-name tag kept locally must not be deleted on remote");
+        drop(db_a);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn compaction_skips_head_for_manifest_known_blobs_while_force_full_verifies() {
+        struct CountingStorage {
+            inner: LocalDirStorage,
+            exists_calls: std::sync::atomic::AtomicUsize,
+        }
+        impl BackupStorage for CountingStorage {
+            fn put(&self, key: &str, data: &[u8]) -> std::result::Result<(), String> {
+                self.inner.put(key, data)
+            }
+            fn get(&self, key: &str) -> std::result::Result<Option<Vec<u8>>, String> {
+                self.inner.get(key)
+            }
+            fn exists(&self, key: &str) -> std::result::Result<bool, String> {
+                self.exists_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                self.inner.exists(key)
+            }
+            fn delete(&self, key: &str) -> std::result::Result<(), String> {
+                self.inner.delete(key)
+            }
+        }
+
+        let (dir, a, _, cfg, id) = paired_libraries();
+        a.open().unwrap().execute("INSERT INTO image VALUES(?1,X'AABBCCDD')", [&id]).unwrap();
+        run_backup(&a, &cfg, true, None).unwrap();
+        let manifest = list_snapshots(&cfg).unwrap();
+        let known = manifest.active_blob_keys();
+        assert_eq!(known.len(), 1);
+
+        let tmp = dir.join("tmp.db");
+        sqlite_backup_to_path(&a.open().unwrap(), &tmp).unwrap();
+        let tmp_db = Connection::open(&tmp).unwrap();
+        tmp_db.execute_batch("CREATE TABLE _backup_blobs(kind TEXT, ref_id TEXT, sha256 TEXT, PRIMARY KEY(kind, ref_id));").unwrap();
+
+        let storage = CountingStorage {
+            inner: LocalDirStorage { root: dir.join("cloud"), manifest_hash: std::sync::Mutex::new(None) },
+            exists_calls: std::sync::atomic::AtomicUsize::new(0),
+        };
+        let mut seen = HashSet::new();
+        let (up, sk) = offload_blobs(
+            &tmp_db,
+            &storage,
+            None,
+            "blobs",
+            &mut seen,
+            &known,
+            &BlobTable {
+                kind: "image",
+                label: "图片",
+                ids_sql: "SELECT item_id FROM image WHERE length(png) > 0",
+                fetch_sql: "SELECT png FROM image WHERE item_id = ?1",
+                clear_sql: "UPDATE image SET png = X'' WHERE item_id = ?1",
+            },
+        ).unwrap();
+        assert_eq!(up, 0);
+        assert_eq!(sk, 1);
+        assert_eq!(seen.len(), 1);
+        assert_eq!(storage.exists_calls.load(std::sync::atomic::Ordering::SeqCst), 0,
+            "known active blobs should skip HEAD entirely during compaction");
+        drop(tmp_db);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

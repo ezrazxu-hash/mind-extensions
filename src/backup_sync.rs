@@ -313,14 +313,15 @@ fn upload_blob_if_needed(
     enc_key: Option<&[u8; 32]>,
     data: &[u8],
     blob_keys: &mut HashSet<String>,
+    remote_known_blobs: &HashSet<String>,
 ) -> std::result::Result<(String, usize, usize), String> {
     let hash = sha256_hex(data);
     let blob_key = blob_object_key(blob_dir, &hash, enc_key.is_some());
     if !blob_keys.insert(blob_key.clone()) {
         return Ok((hash, 0, 0));
     }
-    // Retention or another device can remove a previously uploaded object.
-    if storage.exists(&blob_key)? {
+    // Skip HEAD when the freshly fetched manifest already tracks this active blob.
+    if remote_known_blobs.contains(&blob_key) || storage.exists(&blob_key)? {
         return Ok((hash, 0, 1));
     }
     let payload = match enc_key {
@@ -338,6 +339,7 @@ pub(super) fn push_delta(
     remote_fp: &str,
     parent_head: &str,
     enc_key: Option<&[u8; 32]>,
+    remote_known_blobs: &HashSet<String>,
     started: Instant,
 ) -> std::result::Result<BackupOutcome, String> {
     let encrypted = enc_key.is_some();
@@ -529,6 +531,7 @@ pub(super) fn push_delta(
                                 enc_key,
                                 &data,
                                 &mut blob_keys_set,
+                                remote_known_blobs,
                             )?;
                             uploaded_blobs += up;
                             skipped_blobs += sk;
@@ -569,6 +572,7 @@ pub(super) fn push_delta(
                                 enc_key,
                                 &data,
                                 &mut blob_keys_set,
+                                remote_known_blobs,
                             )?;
                             uploaded_blobs += up;
                             skipped_blobs += sk;
@@ -1953,6 +1957,136 @@ pub(super) fn clone_local_item_as_conflict_copy(
     Ok(Some(copy_id))
 }
 
+/// Re-enqueue kept local items, their current children, and any skipped remote child keys
+/// into `_sync_changelog` so the next push converges both devices via incremental delta
+/// without forcing a full snapshot.
+fn enqueue_kept_local_items(
+    tx: &Connection,
+    skip_items: &HashSet<String>,
+    payloads: &[(bool, DeltaPayload)],
+) -> std::result::Result<(), String> {
+    let mut insert = tx
+        .prepare("INSERT INTO _sync_changelog(tbl, pk, op, owner) VALUES(?1, ?2, 'upsert', ?3)")
+        .map_err(|e| format!("准备写入保留日志失败: {e}"))?;
+
+    for id in skip_items {
+        insert
+            .execute(params!["item", id, Option::<&str>::None])
+            .map_err(|e| format!("记录保留条目失败: {e}"))?;
+
+        let has_reminder: bool = tx
+            .query_row("SELECT EXISTS(SELECT 1 FROM reminder WHERE item_id = ?1)", [id], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if has_reminder {
+            insert
+                .execute(params!["reminder", id, Option::<&str>::None])
+                .map_err(|e| e.to_string())?;
+        }
+
+        let has_image: bool = tx
+            .query_row("SELECT EXISTS(SELECT 1 FROM image WHERE item_id = ?1)", [id], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if has_image {
+            insert
+                .execute(params!["image", id, Option::<&str>::None])
+                .map_err(|e| e.to_string())?;
+        }
+
+        let task_ids: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM task WHERE item_id = ?1").map_err(|e| e.to_string())?;
+            let rows = stmt.query_map([id], |r| r.get(0)).map_err(|e| e.to_string())?;
+            rows.collect::<rusqlite::Result<_>>().map_err(|e| e.to_string())?
+        };
+        for tid in task_ids {
+            insert.execute(params!["task", &tid, Some(id.as_str())]).map_err(|e| e.to_string())?;
+        }
+
+        let asset_ids: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM asset WHERE item_id = ?1").map_err(|e| e.to_string())?;
+            let rows = stmt.query_map([id], |r| r.get(0)).map_err(|e| e.to_string())?;
+            rows.collect::<rusqlite::Result<_>>().map_err(|e| e.to_string())?
+        };
+        for aid in asset_ids {
+            insert.execute(params!["asset", &aid, Some(id.as_str())]).map_err(|e| e.to_string())?;
+        }
+
+        let tag_ids: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT tag_id FROM item_tag WHERE item_id = ?1").map_err(|e| e.to_string())?;
+            let rows = stmt.query_map([id], |r| r.get(0)).map_err(|e| e.to_string())?;
+            rows.collect::<rusqlite::Result<_>>().map_err(|e| e.to_string())?
+        };
+        for tid in tag_ids {
+            insert.execute(params!["tag", &tid, Option::<&str>::None]).map_err(|e| e.to_string())?;
+            let pk = format!("{id}{PK_SEP}{tid}");
+            insert.execute(params!["item_tag", &pk, Option::<&str>::None]).map_err(|e| e.to_string())?;
+        }
+
+        let proj_ids: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT project_id FROM project_item WHERE item_id = ?1").map_err(|e| e.to_string())?;
+            let rows = stmt.query_map([id], |r| r.get(0)).map_err(|e| e.to_string())?;
+            rows.collect::<rusqlite::Result<_>>().map_err(|e| e.to_string())?
+        };
+        for pid in proj_ids {
+            let pk = format!("{pid}{PK_SEP}{id}");
+            insert.execute(params!["project_item", &pk, Option::<&str>::None]).map_err(|e| e.to_string())?;
+        }
+    }
+
+    // Also enqueue every skipped remote child key so push_delta emits `delete` for remote-only children.
+    for (_, payload) in payloads {
+        for ch in &payload.changes {
+            match ch {
+                DeltaChange::Task { id, row, .. } => {
+                    let owner = row.as_ref().map(|r| r.item_id.as_str());
+                    if owner.is_some_and(|oid| skip_items.contains(oid)) {
+                        insert.execute(params!["task", id, owner]).map_err(|e| e.to_string())?;
+                    }
+                }
+                DeltaChange::Asset { id, row, .. } => {
+                    let owner = row.as_ref().map(|r| r.item_id.as_str());
+                    if owner.is_some_and(|oid| skip_items.contains(oid)) {
+                        insert.execute(params!["asset", id, owner]).map_err(|e| e.to_string())?;
+                    }
+                }
+                DeltaChange::Reminder { item_id, .. } if skip_items.contains(item_id) => {
+                    insert.execute(params!["reminder", item_id, Option::<&str>::None]).map_err(|e| e.to_string())?;
+                }
+                DeltaChange::Image { item_id, .. } if skip_items.contains(item_id) => {
+                    insert.execute(params!["image", item_id, Option::<&str>::None]).map_err(|e| e.to_string())?;
+                }
+                DeltaChange::ItemTag { item_id, tag_id, tag_name, .. } if skip_items.contains(item_id) => {
+                    // If the local item already has a tag with the same name (different ID),
+                    // skip enqueuing the remote tag_id so push_delta won't emit a conflicting delete.
+                    let same_name_kept = if let Some(name) = tag_name {
+                        tx.query_row(
+                            "SELECT EXISTS(
+                               SELECT 1 FROM item_tag it
+                               JOIN tag t ON t.id = it.tag_id
+                               WHERE it.item_id = ?1 AND t.name = ?2 COLLATE NOCASE
+                             )",
+                            params![item_id, name],
+                            |r| r.get::<_, bool>(0),
+                        )
+                        .unwrap_or(false)
+                    } else {
+                        false
+                    };
+                    if !same_name_kept {
+                        let pk = format!("{item_id}{PK_SEP}{tag_id}");
+                        insert.execute(params!["item_tag", &pk, Option::<&str>::None]).map_err(|e| e.to_string())?;
+                    }
+                }
+                DeltaChange::ProjectItem { project_id, item_id, .. } if skip_items.contains(item_id) => {
+                    let pk = format!("{project_id}{PK_SEP}{item_id}");
+                    insert.execute(params!["project_item", &pk, Option::<&str>::None]).map_err(|e| e.to_string())?;
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Apply merge using user-selected per-item conflict resolutions (defaulting to KeepBoth).
 pub fn apply_merge_with_resolutions(
     settings: &Settings,
@@ -2117,9 +2251,10 @@ pub fn apply_reviewed_merge(
             tx.execute("DELETE FROM _sync_changelog WHERE seq > ?1", [after_copy_seq])
                 .map_err(|e| format!("清理合并日志失败: {e}"))?;
             if !skip_items.is_empty() {
-                // A skipped child might have no local log row. Publish the complete
-                // selected state on the next push, even when automatic push is off.
-                tx.execute("UPDATE _backup_state SET saved=-1", []).map_err(|e| e.to_string())?;
+                // Re-enqueue kept local items, their current children, and any skipped remote
+                // child keys so the next push converges via lightweight incremental delta
+                // (push_delta emits delete for any skipped remote key absent locally).
+                enqueue_kept_local_items(&tx, &skip_items, &payloads)?;
             }
 
             // Update head to remote_head; if changelog is now empty, mark saved=rev, else keep dirty so push sends local/copy changes!

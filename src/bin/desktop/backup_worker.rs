@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const DEBOUNCE_SECS: u64 = 60;
+const DEBOUNCE_SECS: u64 = 180;
 const POLL_SECS: u64 = 15;
 
 #[derive(Clone, Debug, Default, Serialize)]
