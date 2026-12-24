@@ -38,11 +38,14 @@ const ENC_CHECK_PLAIN: &[u8] = b"SHINIAN_BACKUP_KEY_OK_V1";
 const PBKDF2_ITERS: u32 = 210_000;
 const MANIFEST_KEY: &str = "manifest.json";
 const DELTA_COMPACT_COUNT: usize = 50;
+const MAX_SAFETY_BACKUPS: usize = 5;
 const PK_SEP: char = '\x1f';
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BackupConfig {
+    pub auto_pull: bool,
+    pub on_exit: bool,
     pub enabled: bool,
     pub backend: String, // "s3" | "local"
     pub local_dir: String,
@@ -61,6 +64,8 @@ pub struct BackupConfig {
 impl Default for BackupConfig {
     fn default() -> Self {
         Self {
+            auto_pull: true,
+            on_exit: false,
             enabled: false,
             backend: "s3".into(),
             local_dir: String::new(),
@@ -81,6 +86,8 @@ impl Default for BackupConfig {
 impl BackupConfig {
     pub fn from_settings(s: &Settings) -> Self {
         Self {
+            auto_pull: s.backup_auto_pull,
+            on_exit: s.backup_on_exit,
             enabled: s.backup_enabled,
             backend: if s.backup_backend.trim().is_empty() {
                 "s3".into()
@@ -102,6 +109,8 @@ impl BackupConfig {
     }
 
     pub fn apply_to_settings(&self, s: &mut Settings) {
+        s.backup_auto_pull = self.auto_pull;
+        s.backup_on_exit = self.on_exit;
         s.backup_enabled = self.enabled;
         s.backup_backend = if self.backend.trim().is_empty() {
             "s3".into()
@@ -297,6 +306,8 @@ impl RestoreMode {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RestoreResult {
+    #[serde(skip)]
+    pub summary: PullSummary,
     pub snapshot_id: String,
     pub library_id: String,
     pub item_count: i64,
@@ -323,11 +334,32 @@ pub struct TestResult {
     pub error: Option<String>,
 }
 
+#[derive(Clone, Debug)]
+pub enum ManifestFetch {
+    NotModified,
+    Missing,
+    Loaded { bytes: Vec<u8>, tag: Option<String> },
+}
+
 pub trait BackupStorage: Send + Sync {
     fn put(&self, key: &str, data: &[u8]) -> std::result::Result<(), String>;
     fn get(&self, key: &str) -> std::result::Result<Option<Vec<u8>>, String>;
     fn exists(&self, key: &str) -> std::result::Result<bool, String>;
     fn delete(&self, key: &str) -> std::result::Result<(), String>;
+
+    fn get_manifest_conditional(
+        &self,
+        _cached_tag: Option<&str>,
+    ) -> std::result::Result<ManifestFetch, String> {
+        match self.get(MANIFEST_KEY)? {
+            Some(bytes) => Ok(ManifestFetch::Loaded { bytes, tag: None }),
+            None => Ok(ManifestFetch::Missing),
+        }
+    }
+
+    fn last_manifest_tag(&self) -> Option<String> {
+        None
+    }
 }
 
 pub fn build_storage(cfg: &BackupConfig) -> std::result::Result<Box<dyn BackupStorage>, String> {
@@ -448,6 +480,41 @@ impl BackupStorage for LocalDirStorage {
             Err(e) => Err(format!("删除备份文件失败: {e}")),
         }
     }
+
+    fn get_manifest_conditional(
+        &self,
+        cached_tag: Option<&str>,
+    ) -> std::result::Result<ManifestFetch, String> {
+        let path = self.resolve(MANIFEST_KEY)?;
+        match fs::read(&path) {
+            Ok(bytes) => {
+                let hash = sha256_hex(&bytes);
+                *self.manifest_hash.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(Some(hash.clone()));
+                if cached_tag.is_some_and(|t| t == hash) {
+                    Ok(ManifestFetch::NotModified)
+                } else {
+                    Ok(ManifestFetch::Loaded {
+                        bytes,
+                        tag: Some(hash),
+                    })
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                *self.manifest_hash.lock().unwrap_or_else(|e| e.into_inner()) = Some(None);
+                Ok(ManifestFetch::Missing)
+            }
+            Err(e) => Err(format!("读取备份文件失败: {e}")),
+        }
+    }
+
+    fn last_manifest_tag(&self) -> Option<String> {
+        self.manifest_hash
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .flatten()
+    }
 }
 
 struct S3Storage {
@@ -460,7 +527,7 @@ struct S3Storage {
     secret_key: String,
     path_style: bool,
     agent: ureq::Agent,
-    manifest_etag: std::sync::OnceLock<String>,
+    manifest_etag: std::sync::Mutex<Option<String>>,
 }
 
 impl S3Storage {
@@ -583,11 +650,22 @@ impl S3Storage {
     }
 
     fn send(&self, method: &str, key: &str, payload: &[u8]) -> Result<(u16, Vec<u8>), String> {
+        let (status, body, _) = self.send_ext(method, key, payload, None)?;
+        Ok((status, body))
+    }
+
+    fn send_ext(
+        &self,
+        method: &str,
+        key: &str,
+        payload: &[u8],
+        if_none_match: Option<&str>,
+    ) -> Result<(u16, Vec<u8>, Option<String>), String> {
         // An ambiguous manifest commit must never be retried blindly.
         for attempt in 0..=2 {
-            let result = self.send_once(method, key, payload);
+            let result = self.send_once(method, key, payload, if_none_match);
             let transient = match &result {
-                Ok((status, _)) => matches!(status, 408 | 429 | 500 | 502 | 503 | 504),
+                Ok((status, _, _)) => matches!(status, 408 | 429 | 500 | 502 | 503 | 504),
                 Err(e) => e.starts_with("网络连接失败") || e.starts_with("读取云端响应失败"),
             };
             if !transient || attempt == 2 || (key == MANIFEST_KEY && method == "PUT") {
@@ -603,7 +681,8 @@ impl S3Storage {
         method: &str,
         key: &str,
         payload: &[u8],
-    ) -> std::result::Result<(u16, Vec<u8>), String> {
+        if_none_match: Option<&str>,
+    ) -> std::result::Result<(u16, Vec<u8>, Option<String>), String> {
         let (host, canonical_uri, url) = self.request_target(key);
         let (amz_date, payload_hash, auth) =
             self.sign_headers(method, &host, &canonical_uri, payload, Utc::now());
@@ -617,9 +696,19 @@ impl S3Storage {
         if method == "PUT" {
             req = req.set("Content-Type", "application/octet-stream");
         }
+        if method == "GET" && key == MANIFEST_KEY {
+            if let Some(tag) = if_none_match.filter(|t| !t.is_empty()) {
+                req = req.set("If-None-Match", tag);
+            }
+        }
         // Each backup owns one storage instance. Reuse the GET response for conditional PUT.
         if method == "PUT" && key == MANIFEST_KEY {
-            req = match self.manifest_etag.get() {
+            let current_etag = self
+                .manifest_etag
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            req = match current_etag.as_deref() {
                 Some(tag) => req.set("If-Match", tag),
                 None => req.set("If-None-Match", "*"),
             };
@@ -634,20 +723,33 @@ impl S3Storage {
             Err(ureq::Error::Status(code, r)) => (code, r),
             Err(ureq::Error::Transport(t)) => return Err(format!("网络连接失败: {t}")),
         };
-        if method == "GET" && key == MANIFEST_KEY && status == 200 {
-            if let Some(tag) = r.header("ETag") {
-                let _ = self.manifest_etag.set(tag.to_owned());
+        let resp_etag = r.header("ETag").map(str::to_owned);
+        if key == MANIFEST_KEY {
+            if method == "GET" && status == 200 {
+                if let Some(ref tag) = resp_etag {
+                    *self.manifest_etag.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(tag.clone());
+                }
+            } else if method == "GET" && status == 304 {
+                let effective = resp_etag.or_else(|| if_none_match.map(str::to_owned));
+                if let Some(ref tag) = effective {
+                    *self.manifest_etag.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(tag.clone());
+                }
+                return Ok((304, Vec::new(), effective));
+            } else if method == "PUT" && (200..300).contains(&status) {
+                *self.manifest_etag.lock().unwrap_or_else(|e| e.into_inner()) = resp_etag.clone();
             }
         }
         if key == MANIFEST_KEY && matches!(status, 409 | 412) {
             return Err("云端快照已变化，已停止提交，请刷新后重试".into());
         }
         let mut buf = Vec::new();
-        if method != "HEAD" {
+        if method != "HEAD" && status != 304 {
             r.into_reader().read_to_end(&mut buf)
                 .map_err(|e| format!("读取云端响应失败: {e}"))?;
         }
-        Ok((status, buf))
+        Ok((status, buf, resp_etag))
     }
 }
 
@@ -690,6 +792,32 @@ impl BackupStorage for S3Storage {
         } else {
             Err(format_s3_error("删除对象失败", status, &body))
         }
+    }
+
+    fn get_manifest_conditional(
+        &self,
+        cached_tag: Option<&str>,
+    ) -> std::result::Result<ManifestFetch, String> {
+        let (status, body, etag) = self.send_ext("GET", MANIFEST_KEY, b"", cached_tag)?;
+        if status == 304 {
+            Ok(ManifestFetch::NotModified)
+        } else if (200..300).contains(&status) {
+            Ok(ManifestFetch::Loaded {
+                bytes: body,
+                tag: etag,
+            })
+        } else if status == 404 {
+            Ok(ManifestFetch::Missing)
+        } else {
+            Err(format_s3_error("下载失败", status, &body))
+        }
+    }
+
+    fn last_manifest_tag(&self) -> Option<String> {
+        self.manifest_etag
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -780,8 +908,34 @@ fn sha256_hex(data: &[u8]) -> String {
 }
 
 fn derive_key(password: &str, salt: &[u8]) -> [u8; 32] {
+    static KEY_CACHE: std::sync::OnceLock<std::sync::Mutex<Vec<([u8; 32], [u8; 32])>>> =
+        std::sync::OnceLock::new();
+    let mut hasher = Sha256::new();
+    hasher.update((password.len() as u64).to_le_bytes());
+    hasher.update(password.as_bytes());
+    hasher.update(salt);
+    let cache_id: [u8; 32] = hasher.finalize().into();
+
+    let cache = KEY_CACHE.get_or_init(|| std::sync::Mutex::new(Vec::with_capacity(4)));
+    if let Some((_, key)) = cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(id, _)| *id == cache_id)
+    {
+        return *key;
+    }
+
     let mut key = [0u8; 32];
     pbkdf2_hmac::<Sha256>(password.as_bytes(), salt, PBKDF2_ITERS, &mut key);
+
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if !guard.iter().any(|(id, _)| *id == cache_id) {
+        if guard.len() >= 4 {
+            guard.remove(0);
+        }
+        guard.push((cache_id, key));
+    }
     key
 }
 
@@ -821,23 +975,80 @@ fn now_rfc3339() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
+fn parse_and_validate_manifest(bytes: &[u8]) -> std::result::Result<Manifest, String> {
+    let m: Manifest = serde_json::from_slice(bytes)
+        .map_err(|e| format!("解析远端 manifest.json 失败: {e}"))?;
+    if !m.deltas.is_empty() {
+        let mut parent = m.snapshots.first().map(|s| s.id.as_str());
+        if parent != m.effective_base_id()
+            || m.snapshots.first().is_none_or(|s| s.encrypted != m.encrypted)
+        {
+            return Err("基础快照与增量清单不匹配".into());
+        }
+        for d in &m.deltas {
+            if parent != Some(d.parent_id.as_str()) || d.encrypted != m.encrypted {
+                return Err("云端增量链不完整，请检查备份".into());
+            }
+            parent = Some(&d.id);
+        }
+    }
+    Ok(m)
+}
+
+static MANIFEST_CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, (String, Manifest)>>> =
+    std::sync::OnceLock::new();
+
+fn manifest_cache_lock() -> &'static std::sync::Mutex<HashMap<String, (String, Manifest)>> {
+    MANIFEST_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+pub(super) fn store_manifest_cache(remote_fp: &str, tag: String, manifest: Manifest) {
+    if remote_fp.is_empty() || tag.is_empty() {
+        return;
+    }
+    let mut guard = manifest_cache_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if guard.len() >= 8 && !guard.contains_key(remote_fp) {
+        guard.clear();
+    }
+    guard.insert(remote_fp.to_owned(), (tag, manifest));
+}
+
+pub(super) fn invalidate_manifest_cache(remote_fp: &str) {
+    manifest_cache_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(remote_fp);
+}
+
 fn load_manifest(storage: &dyn BackupStorage) -> std::result::Result<Option<Manifest>, String> {
     match storage.get(MANIFEST_KEY)? {
         None => Ok(None),
-        Some(bytes) => {
-            let m: Manifest = serde_json::from_slice(&bytes)
-                .map_err(|e| format!("解析远端 manifest.json 失败: {e}"))?;
-            if !m.deltas.is_empty() {
-                let mut parent = m.snapshots.first().map(|s| s.id.as_str());
-                if parent != m.effective_base_id() || m.snapshots.first().is_none_or(|s| s.encrypted != m.encrypted) {
-                    return Err("基础快照与增量清单不匹配".into());
-                }
-                for d in &m.deltas {
-                    if parent != Some(d.parent_id.as_str()) || d.encrypted != m.encrypted {
-                        return Err("云端增量链不完整，请检查备份".into());
-                    }
-                    parent = Some(&d.id);
-                }
+        Some(bytes) => parse_and_validate_manifest(&bytes).map(Some),
+    }
+}
+
+pub(super) fn load_manifest_cached(
+    storage: &dyn BackupStorage,
+    remote_fp: &str,
+) -> std::result::Result<Option<Manifest>, String> {
+    let cached = manifest_cache_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(remote_fp)
+        .cloned();
+    let cached_tag = cached.as_ref().map(|(t, _)| t.as_str());
+    match storage.get_manifest_conditional(cached_tag)? {
+        ManifestFetch::NotModified => Ok(cached.map(|(_, m)| m)),
+        ManifestFetch::Missing => {
+            invalidate_manifest_cache(remote_fp);
+            Ok(None)
+        }
+        ManifestFetch::Loaded { bytes, tag } => {
+            let m = parse_and_validate_manifest(&bytes)?;
+            if let Some(t) = tag {
+                store_manifest_cache(remote_fp, t, m.clone());
+            } else {
+                invalidate_manifest_cache(remote_fp);
             }
             Ok(Some(m))
         }
@@ -848,7 +1059,7 @@ fn load_manifest(storage: &dyn BackupStorage) -> std::result::Result<Option<Mani
 mod sync;
 pub use sync::{
     analyze_merge, apply_merge_with_resolutions, apply_reviewed_merge, pull_latest, pull_incremental, ConflictChoice, ItemConflict,
-    MergeApplyResult, MergePlan, PullResult,
+    MergeApplyResult, MergePlan, PullResult, PullSummary,
 };
 
 pub fn remote_fingerprint(cfg: &BackupConfig) -> String {
@@ -864,6 +1075,47 @@ pub fn remote_fingerprint(cfg: &BackupConfig) -> String {
     sha256_hex(raw.as_bytes())[..24].to_owned()
 }
 
+pub(super) fn read_local_sync_state(
+    db: &Connection,
+) -> std::result::Result<(String, bool, usize, bool, i64, String), String> {
+    let (head, raw_clean, needs_base, rev, remote_fp): (String, bool, bool, i64, String) = db
+        .query_row(
+            "SELECT head, rev=saved, saved < 0, rev, remote_fp FROM _backup_state",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .map_err(|e| format!("读取备份状态失败: {e}"))?;
+    let changelog_count: usize = db
+        .query_row("SELECT COUNT(*) FROM _sync_changelog", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .map_err(|e| format!("统计待备份记录失败: {e}"))? as usize;
+    // A new, empty library starts with saved=-1. That sentinel alone is not an edit.
+    if !raw_clean && head.is_empty() && changelog_count == 0 {
+        let has_data: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM item) OR EXISTS(SELECT 1 FROM project)
+                     OR EXISTS(SELECT 1 FROM tag) OR EXISTS(SELECT 1 FROM ai_report)
+                     OR EXISTS(SELECT 1 FROM review_prompt) OR EXISTS(SELECT 1 FROM ai_report_run)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if !has_data {
+            return Ok((head, false, 0, needs_base, rev, remote_fp));
+        }
+    }
+    let dirty = !raw_clean || changelog_count > 0;
+    let dirty_count = if changelog_count > 0 {
+        changelog_count
+    } else if !raw_clean {
+        1
+    } else {
+        0
+    };
+    Ok((head, dirty, dirty_count, needs_base, rev, remote_fp))
+}
+
 pub fn local_change_summary(
     settings: &Settings,
     cfg: &BackupConfig,
@@ -872,27 +1124,43 @@ pub fn local_change_summary(
     track_changes(&db).map_err(|e| format!("启用备份变更记录失败: {e}"))?;
     let fp = remote_fingerprint(cfg);
     ensure_remote_state(&db, &fp).map_err(|e| format!("初始化备份目标状态失败: {e}"))?;
-    let (head, clean, rev): (String, bool, i64) = db
-        .query_row("SELECT head, rev=saved, rev FROM _backup_state", [], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
-        .map_err(|e| format!("读取备份状态失败: {e}"))?;
-    let changelog_count: usize = db
-        .query_row(
-            "SELECT COUNT(DISTINCT tbl || ':' || pk) FROM _sync_changelog",
-            [],
-            |r| r.get::<_, i64>(0),
-        )
-        .map_err(|e| format!("统计待备份记录失败: {e}"))? as usize;
-    let dirty = !clean || changelog_count > 0;
-    let dirty_count = if changelog_count > 0 {
-        changelog_count
-    } else if !clean {
-        1
-    } else {
-        0
-    };
+    let (head, dirty, dirty_count, _, rev, _) = read_local_sync_state(&db)?;
     Ok((dirty, dirty_count, head, rev))
+}
+
+/// Lightweight remote check (`If-None-Match` / `304`) that also reconciles any ambiguous
+/// `pending_head` commit before reporting whether local or remote is ahead.
+pub fn probe_remote(
+    settings: &Settings,
+    cfg: &BackupConfig,
+) -> std::result::Result<(bool, usize, String, i64, BackupOutcome), String> {
+    let storage = build_storage(cfg)?;
+    let db = settings.open().map_err(|e| format!("无法打开本地库: {e}"))?;
+    track_changes(&db).map_err(|e| format!("启用备份变更记录失败: {e}"))?;
+    let fp = remote_fingerprint(cfg);
+    ensure_remote_state(&db, &fp).map_err(|e| format!("初始化备份目标状态失败: {e}"))?;
+    let manifest = load_manifest_cached(storage.as_ref(), &fp)?;
+    reconcile_pending_commit(&db, manifest.as_ref(), &fp)?;
+    let (head, dirty, dirty_count, _, rev, _) = read_local_sync_state(&db)?;
+
+    let outcome = match manifest.as_ref().and_then(Manifest::latest_head_meta) {
+        Some(remote) if remote.id != head => {
+            let pending = manifest
+                .as_ref()
+                .map(|m| m.pending_delta_count(&head))
+                .unwrap_or(1);
+            if dirty {
+                BackupOutcome::Conflict(remote, pending)
+            } else {
+                BackupOutcome::RemoteAhead(remote, pending)
+            }
+        }
+        None if !head.is_empty() => {
+            return Err("云端备份清单缺失，请检查备份目标".into());
+        }
+        _ => BackupOutcome::Unchanged,
+    };
+    Ok((dirty, dirty_count, head, rev, outcome))
 }
 
 fn ensure_remote_state(db: &Connection, remote_fp: &str) -> rusqlite::Result<()> {
@@ -905,7 +1173,9 @@ fn ensure_remote_state(db: &Connection, remote_fp: &str) -> rusqlite::Result<()>
     } else {
         let tx = db.unchecked_transaction()?;
         tx.execute(
-            "UPDATE _backup_state SET saved = -1, head = '', remote_fp = ?1",
+            "UPDATE _backup_state
+             SET saved = -1, head = '', remote_fp = ?1,
+                 pending_head = '', pending_rev = -1, pending_seq = 0",
             [remote_fp],
         )?;
         tx.execute("DELETE FROM _sync_changelog", [])?;
@@ -914,43 +1184,193 @@ fn ensure_remote_state(db: &Connection, remote_fp: &str) -> rusqlite::Result<()>
     Ok(())
 }
 
-// Created once on first backup; seamlessly upgrades legacy _backup_state to changelog triggers.
+pub(super) fn reconcile_pending_commit(
+    db: &Connection,
+    manifest: Option<&Manifest>,
+    remote_fp: &str,
+) -> std::result::Result<(), String> {
+    let (pending_head, pending_rev, pending_seq, cur_fp): (String, i64, i64, String) = db
+        .query_row(
+            "SELECT pending_head, pending_rev, pending_seq, remote_fp FROM _backup_state",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .map_err(|e| format!("读取待确认备份状态失败: {e}"))?;
+    if pending_head.is_empty() || cur_fp != remote_fp {
+        return Ok(());
+    }
+    let landed_on_remote = manifest.is_some_and(|m| {
+        m.current_head_id() == Some(pending_head.as_str())
+            || m.deltas.iter().any(|d| d.id == pending_head)
+            || m.snapshots.iter().any(|s| s.id == pending_head)
+    });
+    let tx = db
+        .unchecked_transaction()
+        .map_err(|e| format!("恢复待确认备份状态事务失败: {e}"))?;
+    if landed_on_remote {
+        tx.execute(
+            "UPDATE _backup_state
+             SET saved = CASE WHEN saved < ?1 THEN ?1 ELSE saved END,
+                 head = ?2,
+                 pending_head = '',
+                 pending_rev = -1,
+                 pending_seq = 0",
+            params![pending_rev, &pending_head],
+        )
+        .map_err(|e| format!("推进已确认备份状态失败: {e}"))?;
+        if pending_seq > 0 {
+            tx.execute("DELETE FROM _sync_changelog WHERE seq <= ?1", [pending_seq])
+                .map_err(|e| format!("清理已确认变更日志失败: {e}"))?;
+        }
+    } else {
+        tx.execute(
+            "UPDATE _backup_state SET pending_head = '', pending_rev = -1, pending_seq = 0",
+            [],
+        )
+        .map_err(|e| format!("重置未提交备份状态失败: {e}"))?;
+    }
+    tx.commit()
+        .map_err(|e| format!("提交待确认备份状态恢复失败: {e}"))
+}
+
+pub(super) fn commit_manifest_idempotent(
+    src_db: &Connection,
+    storage: &dyn BackupStorage,
+    manifest: &Manifest,
+    remote_fp: &str,
+    new_head_id: &str,
+    snapshot_rev: i64,
+    snapshot_max_seq: i64,
+) -> std::result::Result<(), String> {
+    let manifest_bytes =
+        serde_json::to_vec_pretty(manifest).map_err(|e| format!("序列化 manifest 失败: {e}"))?;
+    src_db
+        .execute(
+            "UPDATE _backup_state
+             SET pending_head = ?1, pending_rev = ?2, pending_seq = ?3, remote_fp = ?4",
+            params![new_head_id, snapshot_rev, snapshot_max_seq, remote_fp],
+        )
+        .map_err(|e| format!("写入待确认提交状态失败: {e}"))?;
+
+    if let Err(err) = storage.put(MANIFEST_KEY, &manifest_bytes) {
+        invalidate_manifest_cache(remote_fp);
+        if err.contains("云端快照已变化") {
+            let _ = src_db.execute(
+                "UPDATE _backup_state SET pending_head = '', pending_rev = -1, pending_seq = 0",
+                [],
+            );
+        }
+        return Err(err);
+    }
+
+    if let Some(tag) = storage.last_manifest_tag() {
+        store_manifest_cache(remote_fp, tag, manifest.clone());
+    } else {
+        invalidate_manifest_cache(remote_fp);
+    }
+
+    let tx = src_db
+        .unchecked_transaction()
+        .map_err(|e| format!("更新本地备份状态事务失败: {e}"))?;
+    tx.execute(
+        "UPDATE _backup_state
+         SET saved = ?1, head = ?2, remote_fp = ?3,
+             pending_head = '', pending_rev = -1, pending_seq = 0",
+        params![snapshot_rev, new_head_id, remote_fp],
+    )
+    .map_err(|e| format!("已上传，但记录本地备份状态失败: {e}"))?;
+    tx.execute("DELETE FROM _sync_changelog WHERE seq <= ?1", [snapshot_max_seq])
+        .map_err(|e| format!("清理本地变更日志失败: {e}"))?;
+    tx.commit().map_err(|e| format!("提交本地备份状态失败: {e}"))
+}
+
+// Created once on first backup; seamlessly upgrades legacy _backup_state to coalesced changelog triggers.
 fn track_changes(db: &Connection) -> rusqlite::Result<()> {
     let has_state = db.table_exists(None, "_backup_state")?;
     let has_changelog = db.table_exists(None, "_sync_changelog")?;
-    let has_sync_trigger: bool = db
+    let has_call_history_tbl = db.table_exists(None, "call_history")?;
+    let has_v2_trigger: bool = db
         .query_row(
-            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='trigger' AND name='sync_log_item_INSERT'",
+            "SELECT EXISTS(
+               SELECT 1 FROM sqlite_master
+               WHERE type='trigger' AND name='sync_log_item_INSERT'
+                 AND sql LIKE '%DELETE FROM _sync_changelog%'
+             )",
             [],
             |r| r.get(0),
         )
         .unwrap_or(false);
-
-    let has_owner = has_changelog && db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('_sync_changelog') WHERE name='owner')",
-        [], |r| r.get::<_, bool>(0))?;
-    if has_state && has_changelog && has_sync_trigger && has_owner {
+    let has_call_history_trigger: bool = !has_call_history_tbl
+        || db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='sync_log_call_history_INSERT')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+    let has_owner = has_changelog
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('_sync_changelog') WHERE name='owner')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?;
+    let has_unique_target = has_changelog
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_sync_changelog_target')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?;
+    let has_pending_cols = has_state
+        && db.query_row(
+            "SELECT COUNT(*) = 3 FROM pragma_table_info('_backup_state')
+             WHERE name IN ('pending_head','pending_rev','pending_seq')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?;
+    if has_state
+        && has_changelog
+        && has_v2_trigger
+        && has_call_history_trigger
+        && has_owner
+        && has_unique_target
+        && has_pending_cols
+    {
         return Ok(());
     }
 
     let tx = db.unchecked_transaction()?;
     if !has_state {
         tx.execute_batch(
-            "CREATE TABLE _backup_state(rev INTEGER, saved INTEGER, head TEXT, remote_fp TEXT NOT NULL DEFAULT '');
-             INSERT INTO _backup_state VALUES(0, -1, '', '');",
+            "CREATE TABLE _backup_state(
+               rev INTEGER,
+               saved INTEGER,
+               head TEXT,
+               remote_fp TEXT NOT NULL DEFAULT '',
+               pending_head TEXT NOT NULL DEFAULT '',
+               pending_rev INTEGER NOT NULL DEFAULT -1,
+               pending_seq INTEGER NOT NULL DEFAULT 0
+             );
+             INSERT INTO _backup_state VALUES(0, -1, '', '', '', -1, 0);",
         )?;
     } else {
-        let has_fp_col: bool = tx
-            .query_row(
-                "SELECT COUNT(*) > 0 FROM pragma_table_info('_backup_state') WHERE name='remote_fp'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap_or(false);
-        if !has_fp_col {
-            tx.execute_batch(
-                "ALTER TABLE _backup_state ADD COLUMN remote_fp TEXT NOT NULL DEFAULT '';",
-            )?;
+        for (col, ddl) in [
+            ("remote_fp", "TEXT NOT NULL DEFAULT ''"),
+            ("pending_head", "TEXT NOT NULL DEFAULT ''"),
+            ("pending_rev", "INTEGER NOT NULL DEFAULT -1"),
+            ("pending_seq", "INTEGER NOT NULL DEFAULT 0"),
+        ] {
+            let exists: bool = tx
+                .query_row(
+                    "SELECT COUNT(*) > 0 FROM pragma_table_info('_backup_state') WHERE name=?1",
+                    [col],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !exists {
+                tx.execute_batch(&format!(
+                    "ALTER TABLE _backup_state ADD COLUMN {col} {ddl};"
+                ))?;
+            }
         }
     }
 
@@ -971,7 +1391,14 @@ fn track_changes(db: &Connection) -> rusqlite::Result<()> {
     if !has_owner {
         tx.execute_batch("ALTER TABLE _sync_changelog ADD COLUMN owner TEXT;")?;
     }
-    let table_pks: &[(&str, &str, &str)] = &[
+    if !has_unique_target {
+        tx.execute_batch(
+            "DELETE FROM _sync_changelog
+             WHERE seq NOT IN (SELECT MAX(seq) FROM _sync_changelog GROUP BY tbl, pk);
+             CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_changelog_target ON _sync_changelog(tbl, pk);",
+        )?;
+    }
+    let mut table_pks: Vec<(&str, &str, &str)> = vec![
         ("item", "NEW.id", "OLD.id"),
         ("tag", "NEW.id", "OLD.id"),
         (
@@ -993,8 +1420,11 @@ fn track_changes(db: &Connection) -> rusqlite::Result<()> {
         ("ai_report", "NEW.id", "OLD.id"),
         ("ai_report_run", "NEW.period", "OLD.period"),
     ];
+    if has_call_history_tbl {
+        table_pks.push(("call_history", "NEW.item_id", "OLD.item_id"));
+    }
 
-    for &(table, new_pk, old_pk) in table_pks {
+    for &(table, new_pk, old_pk) in &table_pks {
         for op in ["INSERT", "UPDATE", "DELETE"] {
             let _ = tx.execute_batch(&format!("DROP TRIGGER IF EXISTS backup_{table}_{op};"));
             let _ = tx.execute_batch(&format!("DROP TRIGGER IF EXISTS sync_log_{table}_{op};"));
@@ -1012,6 +1442,7 @@ fn track_changes(db: &Connection) -> rusqlite::Result<()> {
                 "CREATE TRIGGER sync_log_{table}_{op} AFTER {op} ON {table}
                  BEGIN
                    UPDATE _backup_state SET rev=rev+1;
+                   DELETE FROM _sync_changelog WHERE tbl='{table}' AND pk={pk_expr};
                    INSERT INTO _sync_changelog(tbl, pk, op, owner) VALUES('{table}', {pk_expr}, '{log_op}', {owner});
                  END;"
             ))?;
@@ -1068,7 +1499,8 @@ pub fn test_connection(cfg: &BackupConfig) -> TestResult {
 
 pub fn list_snapshots(cfg: &BackupConfig) -> std::result::Result<Manifest, String> {
     let storage = build_storage(cfg)?;
-    Ok(load_manifest(storage.as_ref())?.unwrap_or_default())
+    let fp = remote_fingerprint(cfg);
+    Ok(load_manifest_cached(storage.as_ref(), &fp)?.unwrap_or_default())
 }
 
 fn unlock_manifest_key(
@@ -1275,17 +1707,18 @@ pub(crate) fn run_backup_with_compact_limit(
     let fp = remote_fingerprint(cfg);
     ensure_remote_state(&src_db, &fp).map_err(|e| format!("初始化备份目标状态失败: {e}"))?;
 
-    let (head, clean, needs_base): (String, bool, bool) = src_db
-        .query_row("SELECT head, rev=saved, saved < 0 FROM _backup_state", [], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
-        .map_err(|e| format!("读取备份状态失败: {e}"))?;
+    if force_full {
+        invalidate_manifest_cache(&fp);
+    }
+    let remote_manifest = load_manifest_cached(storage.as_ref(), &fp)?;
+    reconcile_pending_commit(&src_db, remote_manifest.as_ref(), &fp)?;
+
+    let (head, local_dirty, _, needs_base, _, _) = read_local_sync_state(&src_db)?;
     let changelog_count: i64 = src_db
         .query_row("SELECT COUNT(*) FROM _sync_changelog", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
-    let local_dirty = !clean || changelog_count > 0;
 
-    let mut manifest = load_manifest(storage.as_ref())?.unwrap_or_else(|| Manifest {
+    let mut manifest = remote_manifest.unwrap_or_else(|| Manifest {
         version: 2,
         library_id: settings.library_id.clone(),
         ..Default::default()
@@ -1310,7 +1743,7 @@ pub(crate) fn run_backup_with_compact_limit(
             return Ok(BackupOutcome::Unchanged);
         }
     }
-    if !manual && cfg.interval_min == 0 {
+    if !manual && (!local_dirty || cfg.interval_min == 0) {
         return Ok(BackupOutcome::Unchanged);
     }
     if manifest.encrypted && cfg.password.is_empty() {
@@ -1384,6 +1817,7 @@ pub(crate) fn run_backup_with_compact_limit(
                  DELETE FROM llm_job;
                  DELETE FROM _sync_changelog;
                  DELETE FROM _backup_known_blobs;
+                 DROP TABLE IF EXISTS asset_source_path;
                  CREATE TABLE IF NOT EXISTS _backup_blobs(
                    kind TEXT NOT NULL,
                    ref_id TEXT NOT NULL,
@@ -1504,23 +1938,15 @@ pub(crate) fn run_backup_with_compact_limit(
     }
     let pruned = pruned_snaps.len();
 
-    let manifest_bytes =
-        serde_json::to_vec_pretty(&manifest).map_err(|e| format!("序列化 manifest 失败: {e}"))?;
-    storage.put(MANIFEST_KEY, &manifest_bytes)?;
-
-    {
-        let tx = src_db
-            .unchecked_transaction()
-            .map_err(|e| format!("更新本地备份状态事务失败: {e}"))?;
-        tx.execute(
-            "UPDATE _backup_state SET saved=?1, head=?2, remote_fp=?3",
-            params![snapshot_rev, meta.id, fp],
-        )
-        .map_err(|e| format!("已上传，但记录本地备份状态失败: {e}"))?;
-        tx.execute("DELETE FROM _sync_changelog WHERE seq <= ?1", [snapshot_max_seq])
-            .map_err(|e| format!("清理本地变更日志失败: {e}"))?;
-        tx.commit().map_err(|e| format!("提交本地备份状态失败: {e}"))?;
-    }
+    commit_manifest_idempotent(
+        &src_db,
+        storage.as_ref(),
+        &manifest,
+        &fp,
+        &meta.id,
+        snapshot_rev,
+        snapshot_max_seq,
+    )?;
 
     let mut cleanup_failed = 0;
     // Delete pruned snapshot files and compacted old delta files after manifest commit succeeds.
@@ -1580,10 +2006,10 @@ pub(crate) fn run_backup_with_compact_limit(
 }
 
 fn check_pull_state(db: &Connection, head: &str, fp: &str) -> Result<(), String> {
-    let clean: bool = db.query_row(
-        "SELECT rev=saved AND head=?1 AND remote_fp=?2 AND NOT EXISTS(SELECT 1 FROM _sync_changelog)
-         FROM _backup_state", params![head, fp], |r| r.get(0)).map_err(|e| e.to_string())?;
-    if !clean { return Err("拉取期间本地数据已变化，请重新检查并合并".into()); }
+    let (cur_head, local_dirty, _, _, _, cur_fp) = read_local_sync_state(db)?;
+    if local_dirty || cur_head != head || cur_fp != fp {
+        return Err("拉取期间本地数据已变化，请重新检查并合并".into());
+    }
     Ok(())
 }
 
@@ -1800,13 +2226,62 @@ fn stage_restore(settings: &Settings, cfg: &BackupConfig, storage: &dyn BackupSt
     Ok(StagedRestore { file: _cleanup, restored_blobs, library_id, item_count, final_head_id })
 }
 
+pub(super) fn create_safety_backup(
+    library_dir: &Path,
+    target_db_path: &Path,
+    action_label: &str,
+) -> Result<Option<String>, String> {
+    if !target_db_path.is_file() {
+        return Ok(None);
+    }
+    let backup_name = format!(
+        "items.before-restore-{}-{}.db",
+        Utc::now().format("%Y%m%d-%H%M%S"),
+        uuid()
+    );
+    let safety_path = library_dir.join(&backup_name);
+    let cur_db =
+        Connection::open_with_flags(target_db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| format!("无法读取原数据库，已中止{action_label}: {e}"))?;
+    sqlite_backup_to_path(&cur_db, &safety_path)
+        .map_err(|e| format!("安全副本创建失败，已中止{action_label}: {e}"))?;
+    drop(cur_db);
+    prune_safety_backups(library_dir, MAX_SAFETY_BACKUPS);
+    Ok(Some(safety_path.to_string_lossy().into_owned()))
+}
+
+fn prune_safety_backups(library_dir: &Path, keep: usize) {
+    let Ok(entries) = fs::read_dir(library_dir) else {
+        return;
+    };
+    let mut backups: Vec<(String, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("items.before-restore-") && name.ends_with(".db") {
+                Some((name, e.path()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if backups.len() <= keep {
+        return;
+    }
+    backups.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, old_path) in backups.into_iter().skip(keep) {
+        let _ = fs::remove_file(&old_path);
+    }
+}
+
 fn restore_checked(
     settings: &Settings, cfg: &BackupConfig, snapshot_id: Option<&str>, mode: RestoreMode,
     pull: Option<(&str, &str)>,
 ) -> Result<RestoreResult, String> {
     let started = Instant::now();
     let storage = build_storage(cfg)?;
-    let manifest = load_manifest(storage.as_ref())?
+    let fp = remote_fingerprint(cfg);
+    let manifest = load_manifest_cached(storage.as_ref(), &fp)?
         .ok_or_else(|| "远端尚未找到任何备份记录".to_owned())?;
     if pull.is_some_and(|(_, expected)| manifest.current_head_id() != Some(expected)) {
         return Err("云端版本已变化，请重新拉取".into());
@@ -1814,30 +2289,18 @@ fn restore_checked(
     let StagedRestore { file: _cleanup, restored_blobs, library_id, item_count, final_head_id } =
         stage_restore(settings, cfg, storage.as_ref(), &manifest, snapshot_id)?;
     let tmp_path = _cleanup.0.clone();
-    let fp = remote_fingerprint(cfg);
     let target_db_path = settings.path.join("items.db");
 
     // Ensure target library directory exists
     fs::create_dir_all(&settings.path).map_err(|e| format!("创建本地库目录失败: {e}"))?;
 
-    // Safety backup of existing local DB before overwriting
-    let mut safety_backup = None;
-    if target_db_path.is_file() {
-        let backup_name = format!(
-            "items.before-restore-{}-{}.db",
-            Utc::now().format("%Y%m%d-%H%M%S"), uuid()
-        );
-        let safety_path = settings.path.join(&backup_name);
-        let cur_db = Connection::open_with_flags(&target_db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| format!("无法读取原数据库，已中止恢复: {e}"))?;
-        sqlite_backup_to_path(&cur_db, &safety_path)
-            .map_err(|e| format!("安全副本创建失败，已中止恢复: {e}"))?;
-        safety_backup = Some(safety_path.to_string_lossy().into_owned());
-    }
+    // Safety backup of existing local DB before overwriting (rotates beyond MAX_SAFETY_BACKUPS)
+    let safety_backup = create_safety_backup(&settings.path, &target_db_path, "恢复")?;
 
     if mode == RestoreMode::Merge && target_db_path.is_file() {
         let merge_stats = merge_snapshot_into_local(&tmp_path, &target_db_path, &final_head_id, None)?;
         return Ok(RestoreResult {
+            summary: PullSummary::default(),
             snapshot_id: final_head_id,
             library_id: merge_stats.library_id,
             item_count: merge_stats.item_count,
@@ -1857,6 +2320,7 @@ fn restore_checked(
     let mut dst_live =
         Connection::open(&target_db_path).map_err(|e| format!("打开目标本地库失败: {e}"))?;
     let _ = dst_live.busy_timeout(Duration::from_secs(5));
+    let mut summary = PullSummary::default();
     if let Some((head, _)) = pull {
         crate::library::migrate_connection(&src_restored).map_err(|e| e.to_string())?;
         drop(src_restored);
@@ -1865,10 +2329,24 @@ fn restore_checked(
         let tx = dst_live.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;
         check_pull_state(&tx, head, &fp)?;
+        summary = PullSummary::full(&tx)?;
         // SQLite backup cannot run inside a destination transaction. Replace the data
         // under the same write lock as the check, including on compacted histories.
-        let tables = ["library","item","tag","project","task","reminder","asset","image",
-                      "item_tag","project_item","review_prompt","ai_report","ai_report_run"];
+        let tables = [
+            "library", "item", "tag", "project", "task", "reminder", "asset", "image",
+            "item_tag", "project_item", "review_prompt", "ai_report", "ai_report_run",
+            "call_history",
+        ];
+        let has_local_asset_paths = tx
+            .table_exists(Some("main"), "asset_source_path")
+            .unwrap_or(false);
+        if has_local_asset_paths {
+            tx.execute_batch(
+                "DROP TABLE IF EXISTS temp._saved_asset_paths;
+                 CREATE TEMP TABLE _saved_asset_paths AS SELECT asset_id, path FROM main.asset_source_path;",
+            )
+            .map_err(|e| e.to_string())?;
+        }
         tx.execute_batch("DELETE FROM main.llm_job;").map_err(|e| e.to_string())?;
         for table in tables.iter().rev() {
             tx.execute_batch(&format!("DELETE FROM main.{table};")).map_err(|e| e.to_string())?;
@@ -1877,9 +2355,22 @@ fn restore_checked(
             tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM incoming.{table};"))
                 .map_err(|e| format!("拉取 {table} 失败: {e}"))?;
         }
+        if has_local_asset_paths {
+            tx.execute_batch(
+                "INSERT OR IGNORE INTO main.asset_source_path(asset_id, path)
+                 SELECT asset_id, path FROM temp._saved_asset_paths
+                 WHERE asset_id IN (SELECT id FROM main.asset);
+                 DROP TABLE IF EXISTS temp._saved_asset_paths;",
+            )
+            .map_err(|e| e.to_string())?;
+        }
         tx.execute_batch("DELETE FROM main._sync_changelog; DELETE FROM main._backup_known_blobs;")
             .map_err(|e| e.to_string())?;
-        tx.execute("UPDATE main._backup_state SET saved=rev,head=?1", [&final_head_id])
+        tx.execute(
+            "UPDATE main._backup_state
+             SET saved=rev, head=?1, pending_head='', pending_rev=-1, pending_seq=0",
+            [&final_head_id],
+        )
             .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
     } else {
@@ -1888,6 +2379,7 @@ fn restore_checked(
     let _ = dst_live.execute_batch("PRAGMA journal_mode=WAL;");
 
     Ok(RestoreResult {
+        summary,
         snapshot_id: final_head_id,
         library_id,
         item_count,
@@ -2280,8 +2772,11 @@ fn merge_snapshot_into_local(
                 };
                 if remote_newer_items.contains(litem) {
                     tx.execute(
-                        "INSERT OR REPLACE INTO main.reminder(item_id, due, state, method, repeat)
-                         VALUES(?1, ?2, ?3, ?4, ?5)",
+                        "INSERT INTO main.reminder(item_id, due, state, method, repeat)
+                         VALUES(?1, ?2, ?3, ?4, ?5)
+                         ON CONFLICT(item_id) DO UPDATE SET
+                           due=excluded.due, state=excluded.state,
+                           method=excluded.method, repeat=excluded.repeat",
                         params![litem, due, state, method, repeat],
                     )
                     .map_err(|e| format!("合并提醒失败: {e}"))?;
@@ -2483,9 +2978,38 @@ fn merge_snapshot_into_local(
         )
         .map_err(|e| format!("合并报告运行状态失败: {e}"))?;
 
+        // 10. Merge call_history (monotonic max of usage count & recency)
+        {
+            let mut stmt = tx
+                .prepare("SELECT item_id, uses, last_used FROM remote.call_history")
+                .map_err(|e| format!("读取远端调用历史失败: {e}"))?;
+            let rows: Vec<(String, i64, i64)> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map_err(|e| format!("遍历远端调用历史失败: {e}"))?
+                .collect::<rusqlite::Result<_>>()
+                .map_err(|e| format!("收集远端调用历史失败: {e}"))?;
+            for (ritem, uses, last_used) in rows {
+                let Some(litem) = item_id_map.get(&ritem) else {
+                    continue;
+                };
+                tx.execute(
+                    "INSERT INTO main.call_history(item_id, uses, last_used) VALUES(?1, ?2, ?3)
+                     ON CONFLICT(item_id) DO UPDATE SET
+                       uses = MAX(main.call_history.uses, excluded.uses),
+                       last_used = MAX(main.call_history.last_used, excluded.last_used)
+                     WHERE excluded.uses > main.call_history.uses
+                        OR excluded.last_used > main.call_history.last_used",
+                    params![litem, uses, last_used],
+                )
+                .map_err(|e| format!("合并调用历史失败: {e}"))?;
+            }
+        }
+
         // Update backup head to the merged snapshot and bump rev so merged state can be uploaded cleanly.
         tx.execute(
-            "UPDATE main._backup_state SET rev = rev + 1, saved = -1, head = ?1",
+            "UPDATE main._backup_state
+             SET rev = rev + 1, saved = -1, head = ?1,
+                 pending_head = '', pending_rev = -1, pending_seq = 0",
             [snapshot_id],
         )
         .map_err(|e| format!("更新合并备份状态失败: {e}"))?;
@@ -2996,6 +3520,8 @@ mod tests {
         let pulled = pull_latest(&settings_b, &cfg).unwrap();
         assert!(pulled.incremental);
         assert_eq!(pulled.applied_deltas, 1);
+        assert_eq!(pulled.summary.updated, 1);
+        assert_eq!(pulled.summary.details.len(), 1);
         assert_eq!(pulled.downloaded_blobs, 0);
 
         let db_b = settings_b.open().unwrap();
@@ -3067,6 +3593,31 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 
+    #[test]
+    fn automatic_backup_skips_empty_libraries_and_clean_missing_remote() {
+        let dir = std::env::temp_dir().join(format!("shinian-empty-{}", uuid()));
+        let settings = make_test_settings(&dir.join("local"));
+        let cfg = BackupConfig {
+            enabled: true, backend: "local".into(),
+            local_dir: dir.join("cloud").to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        assert!(!local_change_summary(&settings, &cfg).unwrap().0);
+        let mut db = settings.open().unwrap();
+        crate::capture(&mut db, "manual", serde_json::json!({
+            "request_id":"new", "title":"新记录", "content":"正文"
+        })).unwrap();
+        drop(db);
+        assert!(local_change_summary(&settings, &cfg).unwrap().0);
+        assert!(matches!(run_backup(&settings, &cfg, false, None).unwrap(), BackupOutcome::Saved(_)));
+        assert!(!local_change_summary(&settings, &cfg).unwrap().0);
+        let manifest = dir.join("cloud").join(MANIFEST_KEY);
+        fs::remove_file(&manifest).unwrap();
+        assert!(matches!(run_backup(&settings, &cfg, false, None).unwrap(), BackupOutcome::Unchanged));
+        assert!(!manifest.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     fn paired_libraries() -> (PathBuf, Settings, Settings, BackupConfig, String) {
         let dir = std::env::temp_dir().join(format!("shinian-sync-{}", uuid()));
         let a = make_test_settings(&dir.join("a"));
@@ -3113,6 +3664,27 @@ mod tests {
     }
 
     #[test]
+    fn pull_report_counts_each_item_once_across_deltas() {
+        let (dir, a, b, cfg, id) = paired_libraries();
+        let mut db = a.open().unwrap();
+        crate::capture(&mut db, "manual", serde_json::json!({
+            "request_id":"new", "title":"新增笔记", "content":"正文"
+        })).unwrap();
+        db.execute("UPDATE task SET state='doing'", []).unwrap();
+        run_backup(&a, &cfg, false, None).unwrap();
+        db.execute("UPDATE item SET deleted_at='now' WHERE id=?1", [&id]).unwrap();
+        run_backup(&a, &cfg, false, None).unwrap();
+        let report = pull_incremental(&b, &cfg).unwrap();
+        assert_eq!(report.applied_deltas, 2);
+        let s = report.summary;
+        assert_eq!((s.added, s.updated, s.deleted), (1, 0, 1));
+        assert!(s.details.contains(&("移入回收站".into(), "测试".into(), "任务".into())));
+        assert!(s.details.iter().any(|d| d.0 == "新增" && d.1 == "新增笔记"));
+        drop(db);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn guarded_pull_rejects_late_edits_and_handles_compaction() {
         let (dir,a,b,cfg,_) = paired_libraries();
         let old = list_snapshots(&cfg).unwrap().snapshots[0].id.clone();
@@ -3122,6 +3694,7 @@ mod tests {
         let result = pull_latest(&b,&cfg).unwrap();
         assert!(!result.incremental);
         assert_ne!(result.head_id,old);
+        assert_eq!(result.summary.other["标签差异行"], 1);
         let db = b.open().unwrap();
         let fp = remote_fingerprint(&cfg);
         check_pull_state(&db,&result.head_id,&fp).unwrap();
@@ -3186,6 +3759,7 @@ mod tests {
 
         let plan = analyze_merge(&b, &cfg, None).unwrap();
         assert_eq!(plan.conflicts.len(), 1);
+        assert!(plan.conflicts[0].differences.iter().any(|d| d.0 == "关联数据"));
         let result = apply_reviewed_merge(
             &b,
             &cfg,
@@ -3412,6 +3986,7 @@ mod tests {
         let plan2 = analyze_merge(&b, &cfg, None).unwrap();
         assert_eq!(plan2.conflicts.len(), 1);
         assert_eq!(plan2.conflicts[0].id, id1);
+        assert_eq!(plan2.conflicts[0].differences, vec![("正文".into(), "B端新想法".into(), "A端新想法".into())]);
         assert_eq!(plan2.conflicts[0].conflict_kind, "both_modified");
 
         let mut choices = HashMap::new();
@@ -3436,5 +4011,506 @@ mod tests {
         drop(db_b);
 
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn tag_rename_delta_preserves_item_tag_relations_and_handles_name_collision() {
+        let (dir, a, b, cfg, id1) = paired_libraries();
+        let id2 = {
+            let mut db_a = a.open().unwrap();
+            let second = crate::capture(
+                &mut db_a,
+                "manual",
+                serde_json::json!({ "request_id": "pair-2", "title": "第二条", "content": "内容2" }),
+            )
+            .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            db_a.execute("INSERT INTO tag(id, name) VALUES('t-rename', 'OldTag')", [])
+                .unwrap();
+            db_a.execute("INSERT INTO item_tag(item_id, tag_id) VALUES(?1, 't-rename')", [&id1])
+                .unwrap();
+            db_a.execute("INSERT INTO item_tag(item_id, tag_id) VALUES(?1, 't-rename')", [&second])
+                .unwrap();
+            second
+        };
+        assert!(matches!(run_backup(&a, &cfg, true, None).unwrap(), BackupOutcome::Saved(_)));
+        pull_latest(&b, &cfg).unwrap();
+
+        // A renames the tag without touching item_tag rows -> must NOT cascade-delete item_tag on B!
+        a.open()
+            .unwrap()
+            .execute("UPDATE tag SET name = 'RenamedTag' WHERE id = 't-rename'", [])
+            .unwrap();
+        let BackupOutcome::Saved(delta_res) = run_backup(&a, &cfg, true, None).unwrap() else {
+            panic!("expected delta backup");
+        };
+        assert!(delta_res.incremental);
+
+        let pulled = pull_latest(&b, &cfg).unwrap();
+        assert!(pulled.incremental);
+
+        let db_b = b.open().unwrap();
+        let tag_name: String = db_b
+            .query_row("SELECT name FROM tag WHERE id = 't-rename'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(tag_name, "RenamedTag");
+        let linked_count: i64 = db_b
+            .query_row(
+                "SELECT COUNT(*) FROM item_tag WHERE tag_id = 't-rename'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(linked_count, 2, "renaming tag must preserve all item_tag links");
+        drop(db_b);
+
+        // Collision case: B creates local tag 't-local-dup' named 'Unified', while A renames 't-rename' to 'Unified'.
+        b.open()
+            .unwrap()
+            .execute("INSERT INTO tag(id, name) VALUES('t-local-dup', 'unified')", [])
+            .unwrap();
+        a.open()
+            .unwrap()
+            .execute("UPDATE tag SET name = 'Unified' WHERE id = 't-rename'", [])
+            .unwrap();
+        run_backup(&a, &cfg, true, None).unwrap();
+        let merged = apply_merge_with_resolutions(&b, &cfg, None, HashMap::new(), true).unwrap();
+        assert!(merged.pushed);
+
+        let db_b = b.open().unwrap();
+        let unified_links: i64 = db_b
+            .query_row(
+                "SELECT COUNT(*) FROM item_tag it JOIN tag t ON t.id = it.tag_id
+                 WHERE t.name = 'Unified' COLLATE NOCASE AND it.item_id IN (?1, ?2)",
+                params![&id1, &id2],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(unified_links, 2, "colliding tag rename must migrate item_tag links");
+        drop(db_b);
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn call_history_syncs_incrementally_and_survives_compacted_pull_and_merge() {
+        let (dir, a, b, cfg, id) = paired_libraries();
+        {
+            let db_a = a.open().unwrap();
+            db_a.execute(
+                "INSERT INTO call_history(item_id, uses, last_used) VALUES(?1, 3, 1700000100)",
+                [&id],
+            )
+            .unwrap();
+        }
+        let BackupOutcome::Saved(r1) = run_backup(&a, &cfg, true, None).unwrap() else {
+            panic!()
+        };
+        assert!(r1.incremental);
+
+        let pulled = pull_latest(&b, &cfg).unwrap();
+        assert!(pulled.incremental);
+        assert_eq!(pulled.summary.other.get("调用记录").copied(), Some(1));
+        {
+            let db_b = b.open().unwrap();
+            let (uses, last_used): (i64, i64) = db_b
+                .query_row(
+                    "SELECT uses, last_used FROM call_history WHERE item_id = ?1",
+                    [&id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((uses, last_used), (3, 1700000100));
+        }
+
+        // A bumps usage and forces a full compacted snapshot; B pulls via full-table replacement fallback.
+        {
+            let db_a = a.open().unwrap();
+            db_a.execute(
+                "UPDATE call_history SET uses = 7, last_used = 1700000500 WHERE item_id = ?1",
+                [&id],
+            )
+            .unwrap();
+        }
+        run_backup_ex(&a, &cfg, true, None, true).unwrap();
+        let pulled_full = pull_latest(&b, &cfg).unwrap();
+        assert!(!pulled_full.incremental);
+        {
+            let db_b = b.open().unwrap();
+            let (uses, last_used): (i64, i64) = db_b
+                .query_row(
+                    "SELECT uses, last_used FROM call_history WHERE item_id = ?1",
+                    [&id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((uses, last_used), (7, 1700000500));
+        }
+
+        // Usage telemetry alone on B while A edits note text must merge with 0 conflicts!
+        {
+            let db_a = a.open().unwrap();
+            db_a.execute(
+                "UPDATE item SET body = json_set(body, '$.content', 'A更新正文'), updated_at = '2026-12-24T10:00:00Z', revision = revision + 1 WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
+            let db_b = b.open().unwrap();
+            db_b.execute(
+                "UPDATE call_history SET uses = 12, last_used = 1700000900 WHERE item_id = ?1",
+                [&id],
+            )
+            .unwrap();
+        }
+        run_backup(&a, &cfg, true, None).unwrap();
+        let plan = analyze_merge(&b, &cfg, None).unwrap();
+        assert_eq!(plan.conflicts.len(), 0, "call_history telemetry must not trigger content conflict");
+        let merged = apply_reviewed_merge(
+            &b,
+            &cfg,
+            None,
+            HashMap::new(),
+            true,
+            Some((&plan.target_id, plan.local_rev)),
+        )
+        .unwrap();
+        assert_eq!(merged.conflict_copies, 0);
+        assert!(merged.pushed);
+        pull_latest(&a, &cfg).unwrap();
+        let (a_uses, _): (i64, i64) = a
+            .open()
+            .unwrap()
+            .query_row(
+                "SELECT uses, last_used FROM call_history WHERE item_id = ?1",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(a_uses, 12);
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pending_commit_reconciles_after_interrupted_manifest_response_without_self_conflict() {
+        let (dir, a, _, cfg, id) = paired_libraries();
+        let base_head = list_snapshots(&cfg).unwrap().snapshots[0].id.clone();
+
+        // Push a delta normally first, then rewind local _backup_state to simulate a crash
+        // immediately after remote manifest PUT succeeded but before local DB finalized!
+        a.open()
+            .unwrap()
+            .execute("INSERT INTO tag(id, name) VALUES('t-crash', 'CrashSafe')", [])
+            .unwrap();
+        let BackupOutcome::Saved(pushed) = run_backup(&a, &cfg, true, None).unwrap() else {
+            panic!()
+        };
+        let committed_delta_id = pushed.snapshot.id;
+
+        {
+            let db_a = a.open().unwrap();
+            let rev: i64 = db_a
+                .query_row("SELECT rev FROM _backup_state", [], |r| r.get(0))
+                .unwrap();
+            db_a.execute(
+                "INSERT OR REPLACE INTO _sync_changelog(tbl, pk, op, owner) VALUES('tag', 't-crash', 'upsert', NULL)",
+                [],
+            )
+            .unwrap();
+            let crashed_seq: i64 = db_a
+                .query_row("SELECT MAX(seq) FROM _sync_changelog", [], |r| r.get(0))
+                .unwrap();
+            // Also simulate a post-crash edit (`seq > pending_seq`) before network recovered!
+            db_a.execute(
+                "UPDATE item SET body = json_set(body, '$.note', '崩溃后新笔记'), revision = revision + 1 WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
+            // Rewind head to base_head while keeping pending_head = committed_delta_id
+            db_a.execute(
+                "UPDATE _backup_state SET head = ?1, saved = 0, pending_head = ?2, pending_rev = ?3, pending_seq = ?4",
+                params![&base_head, &committed_delta_id, rev, crashed_seq],
+            )
+            .unwrap();
+        }
+
+        // Next backup must reconcile `committed_delta_id` without false Conflict and push ONLY the post-crash edit as delta #2!
+        let outcome = run_backup(&a, &cfg, false, None).unwrap();
+        let BackupOutcome::Saved(next_delta) = outcome else {
+            panic!("expected clean incremental push after pending commit reconciliation");
+        };
+        assert!(next_delta.incremental);
+        assert_eq!(next_delta.change_count, 1);
+        assert_eq!(next_delta.delta_count, 2);
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn s3_conditional_get_304_reuses_cached_manifest_and_preserves_if_match() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let cfg = BackupConfig {
+            backend: "s3".into(),
+            s3_endpoint: format!("http://{}", listener.local_addr().unwrap()),
+            s3_bucket: "cache-test".into(),
+            s3_prefix: "p1".into(),
+            s3_access_key: "ak".into(),
+            s3_secret_key: "sk".into(),
+            s3_path_style: true,
+            ..Default::default()
+        };
+        let fp = remote_fingerprint(&cfg);
+        invalidate_manifest_cache(&fp);
+
+        let manifest_json = r#"{"version":2,"library_id":"lib-1","encrypted":false,"updated_at":"2026-12-24T00:00:00Z","latest_id":"s1","base_snapshot_id":"s1","snapshots":[{"id":"s1","key":"snapshots/s1.db.gz","created_at":"2026-12-24T00:00:00Z","device":"PC"}]}"#;
+        let body_len = manifest_json.len();
+        let server_body = manifest_json.to_owned();
+
+        let server = std::thread::spawn(move || {
+            let steps = [
+                (
+                    "GET",
+                    "",
+                    format!("200 OK\r\nETag: \"etag-v1\"\r\nContent-Length: {body_len}\r\n\r\n{server_body}"),
+                ),
+                (
+                    "GET",
+                    "if-none-match: \"etag-v1\"",
+                    "304 Not Modified\r\nETag: \"etag-v1\"\r\nContent-Length: 0\r\n\r\n".to_owned(),
+                ),
+                (
+                    "PUT",
+                    "if-match: \"etag-v1\"",
+                    "200 OK\r\nETag: \"etag-v2\"\r\nContent-Length: 0\r\n\r\n".to_owned(),
+                ),
+            ];
+            for (method, expected_hdr, resp) in steps {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert!(line.starts_with(method) && line.contains("/manifest.json "));
+                let mut headers = String::new();
+                let mut content_len = 0usize;
+                loop {
+                    line.clear();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(rest) = lower.strip_prefix("content-length:") {
+                        content_len = rest.trim().parse().unwrap_or(0);
+                    }
+                    headers.push_str(&lower);
+                }
+                if !expected_hdr.is_empty() {
+                    assert!(
+                        headers.contains(expected_hdr),
+                        "missing header `{expected_hdr}` in:\n{headers}"
+                    );
+                }
+                if content_len > 0 {
+                    let mut drain = vec![0u8; content_len];
+                    reader.read_exact(&mut drain).unwrap();
+                }
+                let wire = resp.replacen("\r\n", "\r\nConnection: close\r\n", 1);
+                write!(socket, "HTTP/1.1 {wire}").unwrap();
+            }
+        });
+
+        let s1 = S3Storage::new(&cfg).unwrap();
+        let m1 = load_manifest_cached(&s1, &fp).unwrap().unwrap();
+        assert_eq!(m1.latest_id.as_deref(), Some("s1"));
+
+        // Second storage instance gets 304 Not Modified (0 bytes body!) and still arms If-Match for PUT!
+        let s2 = S3Storage::new(&cfg).unwrap();
+        let m2 = load_manifest_cached(&s2, &fp).unwrap().unwrap();
+        assert_eq!(m2.latest_id.as_deref(), Some("s1"));
+        s2.put(MANIFEST_KEY, b"{}").unwrap();
+        assert_eq!(s2.last_manifest_tag().as_deref(), Some("\"etag-v2\""));
+
+        invalidate_manifest_cache(&fp);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn changelog_coalesces_repeated_edits_and_rotates_safety_backups() {
+        let (dir, a, _, _cfg, id) = paired_libraries();
+        let db = a.open().unwrap();
+        for i in 0..20 {
+            db.execute(
+                "UPDATE item SET body = json_set(body, '$.note', ?2), revision = revision + 1 WHERE id = ?1",
+                params![&id, format!("edit-{i}")],
+            )
+            .unwrap();
+        }
+        let row_count: i64 = db
+            .query_row("SELECT COUNT(*) FROM _sync_changelog", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(row_count, 1, "repeated edits to the same item must coalesce in _sync_changelog");
+        drop(db);
+
+        let db_path = a.path.join("items.db");
+        for _ in 0..(MAX_SAFETY_BACKUPS + 3) {
+            assert!(create_safety_backup(&a.path, &db_path, "测试").unwrap().is_some());
+        }
+        let safety_files = fs::read_dir(&a.path)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.starts_with("items.before-restore-") && n.ends_with(".db")
+            })
+            .count();
+        assert_eq!(safety_files, MAX_SAFETY_BACKUPS);
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn empty_library_pull_probe_reconcile_tag_swap_and_local_asset_paths() {
+        let dir = std::env::temp_dir().join(format!("shinian-audit-{}", uuid()));
+        let a = make_test_settings(&dir.join("a"));
+        let mut fresh_b = make_test_settings(&dir.join("b"));
+        let cfg = BackupConfig {
+            enabled: true,
+            backend: "local".into(),
+            local_dir: dir.join("cloud").to_string_lossy().into_owned(),
+            interval_min: 5,
+            keep: 3,
+            ..Default::default()
+        };
+
+        // 1. Attach a local markdown file on A (creates machine-local `asset_source_path`)
+        let local_md = dir.join("local-secret-path.md");
+        fs::write(&local_md, "# 标题\n\n本地原件内容").unwrap();
+        let (id1, id2, asset_id) = {
+            let mut db_a = a.open().unwrap();
+            let attached = crate::archive::attach(&db_a, None, &local_md).unwrap();
+            let i1 = attached.as_str().unwrap().to_owned();
+            let aid: String = db_a
+                .query_row("SELECT id FROM asset WHERE item_id = ?1", [&i1], |r| r.get(0))
+                .unwrap();
+            assert_eq!(
+                crate::archive::asset_source(&db_a, &aid).unwrap().as_deref(),
+                Some(local_md.as_path())
+            );
+            let i2 = crate::capture(
+                &mut db_a,
+                "manual",
+                serde_json::json!({ "request_id": "swap-2", "title": "记录2", "content": "内容2" }),
+            )
+            .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            db_a.execute("INSERT INTO tag(id, name) VALUES('t-a', 'Alpha'), ('t-b', 'Beta')", [])
+                .unwrap();
+            db_a.execute("INSERT INTO item_tag(item_id, tag_id) VALUES(?1, 't-a')", [&i1])
+                .unwrap();
+            db_a.execute("INSERT INTO item_tag(item_id, tag_id) VALUES(?1, 't-b')", [&i2])
+                .unwrap();
+            (i1, i2, aid)
+        };
+        assert!(matches!(run_backup(&a, &cfg, true, None).unwrap(), BackupOutcome::Saved(_)));
+
+        // 2. Brand-new empty library `fresh_b` must report RemoteAhead (NOT Conflict!)
+        //    and `pull_latest` must succeed without false "本地存在未同步的修改" error!
+        assert!(matches!(
+            run_backup(&fresh_b, &cfg, false, None).unwrap(),
+            BackupOutcome::RemoteAhead(_, _)
+        ));
+        let initial_pull = pull_latest(&fresh_b, &cfg).unwrap();
+        assert!(!initial_pull.incremental);
+        fresh_b.library_id = initial_pull.library_id;
+        {
+            let db_b = fresh_b.open().unwrap();
+            // Device A's local filesystem path must NOT leak to Device B via cloud snapshot!
+            assert!(crate::archive::asset_source(&db_b, &asset_id).unwrap().is_none());
+        }
+
+        // 3. Swap two tag names in a SINGLE delta batch (`t-a: Alpha -> Beta`, `t-b: Beta -> Alpha`)
+        {
+            let db_a = a.open().unwrap();
+            db_a.execute("UPDATE tag SET name = '__tmp__' WHERE id = 't-a'", []).unwrap();
+            db_a.execute("UPDATE tag SET name = 'Alpha' WHERE id = 't-b'", []).unwrap();
+            db_a.execute("UPDATE tag SET name = 'Beta' WHERE id = 't-a'", []).unwrap();
+        }
+        let BackupOutcome::Saved(swap_delta) = run_backup(&a, &cfg, true, None).unwrap() else {
+            panic!("expected delta push for tag swap");
+        };
+        assert!(swap_delta.incremental);
+
+        // Simulate interrupted response before local finalize -> `probe_remote` must reconcile `pending_head`!
+        {
+            let db_a = a.open().unwrap();
+            let rev: i64 = db_a.query_row("SELECT rev FROM _backup_state", [], |r| r.get(0)).unwrap();
+            db_a.execute(
+                "INSERT INTO _sync_changelog(tbl, pk, op, owner) VALUES('tag', 't-a', 'upsert', NULL)",
+                [],
+            )
+            .unwrap();
+            let seq: i64 = db_a.query_row("SELECT MAX(seq) FROM _sync_changelog", [], |r| r.get(0)).unwrap();
+            db_a.execute(
+                "UPDATE _backup_state SET head = ?1, saved = 0, pending_head = ?2, pending_rev = ?3, pending_seq = ?4",
+                params![&initial_pull.head_id, &swap_delta.snapshot.id, rev, seq],
+            )
+            .unwrap();
+        }
+        let (dirty_after_probe, _, reconciled_head, _, probe_out) = probe_remote(&a, &cfg).unwrap();
+        assert!(!dirty_after_probe);
+        assert_eq!(reconciled_head, swap_delta.snapshot.id);
+        assert!(matches!(probe_out, BackupOutcome::Unchanged));
+
+        // B pulls tag swap delta -> both tags and their distinct item_tag associations must be preserved!
+        let swap_pull = pull_latest(&fresh_b, &cfg).unwrap();
+        assert!(swap_pull.incremental);
+        {
+            let db_b = fresh_b.open().unwrap();
+            let tag_of_1: String = db_b
+                .query_row(
+                    "SELECT t.name FROM item_tag it JOIN tag t ON t.id = it.tag_id WHERE it.item_id = ?1",
+                    [&id1],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let tag_of_2: String = db_b
+                .query_row(
+                    "SELECT t.name FROM item_tag it JOIN tag t ON t.id = it.tag_id WHERE it.item_id = ?1",
+                    [&id2],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(tag_of_1, "Beta");
+            assert_eq!(tag_of_2, "Alpha");
+        }
+
+        // 4. B forces a compacted full snapshot; A pulls via compacted table-replacement fallback ->
+        //    A's local `asset_source_path` must STILL survive intact!
+        fresh_b
+            .open()
+            .unwrap()
+            .execute("INSERT INTO tag(id, name) VALUES('t-c', 'Gamma')", [])
+            .unwrap();
+        run_backup_ex(&fresh_b, &cfg, true, None, true).unwrap();
+        let compacted_pull = pull_latest(&a, &cfg).unwrap();
+        assert!(!compacted_pull.incremental);
+        {
+            let db_a = a.open().unwrap();
+            assert_eq!(
+                crate::archive::asset_source(&db_a, &asset_id).unwrap().as_deref(),
+                Some(local_md.as_path()),
+                "local asset_source_path must survive compacted pull fallback"
+            );
+        }
+
+        fs::remove_dir_all(dir).unwrap();
     }
 }

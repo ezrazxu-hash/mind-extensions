@@ -73,14 +73,20 @@ pub(crate) fn with_db<T>(
     let pool = app.state::<DbPool>();
     let mut guard = pool.lock().unwrap_or_else(|e| e.into_inner());
     let db = guard.open(c)?;
+    let before = db.total_changes();
     let res = f(db);
+    let wrote = res.is_ok() && db.total_changes() != before;
     if matches!(res, Err("READ_FAILED" | "WRITE_FAILED" | "LIBRARY_UNAVAILABLE")) {
         guard.invalidate();
+    }
+    drop(guard);
+    if wrote {
+        backup_worker::notify_local_write();
     }
     res
 }
 
-fn invalidate_db(app: &AppHandle) {
+pub(crate) fn invalidate_db(app: &AppHandle) {
     app.state::<DbPool>()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -502,6 +508,12 @@ fn backup_cfg_from_data(data: &Value, c: &Settings) -> backup::BackupConfig {
             "backup_s3_secret_key" => s3_secret_key,
             "backup_password" => password,
         );
+        if let Some(v) = obj.get("backup_auto_pull").and_then(Value::as_bool) {
+            cfg.auto_pull = v;
+        }
+        if let Some(v) = obj.get("backup_on_exit").and_then(Value::as_bool) {
+            cfg.on_exit = v;
+        }
         if let Some(v) = obj.get("backup_enabled").and_then(Value::as_bool) {
             cfg.enabled = v;
         }
@@ -521,6 +533,10 @@ fn backup_cfg_from_data(data: &Value, c: &Settings) -> backup::BackupConfig {
 #[tauri::command]
 async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Value> {
     let app = window.app_handle();
+    if op == "backup_activity" && matches!(window.label(), "main" | "quick" | "retrieve") {
+        backup_worker::notify_input();
+        return Ok(Value::Null);
+    }
     if window.label() == "main" && op == "check_shortcuts" {
         return check_shortcuts(app, &data);
     }
@@ -639,7 +655,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 return Ok(serde_json::to_value(res).unwrap_or(Value::Null));
             }
             "backup_exit_check" => {
-                if !cfg.enabled || !settings_copy.backup_on_exit || !cfg.is_configured() {
+                if !cfg.enabled || !cfg.on_exit || !cfg.is_configured() {
                     return Ok(json!(false));
                 }
                 let result = run_blocking("BACKUP_FAILED", move || {
@@ -735,8 +751,12 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 }
                 invalidate_db(app);
                 let cfg_to_save = cfg.clone();
+                let quick = data["incremental_only"].as_bool().unwrap_or(false);
                 let res = match run_blocking("BACKUP_FAILED", move || {
-                    backup::pull_latest(&settings_copy, &cfg)
+                    if quick {
+                        return backup_worker::quick_pull(&settings_copy, &cfg);
+                    }
+                    backup::pull_latest(&settings_copy, &cfg).map(backup_worker::QuickPull::Applied)
                 })
                 .await
                 {
@@ -746,8 +766,25 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                         return Err("BACKUP_FAILED");
                     }
                 };
+                use backup_worker::QuickPull;
                 return match res {
-                    Ok(r) => {
+                    Ok(QuickPull::Conflict(remote, pending)) => {
+                        backup_worker::mark_conflict(app, remote, pending);
+                        Ok(json!({ "ok": false, "conflict": true }))
+                    }
+                    Ok(QuickPull::Full(remote, pending)) => {
+                        backup_worker::mark_remote_ahead(app, remote, pending);
+                        Ok(json!({ "ok": false, "needs_full": true }))
+                    }
+                    Ok(QuickPull::LocalOnly) => {
+                        backup_worker::mark_pending(app);
+                        Ok(json!({ "ok": false, "local_only": true }))
+                    }
+                    Ok(QuickPull::Applied(r)) if quick && r.applied_deltas == 0 => {
+                        backup_worker::mark_unchanged(app);
+                        Ok(json!({ "ok": true, "result": r }))
+                    }
+                    Ok(QuickPull::Applied(r)) => {
                         let mut next = state
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
@@ -760,7 +797,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                         if next.save().is_ok() {
                             state.lock().unwrap_or_else(|e| e.into_inner()).config = next;
                         }
-                        backup_worker::mark_restored(app, &r.head_id);
+                        backup_worker::mark_pulled(app, &r, false);
                         let _ = app.emit_to("main", "refresh", ());
                         Ok(json!({ "ok": true, "result": r }))
                     }
@@ -1758,6 +1795,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 llm_worker::wake();
             }
             if wake_backup {
+                backup_worker::notify_input();
                 backup_worker::wake();
             }
         }
@@ -1923,11 +1961,17 @@ fn main() {
             });
             Ok(())
         })
-        .on_window_event(|w, e| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+        .on_window_event(|w, e| match e {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = w.emit_to(w.label(), "close", ());
             }
+            tauri::WindowEvent::Focused(true) => {
+                if matches!(w.label(), "main" | "quick" | "retrieve") {
+                    backup_worker::notify_focus();
+                }
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("启动失败");

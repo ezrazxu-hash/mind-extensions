@@ -395,11 +395,15 @@ footer {
 }
 .sideFoot {
   flex: none;
-  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: clamp(73px, 35%, 88px) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
   padding-top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  border-top: 1px solid var(--line);
+}
+.sideFoot > button {
+  white-space: nowrap;
 }
 
 aside button {
@@ -2912,6 +2916,17 @@ body.retrieve {
     gap: 3px;
     padding-inline: 6px;
   }
+}
+
+@media (max-width: 780px) {
+  header > button.captureBtn {
+    width: 34px;
+    padding: 0;
+  }
+  .captureBtn span, .headerBrand .brandMark { display: none; }
+  header .search { min-width: 80px; }
+  header .winControls { margin-left: 0; padding-left: 3px; }
+  header .headerDivider { margin-inline: 0; }
 }
 
 @media (max-width: 640px) {

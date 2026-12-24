@@ -100,6 +100,7 @@ pub fn start(app: AppHandle) {
                                                 .unwrap_or(false);
                                         let _ = llm::complete_job(&db, &job.id);
                                         if updated {
+                                            backup_worker::notify_local_write();
                                             let _ = app.emit_to("main", "refresh", ());
                                         }
                                     }
@@ -157,7 +158,9 @@ fn run_due_report(
     };
     if ctx.items.is_empty() && ctx.done_tasks.is_empty() {
         if let Ok(db) = c.open() {
-            let _ = reports::mark_schedule_run(&db, due.period, &due.slot);
+            if reports::mark_schedule_run(&db, due.period, &due.slot).is_ok() {
+                backup_worker::notify_local_write();
+            }
         }
         return true;
     }
@@ -202,6 +205,7 @@ fn run_due_report(
                     if due.config.auto_save_note {
                         let _ = reports::save_report_as_note(&mut db, &rep);
                     }
+                    backup_worker::notify_local_write();
                     if due.config.push_bark && c.bark_enabled && !c.bark_url.trim().is_empty() {
                         let url = c.bark_url.clone();
                         let group = c.bark_group.clone();

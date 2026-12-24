@@ -23,6 +23,7 @@ pub struct ItemConflict {
     pub title: String,
     pub local_updated_at: String,
     pub remote_updated_at: String,
+    pub differences: Vec<(String, String, String)>,
     pub local_preview: String,
     pub remote_preview: String,
     pub local_deleted: bool,
@@ -48,6 +49,7 @@ pub struct MergePlan {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PullResult {
+    pub summary: PullSummary,
     pub head_id: String,
     pub incremental: bool,
     pub applied_deltas: usize,
@@ -182,6 +184,13 @@ struct AiReportRunRow {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+struct CallHistoryRow {
+    item_id: String,
+    uses: i64,
+    last_used: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "tbl", rename_all = "snake_case")]
 enum DeltaChange {
     Item {
@@ -245,6 +254,11 @@ enum DeltaChange {
         period: String,
         row: Option<AiReportRunRow>,
     },
+    CallHistory {
+        op: String,
+        item_id: String,
+        row: Option<CallHistoryRow>,
+    },
 }
 
 pub(super) fn find_local_blob_bytes(
@@ -280,10 +294,15 @@ fn split_composite_pk(pk: &str) -> Option<(&str, &str)> {
 }
 
 fn read_item_row(db: &Connection, id: &str) -> std::result::Result<Option<ItemRow>, String> {
+    read_item_from(db, id, false)
+}
+
+fn read_item_from(db: &Connection, id: &str, incoming: bool) -> Result<Option<ItemRow>, String> {
+    let schema = if incoming { "incoming" } else { "main" };
     db.query_row(
-        "SELECT id, author, request, digest, body, created_at, updated_at,
+        &format!("SELECT id, author, request, digest, body, created_at, updated_at,
                 revision, status, deleted_at, stage, reviewed
-         FROM item WHERE id = ?1",
+         FROM {schema}.item WHERE id = ?1"),
         [id],
         |r| {
             let digest: Vec<u8> = r.get(3)?;
@@ -307,29 +326,55 @@ fn read_item_row(db: &Connection, id: &str) -> std::result::Result<Option<ItemRo
     .map_err(|e| format!("读取 item 失败: {e}"))
 }
 
-fn upload_blob_if_needed(
+fn upload_pending_blobs(
     storage: &dyn BackupStorage,
-    blob_dir: &str,
     enc_key: Option<&[u8; 32]>,
-    data: &[u8],
-    blob_keys: &mut HashSet<String>,
-    remote_known_blobs: &HashSet<String>,
-) -> std::result::Result<(String, usize, usize), String> {
-    let hash = sha256_hex(data);
-    let blob_key = blob_object_key(blob_dir, &hash, enc_key.is_some());
-    if !blob_keys.insert(blob_key.clone()) {
-        return Ok((hash, 0, 0));
+    pending: Vec<(String, Vec<u8>)>,
+) -> std::result::Result<(usize, usize), String> {
+    if pending.is_empty() {
+        return Ok((0, 0));
     }
-    // Skip HEAD when the freshly fetched manifest already tracks this active blob.
-    if remote_known_blobs.contains(&blob_key) || storage.exists(&blob_key)? {
-        return Ok((hash, 0, 1));
+    let total = pending.len();
+    let mut iter = pending.into_iter();
+    let mut uploaded = 0usize;
+    let mut skipped = 0usize;
+    let mut done = 0usize;
+    while iter.len() > 0 {
+        let mut batch = Vec::new();
+        let mut bytes = 0usize;
+        while batch.len() < 3 && bytes < 8 * 1024 * 1024 {
+            let Some((key, data)) = iter.next() else { break };
+            bytes += data.len();
+            batch.push((key, data));
+        }
+        done += batch.len();
+        report_progress("上传附件块", done, total);
+        std::thread::scope(|scope| -> std::result::Result<(), String> {
+            let mut jobs = Vec::with_capacity(batch.len());
+            for (key, data) in batch {
+                jobs.push(scope.spawn(move || -> std::result::Result<bool, String> {
+                    if storage.exists(&key)? {
+                        return Ok(false);
+                    }
+                    let payload = match enc_key {
+                        Some(k) => encrypt_bytes(k, &data)?,
+                        None => data,
+                    };
+                    storage.put(&key, &payload)?;
+                    Ok(true)
+                }));
+            }
+            for job in jobs {
+                if job.join().map_err(|_| "附件上传线程中断".to_owned())?? {
+                    uploaded += 1;
+                } else {
+                    skipped += 1;
+                }
+            }
+            Ok(())
+        })?;
     }
-    let payload = match enc_key {
-        Some(k) => encrypt_bytes(k, data)?,
-        None => data.to_vec(),
-    };
-    storage.put(&blob_key, &payload)?;
-    Ok((hash, 1, 0))
+    Ok((uploaded, skipped))
 }
 
 pub(super) fn push_delta(
@@ -345,9 +390,9 @@ pub(super) fn push_delta(
     let encrypted = enc_key.is_some();
     let blob_dir = blob_directory(manifest.enc_salt.as_deref().filter(|_| encrypted));
 
-    // Pin the revision, log and row contents to the same SQLite read snapshot.
+    // Phase 1: Pin revision, changelog and row contents in a short local read snapshot
+    // WITHOUT performing any network I/O while holding the SQLite read mark.
     let read = src_db.unchecked_transaction().map_err(|e| format!("读取增量快照失败: {e}"))?;
-    // Read snapshot watermark and collapse changelog by (tbl, pk) keeping latest op.
     let (snapshot_rev, max_seq, collapsed): (i64, i64, Vec<(String, String, String)>) = {
         let rev: i64 = src_db
             .query_row("SELECT rev FROM _backup_state", [], |r| r.get(0))
@@ -382,9 +427,9 @@ pub(super) fn push_delta(
     }
 
     let mut changes: Vec<DeltaChange> = Vec::with_capacity(collapsed.len());
-    let mut uploaded_blobs = 0usize;
     let mut skipped_blobs = 0usize;
     let mut blob_keys_set: HashSet<String> = HashSet::new();
+    let mut pending_blobs: Vec<(String, Vec<u8>)> = Vec::new();
 
     let total = collapsed.len();
     for (index, (tbl, pk, op)) in collapsed.into_iter().enumerate() {
@@ -525,16 +570,15 @@ pub(super) fn push_delta(
                         let sha = if data.is_empty() {
                             String::new()
                         } else {
-                            let (h, up, sk) = upload_blob_if_needed(
-                                storage,
-                                &blob_dir,
-                                enc_key,
-                                &data,
-                                &mut blob_keys_set,
-                                remote_known_blobs,
-                            )?;
-                            uploaded_blobs += up;
-                            skipped_blobs += sk;
+                            let h = sha256_hex(&data);
+                            let key = blob_object_key(&blob_dir, &h, encrypted);
+                            if blob_keys_set.insert(key.clone()) {
+                                if remote_known_blobs.contains(&key) {
+                                    skipped_blobs += 1;
+                                } else {
+                                    pending_blobs.push((key, data));
+                                }
+                            }
                             h
                         };
                         changes.push(DeltaChange::Asset {
@@ -566,16 +610,15 @@ pub(super) fn push_delta(
                         let sha = if data.is_empty() {
                             String::new()
                         } else {
-                            let (h, up, sk) = upload_blob_if_needed(
-                                storage,
-                                &blob_dir,
-                                enc_key,
-                                &data,
-                                &mut blob_keys_set,
-                                remote_known_blobs,
-                            )?;
-                            uploaded_blobs += up;
-                            skipped_blobs += sk;
+                            let h = sha256_hex(&data);
+                            let key = blob_object_key(&blob_dir, &h, encrypted);
+                            if blob_keys_set.insert(key.clone()) {
+                                if remote_known_blobs.contains(&key) {
+                                    skipped_blobs += 1;
+                                } else {
+                                    pending_blobs.push((key, data));
+                                }
+                            }
                             h
                         };
                         changes.push(DeltaChange::Image {
@@ -737,11 +780,62 @@ pub(super) fn push_delta(
                     }
                 }
             }
+            "call_history" => {
+                if op == "delete" {
+                    changes.push(DeltaChange::CallHistory { op, item_id: pk, row: None });
+                } else {
+                    let row = src_db
+                        .query_row(
+                            "SELECT item_id, uses, last_used FROM call_history WHERE item_id = ?1",
+                            [&pk],
+                            |r| {
+                                Ok(CallHistoryRow {
+                                    item_id: r.get(0)?,
+                                    uses: r.get(1)?,
+                                    last_used: r.get(2)?,
+                                })
+                            },
+                        )
+                        .optional()
+                        .map_err(|e| format!("读取调用历史失败: {e}"))?;
+                    if let Some(r) = row {
+                        changes.push(DeltaChange::CallHistory {
+                            op: "upsert".into(),
+                            item_id: pk,
+                            row: Some(r),
+                        });
+                    } else {
+                        changes.push(DeltaChange::CallHistory {
+                            op: "delete".into(),
+                            item_id: pk,
+                            row: None,
+                        });
+                    }
+                }
+            }
             _ => return Err(format!("不支持的增量表: {tbl}")),
         }
     }
 
+    let item_count: i64 = src_db
+        .query_row("SELECT COUNT(*) FROM item WHERE deleted_at IS NULL", [], |r| {
+            r.get(0)
+        })
+        .unwrap_or(0);
+    let asset_count: i64 = src_db
+        .query_row("SELECT COUNT(*) FROM asset", [], |r| r.get(0))
+        .unwrap_or(0);
+    let image_count: i64 = src_db
+        .query_row("SELECT COUNT(*) FROM image", [], |r| r.get(0))
+        .unwrap_or(0);
+
+    // Release SQLite read lock BEFORE any network blob / delta / manifest uploads.
     read.commit().map_err(|e| e.to_string())?;
+
+    // Phase 2: Lock-free concurrent blob uploads + delta upload + idempotent manifest commit.
+    let (uploaded_blobs, extra_skipped) = upload_pending_blobs(storage, enc_key, pending_blobs)?;
+    skipped_blobs += extra_skipped;
+
     report_progress("上传增量包", 0, 0);
     let change_count = changes.len();
     let ts = Utc::now().format("%Y%m%d-%H%M%S").to_string();
@@ -798,35 +892,15 @@ pub(super) fn push_delta(
     manifest.latest_id = Some(delta_id.clone());
     manifest.deltas.push(delta_meta);
 
-    let manifest_bytes =
-        serde_json::to_vec_pretty(&manifest).map_err(|e| format!("序列化 manifest 失败: {e}"))?;
-    storage.put(MANIFEST_KEY, &manifest_bytes)?;
-
-    {
-        let tx = src_db
-            .unchecked_transaction()
-            .map_err(|e| format!("更新本地增量状态事务失败: {e}"))?;
-        tx.execute(
-            "UPDATE _backup_state SET saved=?1, head=?2, remote_fp=?3",
-            params![snapshot_rev, &delta_id, remote_fp],
-        )
-        .map_err(|e| format!("记录本地增量状态失败: {e}"))?;
-        tx.execute("DELETE FROM _sync_changelog WHERE seq <= ?1", [max_seq])
-            .map_err(|e| format!("清理已上传变更日志失败: {e}"))?;
-        tx.commit().map_err(|e| format!("提交本地增量状态失败: {e}"))?;
-    }
-
-    let item_count: i64 = src_db
-        .query_row("SELECT COUNT(*) FROM item WHERE deleted_at IS NULL", [], |r| {
-            r.get(0)
-        })
-        .unwrap_or(0);
-    let asset_count: i64 = src_db
-        .query_row("SELECT COUNT(*) FROM asset", [], |r| r.get(0))
-        .unwrap_or(0);
-    let image_count: i64 = src_db
-        .query_row("SELECT COUNT(*) FROM image", [], |r| r.get(0))
-        .unwrap_or(0);
+    commit_manifest_idempotent(
+        src_db,
+        storage,
+        manifest,
+        remote_fp,
+        &delta_id,
+        snapshot_rev,
+        max_seq,
+    )?;
 
     let snap_view = SnapshotMeta {
         id: delta_id,
@@ -1004,18 +1078,79 @@ fn apply_change_list(
                     let _ = tx.execute("DELETE FROM tag WHERE id = ?1", [id]);
                     applied += 1;
                 } else if let Some(n) = name {
-                    let existing: Option<String> = tx
+                    let existing_by_name: Option<String> = tx
                         .query_row("SELECT id FROM tag WHERE name = ?1 COLLATE NOCASE", [n], |r| {
                             r.get(0)
                         })
                         .optional()
                         .unwrap_or(None);
-                    if existing.is_none() {
-                        tx.execute(
-                            "INSERT OR REPLACE INTO tag(id, name) VALUES(?1, ?2)",
-                            params![id, n],
-                        )
-                        .map_err(|e| format!("应用标签失败: {e}"))?;
+                    match existing_by_name.as_deref() {
+                        None => {
+                            // Never use INSERT OR REPLACE on tag: REPLACE deletes the parent row
+                            // and triggers ON DELETE CASCADE, wiping all item_tag links!
+                            tx.execute(
+                                "INSERT INTO tag(id, name) VALUES(?1, ?2)
+                                 ON CONFLICT(id) DO UPDATE SET name = excluded.name",
+                                params![id, n],
+                            )
+                            .map_err(|e| format!("应用标签失败: {e}"))?;
+                        }
+                        Some(same_id) if same_id == id => {
+                            tx.execute("UPDATE tag SET name = ?2 WHERE id = ?1", params![id, n])
+                                .map_err(|e| format!("更新标签大小写失败: {e}"))?;
+                        }
+                        Some(other_id) => {
+                            let other_vacating = changes.iter().any(|c| match c {
+                                DeltaChange::Tag {
+                                    op: cop,
+                                    id: cid,
+                                    name: cname,
+                                } if cid == other_id => {
+                                    cop == "delete"
+                                        || cname
+                                            .as_deref()
+                                            .is_none_or(|cn| cn.to_lowercase() != n.to_lowercase())
+                                }
+                                _ => false,
+                            });
+                            if other_vacating {
+                                // `other_id` is being renamed away or deleted in the same delta batch
+                                // (e.g. swapping two tag names): park `other_id` under a temporary name
+                                // so `id` can claim `n` without merging or losing either tag's links!
+                                let tmp_name = format!("__swap__{}", uuid());
+                                tx.execute(
+                                    "UPDATE tag SET name = ?2 WHERE id = ?1",
+                                    params![other_id, &tmp_name],
+                                )
+                                .map_err(|e| format!("暂存互换标签名失败: {e}"))?;
+                                tx.execute(
+                                    "INSERT INTO tag(id, name) VALUES(?1, ?2)
+                                     ON CONFLICT(id) DO UPDATE SET name = excluded.name",
+                                    params![id, n],
+                                )
+                                .map_err(|e| format!("应用互换标签失败: {e}"))?;
+                            } else {
+                                // Genuine cross-device same-name tag collision: migrate any local
+                                // item_tag links from `id` to `other_id` before removing `id`.
+                                let id_exists: bool = tx
+                                    .query_row(
+                                        "SELECT EXISTS(SELECT 1 FROM tag WHERE id = ?1)",
+                                        [id],
+                                        |r| r.get(0),
+                                    )
+                                    .unwrap_or(false);
+                                if id_exists {
+                                    tx.execute(
+                                        "INSERT OR IGNORE INTO item_tag(item_id, tag_id)
+                                         SELECT item_id, ?1 FROM item_tag WHERE tag_id = ?2",
+                                        params![other_id, id],
+                                    )
+                                    .map_err(|e| format!("迁移同名标签关联失败: {e}"))?;
+                                    tx.execute("DELETE FROM tag WHERE id = ?1", [id])
+                                        .map_err(|e| format!("合并同名标签失败: {e}"))?;
+                                }
+                            }
+                        }
                     }
                     applied += 1;
                 }
@@ -1051,10 +1186,19 @@ fn apply_change_list(
                     applied += 1;
                 } else if let Some(r) = row {
                     tx.execute(
-                        "INSERT OR REPLACE INTO ai_report(
+                        "INSERT INTO ai_report(
                             id, period, mode, title, date_from, date_to, types_json, tag,
                             include_done_tasks, instruction, source_ids_json, done_task_count, content, created_at
-                         ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                         ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+                         ON CONFLICT(id) DO UPDATE SET
+                           period=excluded.period, mode=excluded.mode, title=excluded.title,
+                           date_from=excluded.date_from, date_to=excluded.date_to,
+                           types_json=excluded.types_json, tag=excluded.tag,
+                           include_done_tasks=excluded.include_done_tasks,
+                           instruction=excluded.instruction,
+                           source_ids_json=excluded.source_ids_json,
+                           done_task_count=excluded.done_task_count,
+                           content=excluded.content, created_at=excluded.created_at",
                         params![
                             &r.id, &r.period, &r.mode, &r.title, &r.date_from, &r.date_to,
                             &r.types_json, &r.tag, r.include_done_tasks, &r.instruction,
@@ -1154,8 +1298,14 @@ fn apply_change_list(
                         continue;
                     }
                     tx.execute(
-                        "INSERT OR REPLACE INTO task(id, item_id, description, state, created, completed, alarm_due, alarm_state, alarm_method, alarm_repeat)
-                         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                        "INSERT INTO task(id, item_id, description, state, created, completed, alarm_due, alarm_state, alarm_method, alarm_repeat)
+                         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+                         ON CONFLICT(id) DO UPDATE SET
+                           item_id=excluded.item_id, description=excluded.description,
+                           state=excluded.state, created=excluded.created,
+                           completed=excluded.completed, alarm_due=excluded.alarm_due,
+                           alarm_state=excluded.alarm_state, alarm_method=excluded.alarm_method,
+                           alarm_repeat=excluded.alarm_repeat",
                         params![
                             &r.id, &r.item_id, &r.description, &r.state, &r.created, &r.completed,
                             &r.alarm_due, &r.alarm_state, &r.alarm_method, &r.alarm_repeat
@@ -1182,8 +1332,11 @@ fn apply_change_list(
                         continue;
                     }
                     tx.execute(
-                        "INSERT OR REPLACE INTO reminder(item_id, due, state, method, repeat)
-                         VALUES(?1,?2,?3,?4,?5)",
+                        "INSERT INTO reminder(item_id, due, state, method, repeat)
+                         VALUES(?1,?2,?3,?4,?5)
+                         ON CONFLICT(item_id) DO UPDATE SET
+                           due=excluded.due, state=excluded.state,
+                           method=excluded.method, repeat=excluded.repeat",
                         params![&r.item_id, &r.due, &r.state, &r.method, &r.repeat],
                     )
                     .map_err(|e| format!("应用提醒失败: {e}"))?;
@@ -1232,8 +1385,11 @@ fn apply_change_list(
                         skipped_blobs += 1;
                     }
                     tx.execute(
-                        "INSERT OR REPLACE INTO asset(id, item_id, name, kind, extracted, data)
-                         VALUES(?1,?2,?3,?4,?5,?6)",
+                        "INSERT INTO asset(id, item_id, name, kind, extracted, data)
+                         VALUES(?1,?2,?3,?4,?5,?6)
+                         ON CONFLICT(id) DO UPDATE SET
+                           item_id=excluded.item_id, name=excluded.name, kind=excluded.kind,
+                           extracted=excluded.extracted, data=excluded.data",
                         params![&r.id, &r.item_id, &r.name, &r.kind, &r.extracted, data],
                     )
                     .map_err(|e| format!("应用附件失败: {e}"))?;
@@ -1273,7 +1429,8 @@ fn apply_change_list(
                         skipped_blobs += 1;
                     }
                     tx.execute(
-                        "INSERT OR REPLACE INTO image(item_id, png) VALUES(?1, ?2)",
+                        "INSERT INTO image(item_id, png) VALUES(?1, ?2)
+                         ON CONFLICT(item_id) DO UPDATE SET png = excluded.png",
                         params![item_id, png],
                     )
                     .map_err(|e| format!("应用图片失败: {e}"))?;
@@ -1291,11 +1448,57 @@ fn apply_change_list(
                     );
                     applied += 1;
                 } else if let Some(r) = row {
-                    let _ = tx.execute(
-                        "INSERT OR REPLACE INTO project_item(project_id, item_id, position, added_at)
-                         VALUES(?1,?2,?3,?4)",
+                    let parents_exist: bool = tx
+                        .query_row(
+                            "SELECT EXISTS(SELECT 1 FROM project WHERE id = ?1)
+                                AND EXISTS(SELECT 1 FROM item WHERE id = ?2)",
+                            params![&r.project_id, &r.item_id],
+                            |x| x.get(0),
+                        )
+                        .unwrap_or(false);
+                    if !parents_exist {
+                        continue;
+                    }
+                    tx.execute(
+                        "INSERT INTO project_item(project_id, item_id, position, added_at)
+                         VALUES(?1,?2,?3,?4)
+                         ON CONFLICT(project_id, item_id) DO UPDATE SET
+                           position=excluded.position, added_at=excluded.added_at",
                         params![&r.project_id, &r.item_id, r.position, &r.added_at],
-                    );
+                    )
+                    .map_err(|e| format!("应用项目关联失败: {e}"))?;
+                    applied += 1;
+                }
+            }
+            DeltaChange::CallHistory { op, item_id, row } => {
+                if skip_items.contains(item_id) {
+                    continue;
+                }
+                if !tx.table_exists(None, "call_history").unwrap_or(false) {
+                    continue;
+                }
+                if op == "delete" {
+                    let _ = tx.execute("DELETE FROM call_history WHERE item_id = ?1", [item_id]);
+                    applied += 1;
+                } else if let Some(r) = row {
+                    let item_exists: bool = tx
+                        .query_row("SELECT COUNT(*) > 0 FROM item WHERE id = ?1", [&r.item_id], |x| {
+                            x.get(0)
+                        })
+                        .unwrap_or(false);
+                    if !item_exists {
+                        continue;
+                    }
+                    tx.execute(
+                        "INSERT INTO call_history(item_id, uses, last_used) VALUES(?1, ?2, ?3)
+                         ON CONFLICT(item_id) DO UPDATE SET
+                           uses = MAX(call_history.uses, excluded.uses),
+                           last_used = MAX(call_history.last_used, excluded.last_used)
+                         WHERE excluded.uses > call_history.uses
+                            OR excluded.last_used > call_history.last_used",
+                        params![&r.item_id, r.uses, r.last_used],
+                    )
+                    .map_err(|e| format!("应用调用记录失败: {e}"))?;
                     applied += 1;
                 }
             }
@@ -1347,6 +1550,105 @@ pub fn pull_latest(
     pull_checked(settings, cfg, false)
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PullSummary {
+    pub added: usize,
+    pub updated: usize,
+    pub deleted: usize,
+    pub details: Vec<(String, String, String)>,
+    pub other: BTreeMap<String, usize>,
+}
+
+type Touched = BTreeMap<String, (Option<ItemRow>, Vec<String>)>;
+
+impl PullSummary {
+    fn collect(&mut self, db: &Connection, touched: &mut Touched, ch: &DeltaChange) -> Result<(), String> {
+        let kind = match ch {
+            DeltaChange::Item { .. } => "",
+            DeltaChange::ItemTag { .. } | DeltaChange::Tag { .. } => "标签",
+            DeltaChange::Task { .. } => "任务",
+            DeltaChange::Reminder { .. } => "提醒",
+            DeltaChange::Asset { .. } => "附件",
+            DeltaChange::Image { .. } => "图片",
+            DeltaChange::ProjectItem { .. } | DeltaChange::Project { .. } => "项目",
+            DeltaChange::ReviewPrompt { .. } => "回顾",
+            DeltaChange::AiReport { .. } | DeltaChange::AiReportRun { .. } => "报告",
+            DeltaChange::CallHistory { .. } => {
+                *self.other.entry("调用记录".into()).or_default() += 1;
+                return Ok(());
+            }
+        };
+        let owner = match ch {
+            DeltaChange::Item { id, .. } => Some(id.clone()),
+            _ => related_owner(db, ch)?,
+        };
+        if let Some(id) = owner {
+            if !touched.contains_key(&id) {
+                touched.insert(id.clone(), (read_item_row(db, &id)?, Vec::new()));
+            }
+            let fields = &mut touched.get_mut(&id).unwrap().1;
+            if !kind.is_empty() && !fields.iter().any(|k| k == kind) {
+                fields.push(kind.into());
+            }
+        } else {
+            *self.other.entry(kind.into()).or_default() += 1;
+        }
+        Ok(())
+    }
+
+    fn compare(&mut self, before: Option<ItemRow>, after: Option<ItemRow>, mut fields: Vec<String>) {
+        let action = match (&before, &after) {
+            (None, None) => return,
+            (None, Some(row)) => {
+                self.added += 1;
+                if row.deleted_at.is_some() { "新增至回收站" } else { "新增" }
+            }
+            (Some(_), None) => { self.deleted += 1; "彻底删除" }
+            (Some(a), Some(b)) if a.deleted_at.is_none() && b.deleted_at.is_some() => {
+                self.deleted += 1;
+                "移入回收站"
+            }
+            (Some(a), Some(b)) => {
+                if fields.is_empty() && items_meaningfully_equal(a, b) { return; }
+                if a.body != b.body { fields.push("内容".into()); }
+                if a.status != b.status || a.stage != b.stage { fields.push("状态".into()); }
+                if a.reviewed != b.reviewed { fields.push("回顾".into()); }
+                self.updated += 1;
+                if a.deleted_at.is_some() && b.deleted_at.is_none() { "恢复" } else { "更新" }
+            }
+        };
+        if self.details.len() < 100 {
+            let row = after.as_ref().or(before.as_ref()).unwrap();
+            self.details.push((action.into(), item_title_and_preview(&row.body).0, fields.join("、")));
+        }
+    }
+
+    pub(super) fn full(db: &Connection) -> Result<Self, String> {
+        let mut summary = Self::default();
+        let mut stmt = db.prepare("SELECT id FROM main.item UNION SELECT id FROM incoming.item")
+            .map_err(|e| e.to_string())?;
+        let ids = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+        for id in ids {
+            let id = id.map_err(|e| e.to_string())?;
+            let before = read_item_row(db, &id)?;
+            let mut fields = Vec::new();
+            if before.is_some() && related_differs(db, &id)? { fields.push("关联数据".into()); }
+            summary.compare(before, read_item_from(db, &id, true)?, fields);
+        }
+        for (table, label) in [
+            ("tag", "标签"), ("project", "项目"), ("review_prompt", "回顾"),
+            ("ai_report", "报告"), ("ai_report_run", "报告运行记录"),
+        ] {
+            let sql = format!("SELECT
+                (SELECT COUNT(*) FROM (SELECT * FROM main.{table} EXCEPT SELECT * FROM incoming.{table})) +
+                (SELECT COUNT(*) FROM (SELECT * FROM incoming.{table} EXCEPT SELECT * FROM main.{table}))");
+            let count: usize = db.query_row(&sql, [], |r| r.get(0)).map_err(|e| e.to_string())?;
+            if count > 0 { summary.other.insert(format!("{label}差异行"), count); }
+        }
+        Ok(summary)
+    }
+}
+
 pub fn pull_incremental(settings: &Settings, cfg: &BackupConfig) -> Result<PullResult, String> {
     pull_checked(settings, cfg, true)
 }
@@ -1355,7 +1657,8 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
     report_progress("检查云端增量", 0, 0);
     let started = Instant::now();
     let storage = build_storage(cfg)?;
-    let manifest = load_manifest(storage.as_ref())?
+    let fp = remote_fingerprint(cfg);
+    let manifest = load_manifest_cached(storage.as_ref(), &fp)?
         .ok_or_else(|| "远端尚未找到任何备份记录".to_owned())?;
     let Some(remote_head) = manifest.current_head_id().map(str::to_owned) else {
         return Err("远端没有任何可拉取的版本".into());
@@ -1369,23 +1672,17 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
 
     let mut db = settings.open().map_err(|e| format!("无法打开本地库: {e}"))?;
     track_changes(&db).map_err(|e| format!("启用备份变更记录失败: {e}"))?;
-    let fp = remote_fingerprint(cfg);
     ensure_remote_state(&db, &fp).map_err(|e| format!("初始化备份目标状态失败: {e}"))?;
+    reconcile_pending_commit(&db, Some(&manifest), &fp)?;
 
-    let (head, clean): (String, bool) = db
-        .query_row("SELECT head, rev=saved FROM _backup_state", [], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .map_err(|e| format!("读取备份状态失败: {e}"))?;
-    let changelog_count: i64 = db
-        .query_row("SELECT COUNT(*) FROM _sync_changelog", [], |r| r.get(0))
-        .map_err(|e| e.to_string())?;
+    let (head, local_dirty, _, _, _, _) = read_local_sync_state(&db)?;
 
-    if head == remote_head && clean && changelog_count == 0 {
+    if head == remote_head && !local_dirty {
         let item_count: i64 = db
             .query_row("SELECT COUNT(*) FROM item WHERE deleted_at IS NULL", [], |r| r.get(0))
             .unwrap_or(0);
         return Ok(PullResult {
+            summary: PullSummary::default(),
             head_id: head,
             incremental: true,
             applied_deltas: 0,
@@ -1398,7 +1695,7 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
         });
     }
 
-    if !clean || changelog_count > 0 {
+    if local_dirty {
         return Err("本地存在未同步的修改，请使用冲突合并流程".into());
     }
 
@@ -1416,7 +1713,12 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
         let mut applied_changes = 0usize;
         let mut downloaded_blobs = 0usize;
         let mut skipped_blobs = 0usize;
+        let mut summary = PullSummary::default();
+        let mut touched = Touched::new();
         for (enc, p) in &payloads {
+            for change in &p.changes {
+                summary.collect(&tx, &mut touched, change)?;
+            }
             let (ap, dl, sk) = apply_change_list(
                 &tx,
                 None,
@@ -1431,11 +1733,16 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
             downloaded_blobs += dl;
             skipped_blobs += sk;
         }
+        for (id, (before, fields)) in touched {
+            summary.compare(before, read_item_row(&tx, &id)?, fields);
+        }
         // Clear trigger noise generated while replaying remote deltas, and mark synced at remote_head.
         tx.execute("DELETE FROM _sync_changelog", [])
             .map_err(|e| format!("清理拉取日志失败: {e}"))?;
         tx.execute(
-            "UPDATE _backup_state SET saved = rev, head = ?1, remote_fp = ?2",
+            "UPDATE _backup_state
+             SET saved = rev, head = ?1, remote_fp = ?2,
+                 pending_head = '', pending_rev = -1, pending_seq = 0",
             params![&remote_head, &fp],
         )
         .map_err(|e| format!("更新拉取状态失败: {e}"))?;
@@ -1445,6 +1752,7 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
         tx.commit().map_err(|e| format!("提交增量拉取事务失败: {e}"))?;
 
         return Ok(PullResult {
+            summary,
             head_id: remote_head,
             incremental: true,
             applied_deltas: deltas.len(),
@@ -1462,6 +1770,7 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
     // Fallback: head was compacted or empty -> full overwrite restore (still reuses local blobs!)
     let restored = restore_checked(settings, cfg, None, RestoreMode::Overwrite, Some((&head, &remote_head)))?;
     Ok(PullResult {
+        summary: restored.summary,
         head_id: restored.snapshot_id,
         incremental: false,
         applied_deltas: manifest.deltas.len(),
@@ -1489,6 +1798,44 @@ fn item_title_and_preview(body_str: &str) -> (String, String) {
     let preview_src = if !content.is_empty() { content } else { note };
     let preview: String = preview_src.chars().take(160).collect();
     (display_title, preview)
+}
+
+fn conflict_fields(a: &ItemRow, b: &ItemRow, related: bool) -> Vec<(String, String, String)> {
+    let mut fields = Vec::new();
+    let left: Value = serde_json::from_str(&a.body).unwrap_or(Value::Null);
+    let right: Value = serde_json::from_str(&b.body).unwrap_or(Value::Null);
+    let display = |v: &Value| match v {
+        Value::String(text) => text.clone(),
+        Value::Null => String::new(),
+        _ => v.to_string(),
+    };
+    let keys = [&left, &right].into_iter()
+        .filter_map(Value::as_object).flat_map(|v| v.keys())
+        .collect::<std::collections::BTreeSet<_>>();
+    for key in keys {
+        if left[key] != right[key] {
+            let label = match key.as_str() {
+                "title" => "标题", "content" => "正文", "note" => "备注",
+                "url" => "链接", "source" => "来源", _ => key.as_str(),
+            };
+            fields.push((label.into(), display(&left[key]), display(&right[key])));
+        }
+    }
+    if fields.is_empty() && a.body != b.body {
+        fields.push(("内容".into(), a.body.clone(), b.body.clone()));
+    }
+    for (label, l, r) in [
+        ("状态", a.status.as_str(), b.status.as_str()),
+        ("阶段", &a.stage, &b.stage),
+        ("回顾", a.reviewed.as_deref().unwrap_or(""), b.reviewed.as_deref().unwrap_or("")),
+        ("删除时间", a.deleted_at.as_deref().unwrap_or(""), b.deleted_at.as_deref().unwrap_or("")),
+    ] {
+        if l != r { fields.push((label.into(), l.into(), r.into())); }
+    }
+    if related {
+        fields.push(("关联数据".into(), "本地版本".into(), "任务、提醒、附件、标签或项目有变化".into()));
+    }
+    fields
 }
 
 fn items_meaningfully_equal(a: &ItemRow, b: &ItemRow) -> bool {
@@ -1553,6 +1900,7 @@ fn collect_local_dirty_items(db: &Connection) -> Result<HashSet<String>, String>
             "item" | "reminder" | "image" => Some(pk),
             "item_tag" => split_composite_pk(&pk).map(|(id,_)| id.to_owned()),
             "project_item" => split_composite_pk(&pk).map(|(_,id)| id.to_owned()),
+            "call_history" => None,
             _ => owner,
         };
         if let Some(id) = id { dirty.insert(id); }
@@ -1568,7 +1916,8 @@ pub fn analyze_merge(
 ) -> std::result::Result<MergePlan, String> {
     let started = Instant::now();
     let storage = build_storage(cfg)?;
-    let manifest = load_manifest(storage.as_ref())?
+    let fp = remote_fingerprint(cfg);
+    let manifest = load_manifest_cached(storage.as_ref(), &fp)?
         .ok_or_else(|| "远端尚未找到任何备份记录".to_owned())?;
 
     let enc_key = if manifest.encrypted {
@@ -1579,8 +1928,8 @@ pub fn analyze_merge(
 
     let db = settings.open().map_err(|e| format!("无法打开本地库: {e}"))?;
     track_changes(&db).map_err(|e| format!("启用备份变更记录失败: {e}"))?;
-    let fp = remote_fingerprint(cfg);
     ensure_remote_state(&db, &fp).map_err(|e| format!("初始化备份目标状态失败: {e}"))?;
+    reconcile_pending_commit(&db, Some(&manifest), &fp)?;
     let head: String = db
         .query_row("SELECT head FROM _backup_state", [], |r| r.get(0))
         .unwrap_or_default();
@@ -1633,6 +1982,7 @@ pub fn analyze_merge(
                         if local_dirty_items.contains(&id) {
                             let (title, local_preview) = item_title_and_preview(&local.body);
                             conflicts.push(ItemConflict {
+                                differences: vec![("记录".into(), local.body.clone(), "已彻底删除".into())],
                                 id,
                                 title,
                                 local_updated_at: local.updated_at,
@@ -1671,6 +2021,7 @@ pub fn analyze_merge(
                                 "both_modified"
                             };
                             conflicts.push(ItemConflict {
+                                differences: conflict_fields(&local, &remote, related.contains(&id)),
                                 id,
                                 title,
                                 local_updated_at: local.updated_at,
@@ -1776,6 +2127,7 @@ pub fn analyze_merge(
                         "both_modified"
                     };
                     conflicts.push(ItemConflict {
+                        differences: conflict_fields(&local, &remote, related_differs(&db, &remote.id)?),
                         id: remote.id,
                         title,
                         local_updated_at: local.updated_at,
@@ -1966,13 +2318,25 @@ fn enqueue_kept_local_items(
     payloads: &[(bool, DeltaPayload)],
 ) -> std::result::Result<(), String> {
     let mut insert = tx
-        .prepare("INSERT INTO _sync_changelog(tbl, pk, op, owner) VALUES(?1, ?2, 'upsert', ?3)")
+        .prepare("INSERT OR REPLACE INTO _sync_changelog(tbl, pk, op, owner) VALUES(?1, ?2, 'upsert', ?3)")
         .map_err(|e| format!("准备写入保留日志失败: {e}"))?;
 
+    let has_call_history_tbl = tx.table_exists(None, "call_history").unwrap_or(false);
     for id in skip_items {
         insert
             .execute(params!["item", id, Option::<&str>::None])
             .map_err(|e| format!("记录保留条目失败: {e}"))?;
+
+        if has_call_history_tbl {
+            let has_ch: bool = tx
+                .query_row("SELECT EXISTS(SELECT 1 FROM call_history WHERE item_id = ?1)", [id], |r| r.get(0))
+                .map_err(|e| e.to_string())?;
+            if has_ch {
+                insert
+                    .execute(params!["call_history", id, Option::<&str>::None])
+                    .map_err(|e| e.to_string())?;
+            }
+        }
 
         let has_reminder: bool = tx
             .query_row("SELECT EXISTS(SELECT 1 FROM reminder WHERE item_id = ?1)", [id], |r| r.get(0))
@@ -2104,7 +2468,8 @@ pub fn apply_reviewed_merge(
 ) -> Result<MergeApplyResult, String> {
     let started = Instant::now();
     let storage = build_storage(cfg)?;
-    let manifest = load_manifest(storage.as_ref())?
+    let fp = remote_fingerprint(cfg);
+    let manifest = load_manifest_cached(storage.as_ref(), &fp)?
         .ok_or_else(|| "远端尚未找到任何备份记录".to_owned())?;
     let enc_key = if manifest.encrypted {
         Some(verify_restore_key(&cfg.password, &manifest)?)
@@ -2115,28 +2480,14 @@ pub fn apply_reviewed_merge(
     if expected.is_some_and(|(id, _)| snapshot_id.or_else(|| manifest.current_head_id()) != Some(id)) {
         return Err("云端版本已变化，请重新分析冲突".into());
     }
-    // Always create a safety backup before merging
+    // Always create a safety backup before merging (rotates beyond MAX_SAFETY_BACKUPS)
     let target_db_path = settings.path.join("items.db");
-    let mut safety_backup = None;
-    if target_db_path.is_file() {
-        let backup_name = format!(
-            "items.before-restore-{}-{}.db",
-            Utc::now().format("%Y%m%d-%H%M%S"),
-            uuid()
-        );
-        let safety_path = settings.path.join(&backup_name);
-        let cur_db =
-            Connection::open_with_flags(&target_db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-                .map_err(|e| format!("无法读取原数据库，已中止合并: {e}"))?;
-        sqlite_backup_to_path(&cur_db, &safety_path)
-            .map_err(|e| format!("安全副本创建失败，已中止合并: {e}"))?;
-        safety_backup = Some(safety_path.to_string_lossy().into_owned());
-    }
+    let safety_backup = create_safety_backup(&settings.path, &target_db_path, "合并")?;
 
     let db = settings.open().map_err(|e| format!("无法打开本地库: {e}"))?;
     track_changes(&db).map_err(|e| format!("启用备份变更记录失败: {e}"))?;
-    let fp = remote_fingerprint(cfg);
     ensure_remote_state(&db, &fp).map_err(|e| format!("初始化备份目标状态失败: {e}"))?;
+    reconcile_pending_commit(&db, Some(&manifest), &fp)?;
     let head: String = db
         .query_row("SELECT head FROM _backup_state", [], |r| r.get(0))
         .unwrap_or_default();

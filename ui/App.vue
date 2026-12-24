@@ -46,10 +46,12 @@ import { useSearch } from './useSearch'
 import Thoughts from './Thoughts.vue'
 import Today from './Today.vue'
 import MainNav from './MainNav.vue'
-import { theme, toggleTheme, toggleSidebar } from './theme'
+import BackupActions from './BackupActions.vue'
+import { theme, toggleTheme, toggleSidebar, sidebarCollapsed } from './theme'
 import { renderMarkdown, handleMarkdownClick, openExternalUrl, isSafeUrl } from './markdown'
 import {
   call,
+  backupConfigured,
   isLlmConfigError,
   changeItem,
   day,
@@ -1282,6 +1284,16 @@ watch([app, status, searchType, searchTag, searchProject, days, query], async ()
     load(false, '', 1)
   }, 120)
 })
+const cloudStatus = ref<BackupStatus>()
+const compactWindow = window.matchMedia('(max-width: 640px)')
+const narrowWindow = ref(compactWindow.matches)
+compactWindow.addEventListener('change', e => { narrowWindow.value = e.matches })
+async function openBackupSettings() {
+  if (!await leave()) return
+  settingsTab.value = 'backup'
+  panel.value = 'settings'
+}
+
 async function navigate(name: string, targetId?: string) {
   if (!(await leave())) return
   if (targetId && name === 'all') allScope.value = 'all'
@@ -1574,7 +1586,18 @@ onMounted(async () => {
     }
   })
   let notifiedRemoteKey = ''
+  let lastPullAt = ''
   await w.listen<BackupStatus>('backup_status', ({ payload }) => {
+    cloudStatus.value = payload
+    const pull = payload.last_pull
+    if (pull?.automatic && pull.at !== lastPullAt) {
+      lastPullAt = pull.at
+      const { added, updated, deleted } = pull.summary
+      notify('已自动拉取 · 新增 ' + added + ' · 更新 ' + updated + ' · 删除 ' + deleted, () => {
+        settingsTab.value = 'backup'
+        void navigate('settings')
+      }, '查看明细')
+    }
     const newer = payload?.remote_newer
     const state = payload?.sync_state || ''
     const key = newer ? `${state}:${newer.id}` : ''
@@ -1594,6 +1617,7 @@ onMounted(async () => {
       )
     }
   })
+  cloudStatus.value = await call<BackupStatus>('backup_status').catch(() => undefined)
   await call('watch')
   setInterval(() => {
     void syncExternalChanges()
@@ -1652,6 +1676,7 @@ onMounted(async () => {
         <Gear />
         设置
       </button>
+      <div id="sidebarBackup"></div>
     </div>
   </aside>
   <div class="columnGrip" data-column="sidebar" role="separator" aria-orientation="vertical" tabindex="0"
@@ -1777,19 +1802,24 @@ onMounted(async () => {
     <small v-if="info?.warning">{{ error(info.warning) }}</small>
     <button
       type="button"
-      class="outline"
+      class="outline captureBtn"
+      aria-label="导入本地原件"
       :disabled="!info?.ready || !!edit"
       title="导入本地原件（PNG / JPEG / HTML / PDF / MD）"
       @click="attach()"
     >
       <Paperclip />
-      导入
+      <span>导入</span>
     </button>
-    <button class="primary" @click="call('quick')">
+    <button class="primary captureBtn" title="新建记录" aria-label="新建记录" @click="call('quick')">
       <Plus />
-      新建
+      <span>新建</span>
     </button>
     <span class="headerDivider" aria-hidden="true"></span>
+    <Teleport defer to="#sidebarBackup" :disabled="sidebarCollapsed || narrowWindow">
+      <BackupActions :configured="backupConfigured(info?.config)" :ready="!!info?.ready"
+        :status="cloudStatus" :before="leave" :settings="openBackupSettings" @notify="notify" />
+    </Teleport>
     <button
       type="button"
       class="outline headerCircleBtn bellBtn"

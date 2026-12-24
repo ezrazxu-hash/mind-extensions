@@ -15,7 +15,7 @@ function detectInitialTheme(): Theme {
 }
 
 export const theme = ref<Theme>(detectInitialTheme())
-const sidebarCollapsed = ref<boolean>(false)
+export const sidebarCollapsed = ref<boolean>(false)
 
 function applyTheme(next: Theme, persist = true) {
   theme.value = next

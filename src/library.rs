@@ -245,7 +245,7 @@ impl Default for Settings {
             show_review_nav: false,
             report_schedules: ReportSchedules::default(),
             backup_enabled: false,
-            backup_auto_pull: false,
+            backup_auto_pull: true,
             backup_on_exit: false,
             backup_backend: "s3".into(),
             backup_local_dir: String::new(),

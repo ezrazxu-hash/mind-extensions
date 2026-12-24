@@ -433,6 +433,18 @@ type BackupManifest = {
   deltas?: BackupDelta[]
 }
 export type BackupStatus = {
+  last_pull?: {
+    at: string
+    automatic: boolean
+    incremental: boolean
+    summary: {
+      added: number
+      updated: number
+      deleted: number
+      details: [string, string, string][]
+      other: Record<string, number>
+    }
+  } | null
   progress?: string
   history?: [string, string][]
   running: boolean
@@ -473,11 +485,22 @@ export type BackupRunResult = {
   }
   error?: string
 }
+export function backupConfigured(c?: Info['config']) {
+  if (!c) return false
+  return c.backup_backend === 'local' ? !!c.backup_local_dir?.trim()
+    : [c.backup_s3_endpoint, c.backup_s3_bucket, c.backup_s3_access_key, c.backup_s3_secret_key]
+      .every(value => !!value?.trim())
+}
+
 export type BackupPullResult = {
+  conflict?: boolean
+  needs_full?: boolean
+  local_only?: boolean
   ok: boolean
   result?: {
     head_id: string
     incremental: boolean
+    summary: NonNullable<BackupStatus["last_pull"]>["summary"]
     applied_deltas: number
     applied_changes: number
     downloaded_blobs: number
@@ -494,6 +517,7 @@ export type BackupItemConflict = {
   title: string
   local_updated_at: string
   remote_updated_at: string
+  differences: [string, string, string][]
   local_preview: string
   remote_preview: string
   local_deleted: boolean

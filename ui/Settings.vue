@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import {
   FolderPlus,
   FolderOpen,
@@ -17,6 +17,7 @@ import {
 import SecretInput from './SecretInput.vue'
 import {
   call,
+  backupConfigured,
   defaultMethodOf,
   error,
   llmProviders,
@@ -133,6 +134,8 @@ function backupPayload(extra: Record<string, unknown> = {}) {
   const c = info.value!.config
   return {
     backup_enabled: !!c.backup_enabled,
+    backup_auto_pull: !!c.backup_auto_pull,
+    backup_on_exit: !!c.backup_on_exit,
     backup_backend: c.backup_backend || BACKUP_DEFAULTS.backup_backend,
     backup_local_dir: c.backup_local_dir || '',
     backup_s3_endpoint: c.backup_s3_endpoint || '',
@@ -270,6 +273,43 @@ const mergeResolutions = ref<Record<string, BackupConflictChoice>>({})
 const mergeAutoPush = ref(true)
 const mergeTargetSnapId = ref<string | null>(null)
 
+const lastPull = computed(() => backupStatus.value?.last_pull)
+const conflictSummary = ref<BackupMergePlan>()
+const analyzing = ref(false)
+const analysisError = ref('')
+const conflictKey = computed(() => {
+  const st = backupStatus.value
+  if (!info.value || tab.value !== 'backup' || st?.sync_state !== 'conflict') return ''
+  return [st.remote_newer?.id, st.dirty_count, st.last_checked_at].join('/')
+})
+watch(conflictKey, async (key, _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  conflictSummary.value = undefined
+  analysisError.value = ''
+  analyzing.value = !!key && backupBusy.value !== 'backup'
+  if (!analyzing.value) return
+  try {
+    const result = await call<BackupAnalyzeMergeResult>('backup_analyze_merge', {})
+    if (!active) return
+    if (result.ok && result.plan) conflictSummary.value = result.plan
+    else analysisError.value = error(result.error || '分析差异失败')
+  } catch (e) {
+    if (active) analysisError.value = error(e)
+  } finally {
+    if (active) analyzing.value = false
+  }
+})
+const syncConfigured = computed(() => backupConfigured(info.value?.config))
+function enableSync() {
+  if (!info.value) return
+  const config = info.value.config
+  config.backup_enabled = true
+  config.backup_auto_pull = true
+  config.backup_interval_min = 5
+  void run('settings', config)
+}
+
 async function openMergeAnalyzerInternal(snapId: string | null) {
   const res = await call<BackupAnalyzeMergeResult>(
     'backup_analyze_merge',
@@ -279,6 +319,7 @@ async function openMergeAnalyzerInternal(snapId: string | null) {
     backupFeedback.value = { ok: false, text: error(res.error || '分析差异失败') }
     return
   }
+  if (!snapId && conflictKey.value) conflictSummary.value = res.plan
   mergeTargetSnapId.value = snapId
   mergePlan.value = res.plan
   const next: Record<string, BackupConflictChoice> = {}
@@ -658,14 +699,24 @@ async function copyMcpConfig() {
           </template>
 
           <template v-else-if="tab === 'backup'">
+            <div class="sync-report" v-if="!info.config.backup_enabled || !info.config.backup_auto_pull || !info.config.backup_interval_min">
+              <b>自动双向同步</b>
+              <small>仅上传未同步的修改。切回拾念时检查云端，持续操作时每 5 分钟检查一次，闲置时不轮询。遇到冲突或需要全量恢复时暂停。</small>
+              <button type="button" class="btn-accent" :disabled="busy || !!backupBusy || !info.ready || !syncConfigured" @click="enableSync">
+                <FolderSync />保存设置并开启双向同步
+              </button>
+              <small v-if="!syncConfigured">请先在下方填写备份目标。</small>
+            </div>
             <div class="row between">
               <label>
                 <input type="checkbox" v-model="info.config.backup_enabled" />
-                启用自动防丢备份
+                自动备份
               </label>
               <div class="row" style="gap: 8px">
-                <select v-model.number="info.config.backup_interval_min" title="自动备份检查间隔">
+                <select v-model.number="info.config.backup_interval_min" title="持续操作时检查云端的间隔">
                   <option :value="0">仅手动备份</option>
+                  <option :value="1">每 1 分钟</option>
+                  <option :value="5">每 5 分钟</option>
                   <option :value="15">每 15 分钟</option>
                   <option :value="30">每 30 分钟</option>
                   <option :value="60">每 1 小时</option>
@@ -682,13 +733,50 @@ async function copyMcpConfig() {
             <div v-if="info.config.backup_enabled" class="row wrap" style="gap: 14px">
               <label v-if="info.config.backup_interval_min">
                 <input type="checkbox" v-model="info.config.backup_auto_pull" />
-                本地无修改时自动拉取增量
+                使用拾念且本地无待上传修改时自动拉取增量
               </label>
               <label>
                 <input type="checkbox" v-model="info.config.backup_on_exit" />
                 退出前备份未上传的修改
               </label>
             </div>
+
+            <small v-if="info.config.backup_enabled && info.config.backup_interval_min">
+              仅有本地变更时上传。切回窗口时检查云端（间隔至少 45 秒），持续操作时每 {{ info.config.backup_interval_min }} 分钟检查，闲置时不检查。
+            </small>
+            <section v-if="conflictKey" class="sync-report" role="status">
+              <b>双方都有修改 · 自动上传已暂停</b>
+              <small v-if="analyzing">正在对比本地与云端记录…</small>
+              <small v-else-if="analysisError" class="danger">{{ analysisError }}</small>
+              <template v-else-if="conflictSummary">
+                <small>同条冲突 {{ conflictSummary.conflicts.length }} · 云端新增 {{ conflictSummary.remote_added }} · 更新 {{ conflictSummary.remote_updated }} · 删除 {{ conflictSummary.remote_deleted }} · 保留本地 {{ conflictSummary.local_kept }}</small>
+                <div v-if="conflictSummary.conflicts.length" class="sync-lines">
+                  <div v-for="c in conflictSummary.conflicts" :key="c.id">
+                    <small>{{ conflictKindLabel(c.conflict_kind) }}</small>
+                    <span>{{ c.title }}</span>
+                    <small>{{ c.differences.map(d => d[0]).join('、') }}</small>
+                  </div>
+                </div>
+              </template>
+              <button type="button" class="btn-accent" :disabled="busy || !!backupBusy || analyzing" @click="openMergeAnalyzer(null)">
+                <GitMerge />{{ backupBusy === 'merge' ? '分析中…' : '对比并解决冲突' }}
+              </button>
+            </section>
+            <details v-if="lastPull" class="sync-report">
+              <summary>
+                最近{{ lastPull.automatic ? '自动' : '手动' }}拉取 · 新增 {{ lastPull.summary.added }} · 更新 {{ lastPull.summary.updated }} · 删除 {{ lastPull.summary.deleted }}
+              </summary>
+              <small>{{ formatTime(lastPull.at) }} · {{ lastPull.incremental ? '增量' : '全量' }} · 本次运行</small>
+              <div class="sync-lines">
+                <div v-for="([action, title, fields], index) in lastPull.summary.details" :key="index">
+                  <small>{{ action }}</small><span>{{ title }}</span><small>{{ fields }}</small>
+                </div>
+                <div v-for="(count, kind) in lastPull.summary.other" :key="kind">
+                  <small>{{ kind }}</small><span>{{ count }} 项变更</span>
+                </div>
+              </div>
+              <small v-if="lastPull.summary.added + lastPull.summary.updated + lastPull.summary.deleted > 100">仅展示前 100 条记录</small>
+            </details>
 
             <div class="row backup-mode-row">
               <span class="field-label">存储方式</span>
@@ -800,16 +888,7 @@ async function copyMcpConfig() {
                 :disabled="!!backupBusy || busy"
                 @click="pullLatestBackup"
               >
-                <CloudDownload />{{ backupBusy === 'pull' ? '拉取中…' : '一键增量拉取' }}
-              </button>
-              <button
-                v-if="backupStatus?.sync_state === 'conflict'"
-                type="button"
-                class="btn-accent"
-                :disabled="!!backupBusy || busy"
-                @click="openMergeAnalyzer(null)"
-              >
-                <GitMerge />{{ backupBusy === 'merge' ? '分析中…' : '对比并解决冲突' }}
+                <CloudDownload />{{ backupBusy === 'pull' ? '拉取中…' : '拉取更新' }}
               </button>
               <button type="button" class="btn-secondary" :disabled="!!backupBusy || busy" @click="openRestoreDialog(null)">
                 <CloudDownload />恢复最新版本
@@ -854,14 +933,14 @@ async function copyMcpConfig() {
               <small v-if="backupStatus.sync_state === 'remote_ahead' && backupStatus.remote_newer" class="sync-notice info">
                 云端有新版本（来自 {{ backupStatus.remote_newer.device || '其他设备' }}，{{
                   backupStatus.pending_deltas ? `${backupStatus.pending_deltas} 个增量更新` : '有新快照'
-                }}），本地无未同步修改，可直接一键增量拉取。
+                }}），本地无未同步修改，可拉取更新。
               </small>
               <small v-else-if="backupStatus.sync_state === 'conflict' && backupStatus.remote_newer" class="sync-notice warn">
                 本地（{{ backupStatus.dirty_count || 1 }} 项变更）与云端（{{ backupStatus.remote_newer.device || '其他设备' }}）均有新修改，自动上传已暂停。请点击「对比并解决冲突」。
               </small>
               <small v-else-if="backupStatus.sync_state === 'dirty'">
                 本地有 {{ backupStatus.dirty_count || 1 }} 项未同步变更。
-                <span v-if="info.config.backup_enabled && info.config.backup_interval_min">停止编辑约 1 分钟后自动上传。</span>
+                <span v-if="info.config.backup_enabled && info.config.backup_interval_min">停止编辑约 10 秒后上传，连续编辑时最多等待 1 分钟。</span>
               </small>
               <small v-else-if="backupStatus.sync_state === 'synced'">
                 已与云端保持同步，本地无未备份变更。
@@ -1192,6 +1271,13 @@ async function copyMcpConfig() {
                 <p>{{ c.remote_deleted ? '（已移入回收站）' : (c.remote_preview || '无正文') }}</p>
               </div>
             </div>
+            <details v-for="([label, local, remote], index) in c.differences" :key="index" class="field-diff">
+              <summary>{{ label }}差异</summary>
+              <div class="conflict-sides">
+                <div class="conflict-side"><small>本地</small>{{ local || '（空）' }}</div>
+                <div class="conflict-side"><small>云端</small>{{ remote || '（空）' }}</div>
+              </div>
+            </details>
             <div class="conflict-choices">
               <label :class="{ active: mergeResolutions[c.id] === 'keep_both' }">
                 <input type="radio" :name="'cf-' + c.id" value="keep_both" v-model="mergeResolutions[c.id]" />
@@ -1514,6 +1600,34 @@ small.ok {
   color: var(--danger);
   font-weight: 500;
 }
+.sync-report {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 13px;
+}
+.sync-report > small { display: block; margin: 6px 0; line-height: 1.6; }
+.sync-report summary, .field-diff summary { cursor: pointer; font-weight: 600; }
+.sync-lines { max-height: 200px; overflow: auto; }
+.sync-lines > div {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border);
+}
+.sync-lines > div > small:last-child { max-width: 150px; }
+.field-diff { margin: 8px 0; font-size: 12px; }
+.field-diff .conflict-side {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow: auto;
+}
+.conflict-side { min-width: 0; }
 .merge-dialog {
   width: min(640px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);

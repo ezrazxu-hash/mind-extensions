@@ -93,7 +93,11 @@ impl Snapshot {
     }
 
     pub fn save(&self, c: &Settings) -> Result<Value> {
-        flash(&mut c.open()?, self.data.clone(), self.png.as_deref())
+        let res = flash(&mut c.open()?, self.data.clone(), self.png.as_deref());
+        if res.is_ok() {
+            super::backup_worker::notify_local_write();
+        }
+        res
     }
 
     pub fn recover(&self) -> Result<()> {
