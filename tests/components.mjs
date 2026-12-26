@@ -18,9 +18,11 @@ function setup(name, call, props = {}, emit = () => {}) {
   })
   const listeners = {}
   const modules = {
-    vue: { ...vue, onBeforeUnmount() {}, onMounted() {}, onUnmounted() {} },
+    vue: { ...vue, useModel: (props, key) => vue.toRef(props, key), onBeforeUnmount() {}, onMounted() {}, onUnmounted() {} },
     './api': { call, error: String, assetType: (r) => r.type },
     './SecretInput.vue': { default: {} },
+    './TextHistory.vue': { default: {} },
+    './TextConflict.vue': { default: {} },
     './templates': templates,
     'lucide-vue-next': {},
     '@tauri-apps/api/window': {
@@ -37,6 +39,65 @@ function setup(name, call, props = {}, emit = () => {}) {
   const state = exports.default.setup(props, { emit, expose() {} })
   return { state, listeners }
 }
+
+test('snapshot merge reviews conflicts and preserves unfinished edits across close', async () => {
+  let saved = null, fail = true
+  const { state } = setup('Settings', async (op, payload) => {
+    if (op === 'backup_analyze_merge') {
+      assert.equal(payload.snapshot_id, 'snapshot')
+      return {ok:true, draft_key:'key', plan:{conflicts:[{id:'a'}]}}
+    }
+    if (op === 'merge_draft_read') return saved
+    if (op === 'merge_draft_save') {
+      if (fail) throw Error('disk full')
+      saved = structuredClone(payload.value)
+      return
+    }
+    throw Error(op)
+  })
+  state.info.value = {config:{}}
+  state.openRestoreDialog({id:'snapshot'})
+  await state.confirmRestoreSnapshot()
+  state.drafts.value.a.title = 'in progress'
+  state.editing.value.a.title = true
+  state.answers.value.a.note = ''
+  state.setAllConflictChoices('keep_local')
+  assert.equal(await state.closeMergeDialog(), false)
+  assert.ok(state.mergePlan.value)
+  fail = false
+  assert.equal(await state.closeMergeDialog(), true)
+  await state.openMergeAnalyzerInternal('snapshot')
+  assert.equal(state.drafts.value.a.title, 'in progress')
+  assert.equal(state.editing.value.a.title, true)
+  assert.equal(state.answers.value.a.note, '')
+  assert.equal(state.mergeResolutions.value.a, 'keep_local')
+  await state.closeMergeDialog(true)
+  assert.equal(saved, null)
+})
+
+test('history restoration only replaces selected text and preserves other fields',async()=>{
+  const {state}=setup('TextHistory',async()=>[],{item:{title:'测试',content:'第一行\n第二行\n\n末段',note:'备注'}})
+  state.offset.value=4
+  state.restore('旧内容')
+  assert.equal(state.draft.value.content,'第一行\n旧内容\n\n末段')
+  assert.equal(state.draft.value.note,'备注')
+  assert.equal(state.previous.value[0].content,'第一行\n第二行\n\n末段')
+  state.group.value=true
+  state.restore('替换第一段')
+  assert.equal(state.draft.value.content,'替换第一段\n\n末段')
+})
+
+test('unresolved text hunks block sync but either original can still be kept', async()=>{
+  const {state}=setup('Settings',async()=>({}))
+  state.mergePlan.value={conflicts:[{id:'a',text_plan:{content:[{text:'开头'},{base:'1',local:'2',remote:'3'}]}}]}
+  state.mergeResolutions.value={a:'text'}
+  assert.equal(state.unresolved.value,1)
+  state.answers.value={a:{'content:1':''}}
+  assert.equal(state.unresolved.value,0)
+  state.answers.value={}
+  state.setAllConflictChoices('keep_both')
+  assert.equal(state.unresolved.value,0)
+})
 
 test('arrow keys in sort and variable controls keep their native behavior', async () => {
   const { state } = setup('RetrievePanel', async () => ({}))
@@ -154,4 +215,22 @@ test('main pull handles local edits, conflict, full restore and reports changes'
   assert.equal(notices[0][3], '上传')
   assert.equal(notices[1][3], '查看备份')
   assert.match(notices[2][1], /新增 1 · 更新 2 · 删除 3/)
+})
+
+test('rewriting an insertion preserves the next line without adding a trailing newline at EOF', () => {
+  const insertion = {base:'', local:'甲\n', remote:'乙\n', local_offset:2}
+  for (const [tail, text, expected] of [
+    ['末行','新行','首\n新行\n末行'],
+    ['末行','新行\n','首\n新行\n末行'],
+    ['末行','','首\n末行'],
+    ['','新行','首\n新行'],
+  ]) {
+    const props = vue.reactive({
+      plan:{content:[{text:'首\n'}, insertion, ...(tail ? [{text:tail}] : [])]},
+      drafts:{'content:1':text}, editing:{}, modelValue:{},
+    })
+    const {state} = setup('TextConflict', async()=>{}, props)
+    state.confirmEdit(state.fields.value[0].conflicts[0])
+    assert.equal(state.fields.value[0].preview, expected)
+  }
 })

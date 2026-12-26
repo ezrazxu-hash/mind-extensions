@@ -8,6 +8,8 @@ pub mod organize;
 pub mod projects;
 pub mod reports;
 mod search;
+pub mod versions;
+mod text_merge;
 use chrono::{SecondsFormat, Utc};
 pub use discovery::{discovery_page, related_items, today};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -421,6 +423,9 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
     }
     if matches!(action, "edit" | "tags") && v.get("tags").is_some() {
         organize::set_tags(&tx, id, &v["tags"])?;
+    }
+    if action == "edit" && tx.table_exists(None,"version_queue").map_err(db_error)? {
+        versions::flush(&tx).map_err(|_|"HISTORY_CORRUPT")?;
     }
     tx.commit().map_err(db_error)
 }

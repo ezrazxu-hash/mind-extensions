@@ -49,9 +49,18 @@ pub fn tag_name(raw: &str) -> Result<&str> {
 }
 
 pub(crate) fn set_tags(db: &Connection, id: &str, tags: &Value) -> Result<()> {
+    // An unchanged tag list must not turn a text edit into a related-row conflict.
+    let current = db.prepare(
+        "SELECT name FROM tag JOIN item_tag ON tag.id=item_tag.tag_id WHERE item_id=?")
+        .map_err(db_error)?.query_map([id], |r|r.get::<_,String>(0))
+        .map_err(db_error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(db_error)?;
+    let requested=tags.as_array().ok_or(INVALID)?;
+    if current.len()==requested.len() && current.iter().all(|name|requested.iter().any(|v|v.as_str()==Some(name))) {
+        return Ok(());
+    }
     db.execute("DELETE FROM item_tag WHERE item_id=?", [id])
         .map_err(db_error)?;
-    for raw in tags.as_array().ok_or(INVALID)? {
+    for raw in requested {
         let name = tag_name(raw.as_str().ok_or(INVALID)?)?;
         db.execute(
             "INSERT OR IGNORE INTO tag VALUES(?,?)",

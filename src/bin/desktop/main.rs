@@ -627,6 +627,14 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             Err(err) => Ok(json!({ "ok": false, "error": err })),
         };
     }
+    if window.label()=="main" && matches!(op.as_str(),"merge_draft_read"|"merge_draft_save"){
+        let s=state.lock().unwrap_or_else(|e|e.into_inner());
+        let key=data["key"].as_str().ok_or(INVALID)?;
+        if op=="merge_draft_read"{return s.config.read_merge_draft(key)}
+        let value=data.get("value").ok_or(INVALID)?;
+        s.config.write_merge_draft(key,value)?;
+        return Ok(Value::Null);
+    }
     if window.label() == "main"
         && matches!(
             op.as_str(),
@@ -810,11 +818,12 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             "backup_analyze_merge" => {
                 let snap_id = data["snapshot_id"].as_str().map(str::to_owned);
                 let res = run_blocking("BACKUP_FAILED", move || {
-                    backup::analyze_merge(&settings_copy, &cfg, snap_id.as_deref())
+                    let plan=backup::analyze_merge(&settings_copy, &cfg, snap_id.as_deref())?;
+                    plan.draft_key(&cfg).map(|key|(plan,key))
                 })
                 .await?;
                 return match res {
-                    Ok(plan) => Ok(json!({ "ok": true, "plan": plan })),
+                    Ok((plan,key)) => Ok(json!({ "ok": true, "plan": plan, "draft_key":key })),
                     Err(err) => Ok(json!({ "ok": false, "error": err })),
                 };
             }
@@ -830,11 +839,14 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     std::collections::HashMap::new();
                 if let Some(obj) = data["resolutions"].as_object() {
                     for (k, v) in obj {
-                        let choice = match v.as_str() {
+                        let choice = if v.is_object(){
+                            serde_json::from_value::<backup::ConflictChoice>(v.clone()).map_err(|_|INVALID)?
+                        }else{match v.as_str() {
                             Some("keep_local") => backup::ConflictChoice::KeepLocal,
                             Some("keep_remote") => backup::ConflictChoice::KeepRemote,
-                            _ => backup::ConflictChoice::KeepBoth,
-                        };
+                            Some("keep_both") => backup::ConflictChoice::KeepBoth,
+                            _ => return Err(INVALID),
+                        }};
                         resolutions.insert(k.clone(), choice);
                     }
                 }
@@ -1882,6 +1894,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     Ok(page)
                 }
                 "types" => Ok(json!(all_types(db)?)),
+                "text_history" => versions::history_page(db,&data),
                 "sources" => Ok(json!(sources(db)?)),
                 "get" => {
                     let id = data["id"].as_str().ok_or(INVALID)?;

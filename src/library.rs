@@ -8,7 +8,6 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-
 const DPAPI_PREFIX: &str = "dpapi:";
 
 #[cfg(windows)]
@@ -319,7 +318,26 @@ impl Settings {
         Ok(home().join(format!("quick-{id}.draft")))
     }
     pub fn read_draft(&self) -> Result<serde_json::Value> {
-        match fs::read_to_string(self.draft_path()?) {
+        let draft=Self::read_protected(self.draft_path()?)?;
+        if !draft.is_null() && !["content","note","png"].iter().any(|key|draft[*key].as_str().is_some_and(|s|!s.is_empty())){
+            return Err("READ_FAILED");
+        }
+        Ok(draft)
+    }
+    fn merge_path(&self,key:&str)->Result<PathBuf>{
+        if key.len()!=64 || !key.bytes().all(|b|b.is_ascii_hexdigit()){return Err(INVALID)}
+        let id=uuid::Uuid::parse_str(&self.library_id).map_err(|_|INVALID)?;
+        Ok(home().join(format!("merge-{id}-{key}.draft")))
+    }
+    pub fn read_merge_draft(&self,key:&str)->Result<serde_json::Value>{
+        Self::read_protected(self.merge_path(key)?)
+    }
+    pub fn write_merge_draft(&self,key:&str,value:&serde_json::Value)->Result<()>{
+        if !value.is_null() && !value.is_object(){return Err(INVALID)}
+        Self::write_protected(self.merge_path(key)?,value)
+    }
+    fn read_protected(path:PathBuf)->Result<serde_json::Value>{
+        match fs::read_to_string(path) {
             Ok(raw) => {
                 #[cfg(windows)]
                 if !raw.starts_with(DPAPI_PREFIX) {
@@ -328,11 +346,7 @@ impl Settings {
                 let draft: serde_json::Value =
                     serde_json::from_str(&dpapi_unprotect(&raw).map_err(|_| "READ_FAILED")?)
                         .map_err(|_| "READ_FAILED")?;
-                if !draft.is_object()
-                    || !["content", "note", "png"]
-                        .iter()
-                        .any(|key| draft[*key].as_str().is_some_and(|s| !s.is_empty()))
-                {
+                if !draft.is_object() {
                     return Err("READ_FAILED");
                 }
                 Ok(draft)
@@ -342,7 +356,9 @@ impl Settings {
         }
     }
     pub fn write_draft(&self, value: &serde_json::Value) -> Result<()> {
-        let path = self.draft_path()?;
+        Self::write_protected(self.draft_path()?,value)
+    }
+    fn write_protected(path:PathBuf,value:&serde_json::Value)->Result<()>{
         if value.is_null() {
             return match fs::remove_file(path) {
                 Ok(()) => Ok(()),
@@ -538,7 +554,7 @@ pub(crate) fn migrate_connection(db: &Connection) -> Result<()> {
         }
     }
     let _ = db.execute_batch(PERF_INDEXES);
-    Ok(())
+    crate::versions::migrate(db).map_err(|_|UNAVAILABLE)
 }
 
 fn open(path: &Path) -> Result<(Connection, String)> {
@@ -573,6 +589,7 @@ fn open(path: &Path) -> Result<(Connection, String)> {
         .map_err(|_| UNAVAILABLE)?;
     if version == 9 {
         let _ = db.execute_batch(PERF_INDEXES);
+        crate::versions::migrate(&db).map_err(|_| UNAVAILABLE)?;
     }
     Ok((db, id))
 }
@@ -580,6 +597,21 @@ fn open(path: &Path) -> Result<(Connection, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_drafts_are_isolated_and_clearable() {
+        let settings = Settings { library_id: crate::uuid(), ..Default::default() };
+        let key = "a".repeat(64);
+        let data = serde_json::json!({"content":"private-merge-draft"});
+        settings.write_merge_draft(&key, &data).unwrap();
+        assert_eq!(settings.read_merge_draft(&key).unwrap(), data);
+        assert!(settings.read_merge_draft(&"b".repeat(64)).unwrap().is_null());
+        assert!(settings.read_merge_draft("../").is_err());
+        #[cfg(windows)]
+        assert!(!fs::read_to_string(settings.merge_path(&key).unwrap()).unwrap().contains("private-merge-draft"));
+        settings.write_merge_draft(&key, &serde_json::Value::Null).unwrap();
+        assert!(settings.read_merge_draft(&key).unwrap().is_null());
+    }
 
     #[test]
     fn dpapi_round_trip_and_legacy_plaintext() {

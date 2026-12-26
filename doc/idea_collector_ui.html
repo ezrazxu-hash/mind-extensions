@@ -928,7 +928,83 @@ aside #groups button.active{box-shadow:var(--nav-active-shadow)}
 .msImpact{font-size:12.5px;color:var(--m);line-height:1.45}
 .msImpact b{color:var(--text)}
 @media(max-width:820px){.msBody{grid-template-columns:1fr;overflow:auto}.msLeft{border-right:0;border-bottom:1px solid var(--line);overflow:visible}.msRight{overflow:visible}.msStyleGrid,.msDispRow{grid-template-columns:1fr}}
+#versionDesk{width:min(1040px,96vw);padding:0;max-height:94dvh;background:var(--bg)}
+#versionDesk[open]{display:flex;flex-direction:column}
+#versionDesk [hidden]{display:none!important}
+#versionDesk::backdrop{background:rgba(15,23,42,.28);backdrop-filter:blur(2px)}
+#versionDesk :is(button,select){font-size:13px;border-radius:8px;padding:6px 10px}
+#versionDesk :is(.vdBar,.vdBottom){padding:12px 18px;flex:none;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+#versionDesk .vdBottom{border:none;border-top:1px solid var(--line)}
+#versionDesk .vdScroll{display:grid;grid-template-columns:minmax(0,1fr) 34%;min-height:0;overflow:auto}
+#versionDesk .vdPaper,#versionDesk .vdRail{padding:20px 22px;min-width:0;overflow:auto}
+#versionDesk .vdRail{background:var(--bg-list);border-left:1px solid var(--line)}
+#versionDesk .vdHead{font-size:19px;font-weight:650;overflow-wrap:anywhere}
+#versionDesk small{font-size:12px;color:var(--m)}
+#versionDesk .vdCase{padding:13px;background:var(--bg-list);border-radius:11px;border:1px solid var(--line-strong);margin-top:16px}
+#versionDesk .vdCase b:before{content:"";display:inline-block;width:7px;height:7px;background:var(--warn,#d97706);margin:0 8px 2px 0;border-radius:50%}
+#versionDesk .vdPair{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:10px 0}
+#versionDesk .vdPair button{display:block;text-align:left;background:var(--bg);border:1px solid var(--line);padding:10px;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere}
+#versionDesk .vdPair small{display:block;margin-bottom:4px}
+#versionDesk button[aria-pressed=true],#versionDesk .vdPair button:hover{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border)}
+#versionDesk .vdUnit{display:grid;grid-template-columns:24px minmax(0,1fr) auto;text-align:left;width:100%;padding:9px 8px;border-left:3px solid transparent;white-space:pre-wrap;overflow-wrap:anywhere;align-items:start;font-size:14px;line-height:1.7}
+#versionDesk .vdUnit[aria-pressed=true]{border-left-color:var(--accent)}
+#versionDesk .vdUnit[aria-pressed=true] small:last-child,#versionDesk .vdLink{color:var(--accent-ink)}
+#versionDesk .vdSeg{margin-left:auto;background:var(--bg-track);padding:3px;border-radius:9px;gap:2px}
+#versionDesk .vdSeg button{padding:3px 10px;color:var(--m);font-size:12px;border-radius:6px}
+#versionDesk .vdSeg button[aria-pressed=true]{background:var(--bg-elevated);box-shadow:var(--shadow-sm);color:var(--accent-ink)}
+#versionDesk .vdText{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:5px 0}
+#versionDesk #vdCurrent{background:var(--accent-soft);border-radius:9px;padding:11px;margin:16px 0;color:var(--accent-ink)}
+#versionDesk .vdEvent{position:relative;border-left:1px solid var(--line-strong);margin-left:6px;padding:0 2px 17px 16px}
+#versionDesk .vdEvent:before{content:"";position:absolute;left:-4px;top:7px;width:7px;height:7px;background:var(--m);border-radius:50%}
+#versionDesk .vdEvent:first-child:before{background:var(--accent)}
+#versionDesk .vdLink{padding:2px 5px;margin-left:-5px;font-size:12px}
+#versionDesk summary{color:var(--m);cursor:pointer;font-size:12px}
+#vdPreview{margin:8px 0 15px}
+#vdPreview .vdUnit+.vdGap{margin-top:10px}
+#vdHistoryBtn{padding:2px 6px;font-size:12px;color:var(--accent-ink);gap:4px}
+#vdHistoryBtn svg{width:14px;height:14px}
+@media(max-width:800px){
+ #versionDesk .vdScroll{display:block}
+ #versionDesk .vdPaper,#versionDesk .vdRail{padding:14px;overflow:visible}
+ #versionDesk .vdRail{border-left:none;border-top:1px solid var(--line)}
+ #versionDesk :is(.vdBar,.vdBottom){padding:9px 12px}
+ #vdInfo{width:100%}
+}
+@media(max-width:510px){
+ #versionDesk .vdPair{grid-template-columns:1fr}
+ #vdScenario{order:1;width:100%}
+ #versionDesk .vdUnit{grid-template-columns:16px minmax(0,1fr) auto;padding:6px 3px;font-size:13px}
+}
 </style>
+<dialog id="versionDesk" aria-labelledby="vdName">
+ <div class="row vdBar"><b class="row" id="vdName"></b><div style="flex:1"></div>
+  <select id="vdScenario" aria-label="切换合并示例"><option>同一行有分歧</option><option>修改不同段落</option><option>一端删除，一端编辑</option></select>
+  <button id="vdDemo" class="outline" onclick="openVersionDesk()">合并示例</button>
+  <button class="iconBtn" id="vdTheme" onclick="toggleTheme();updateDeskTheme()" aria-label="切换主题"></button>
+  <button class="iconBtn" id="vdClose" aria-label="关闭版本视图" onclick="if(!$('versionDesk').hasDraft()||confirm('放弃尚未保存的预览？'))$('versionDesk').close()"></button>
+ </div>
+ <div class="vdScroll">
+  <div class="vdPaper">
+   <div class="vdHead" id="vdTitle"></div><small id="vdStatus" role="status"></small>
+   <div class="vdCase" id="vdConflict">
+    <b id="vdQuestion"></b><br><small id="vdBase"></small>
+    <div class="vdPair"><button id="vdLocal"></button><button id="vdRemote"></button></div>
+    <div class="row" id="vdMore"><button class="outline" id="vdBoth">两行都留</button><button class="outline" id="vdCustom">自己改写</button></div>
+    <label id="vdEdit" hidden>活动时间<textarea id="vdDraft" rows="2"></textarea></label>
+   </div>
+   <div class="row between" style="margin-top:19px"><b id="vdLabel"></b><small id="vdHint">点选正文查看历史</small></div>
+   <div id="vdPreview"></div>
+   <details id="vdDetails"><summary id="vdSummary"></summary><div id="vdOriginal" class="vdText"></div></details>
+  </div>
+  <div class="vdRail">
+   <div class="row"><b>版本历史</b><div class="row vdSeg"><button id="vdLine">按行</button><button id="vdPara">按段</button></div></div>
+   <div class="vdText" id="vdCurrent"></div><div id="vdTimeline"></div>
+  </div>
+ </div>
+ <div class="row vdBottom"><small id="vdInfo"></small><div style="flex:1"></div>
+  <button class="outline" id="vdCopies">保留两份原稿</button><button id="vdBack">撤销恢复</button><button id="vdReset">重置示例</button><button class="primary" id="vdSave">保存新版本</button>
+ </div>
+</dialog>
 <aside>
   <div class="brand">
     <div class="brandMain">
@@ -959,6 +1035,7 @@ aside #groups button.active{box-shadow:var(--nav-active-shadow)}
     <div id="tags"></div>
   </div>
   <div class="sideFoot">
+    <button type="button" id="syncDeskBtn" onclick="openVersionDesk()"></button>
     <button onclick="settings()" id="setup"></button>
     <button type="button" id="themeSideBtn" onclick="toggleTheme()"></button>
   </div>
@@ -1254,7 +1331,7 @@ let lastMergeUndo=null
 let todoView='day',todoDay=fmtDay(now),todoFilter='all',alarmTab='due',alarmDrawerOpen=false
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){data=saved.data;source=saved.source;reviewPrefs=saved.reviewPrefs||reviewPrefs;reminderMethod=saved.reminderMethod||reminderMethod;barkPrefs=saved.barkPrefs||barkPrefs;agentPrefs=saved.agentPrefs||agentPrefs;libraryPrefs=saved.libraryPrefs||libraryPrefs;shortcutPrefs=saved.shortcutPrefs||shortcutPrefs;llmPrefs=saved.llmPrefs||llmPrefs;reportSchedules=saved.reportSchedules||reportSchedules;aiReports=saved.aiReports||aiReports;tags=saved.tags||[];if(Array.isArray(saved.groups))groups=saved.groups}}catch{memory=true}
 data.forEach(x=>{x.tasks=(x.tasks||[]).map(t=>normalizeTask(t,x.time))})
-function save(){try{localStorage.setItem(key,JSON.stringify({data,source,tags,groups,reviewPrefs,reminderMethod,barkPrefs,agentPrefs,libraryPrefs,shortcutPrefs,llmPrefs,reportSchedules,aiReports}));memory=false}catch{memory=true}draw()}
+function save(){rememberBodies();try{localStorage.setItem(key,JSON.stringify({data,source,tags,groups,reviewPrefs,reminderMethod,barkPrefs,agentPrefs,libraryPrefs,shortcutPrefs,llmPrefs,reportSchedules,aiReports}));memory=false}catch{memory=true}draw()}
 const taskState=t=>typeof t==='string'?(t.startsWith('✓ ')?'done':'active'):(t?.status==='done'||t?.status==='stopped'?t.status:'active')
 const taskText=t=>typeof t==='string'?t.replace(/^(✓ |▶ )/,'') : String(t?.text||'')
 const taskDue=t=>typeof t==='object'&&t?.dueDate?t.dueDate:''
@@ -2839,7 +2916,7 @@ const relatedHtml=relatedList.length?`<div class="relatedSection"><div class="re
 $('detail').innerHTML='<button class="mobile" onclick="document.body.classList.remove(\'read\')">‹ 返回列表</button>'+(!x?'<div class="empty">'+(review?(later?'可在记录详情安排下次回顾':'本轮已看 '+seen+' 条，跳过 '+skipped+' 条'):'选择一条记录查看详情')+'</div>':x.deletedAt?recycleDetail(x):`
 ${(()=>{if(!isGroupView())return '';const g=currentGroup();if(!g)return '';const idx=rows.findIndex(r=>r.id===x.id);const prevId=idx>0?rows[idx-1].id:0,nextId=idx>=0&&idx<rows.length-1?rows[idx+1].id:0;return `<div class="projectCrumb"><div class="projectCrumbLeft"><button type="button" class="projectCrumbBack" onclick="setGroupView('overview')">← 项目总览</button><span class="projectCrumbTitle"><i class="groupDot" style="background:${g.color}"></i>${esc(g.name)}</span><span>· 第 ${idx+1} / ${rows.length} 条</span></div><div class="projectCrumbNav"><button type="button" ${prevId?'':'disabled'} onclick="pick(${prevId})">‹ 上一条</button><button type="button" ${nextId?'':'disabled'} onclick="pick(${nextId})">下一条 ›</button></div></div>`})()}<div class="row tools">${x.arch?'<span class="pill">已归档</span>':`<select aria-label="整理状态" style="height:28px;padding:0 8px;font-size:12px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border);font-weight:600" onchange="setItemField('status',this.value)">${['未整理','已整理'].map(st=>`<option value="${st}" ${(x.status==='未整理'?'未整理':'已整理')===st?'selected':''}>${st}</option>`).join('')}</select>`}<div class="row miniTools">${starButton(x)}${miniButtons(x,true)}</div>
 <button class="right ${!x.png&&reusable(x)?'primary':''}" onclick="${x.png?'say(\'原型演示 · 桌面版支持复制图片到剪贴板\')':reusable(x)?`copyAsset(${x.id})`:'copy()'}">${icon('复制')}${x.png?'复制图片':reusable(x)?'复制内容':'复制'}</button><button onclick="edit()">编辑</button>${x.format!=='image'&&x.body.trim()?`<button ${aiBusy?'disabled':''} onclick="runAi(${x.id},'summary')">${icon('AI')}${isAiBusy(x.id,'summary')?'总结中…':'AI 总结'}</button>`:''}<button onclick="archive()">${x.arch?'恢复':'归档'}</button>${moreButton(x,'record')}</div>
-<h1>${s?highlightText(title(x),words):esc(title(x))}</h1><div class="row wrap meta">${icon('来源')}${esc(x.src)} · ${date(x.time)} · ${x.src=='Codex'?'Agent':'本人'}${x.assets?.length?` · <a href="#detail-assets" class="metaJump" onclick="event.preventDefault();scrollToAssets()">${x.assets.length} 个附件</a>`:''}</div>
+<h1>${s?highlightText(title(x),words):esc(title(x))}</h1><div class="row wrap meta">${icon('来源')}${esc(x.src)} · ${date(x.time)} · ${x.src=='Codex'?'Agent':'本人'}${x.assets?.length?` · <a href="#detail-assets" class="metaJump" onclick="event.preventDefault();scrollToAssets()">${x.assets.length} 个附件</a>`:''}${x.body.trim()?'<button id="vdHistoryBtn" onclick="openVersionDesk(current())">'+icon('周期回顾')+'版本历史</button>':''}</div>
 <div class="row wrap actions"><select aria-label="类型" onchange="setItemField('type',this.value)"><option value="">未分类</option>${itemTypes.map(t=>`<option value="${esc(t)}" ${assetType(x)===t?'selected':''}>${esc(t)}</option>`).join('')}${assetType(x)&&!itemTypes.includes(assetType(x))?`<option value="${esc(assetType(x))}" selected>${esc(assetType(x))}</option>`:''}</select>${groupsOfItem(x.id).map(g=>`<button type="button" class="groupChip" title="打开项目" onclick="openGroup('${esc(g.id)}')"><i style="background:${g.color}"></i>${esc(g.name)}</button>`).join('')}<button type="button" class="outline" onclick="groupPickerForItem(${x.id})">＋ 项目</button>${x.tags.map(t=>'<button class="pill tag" onclick="tagPicker()"># '+esc(t)+'</button>').join('')}<button class="outline" onclick="tagPicker()">＋ 标签</button></div>
 ${x.aiSuggested?.tags?.length?`<div class="aiSuggestBar"><span>${icon('AI')}AI 建议添加已有标签：${x.aiSuggested.tags.map(t=>`<b>#${esc(t)}</b>`).join(' ')}</span><div class="row" style="gap:6px"><button type="button" class="primary" style="height:26px;padding:0 10px;font-size:12px" onclick="acceptAiSuggest(${x.id})">采纳</button><button type="button" style="height:26px;padding:0 8px;font-size:12px;color:var(--m)" onclick="dismissAiSuggest(${x.id})">忽略</button></div></div>`:''}
 ${renderMergeOrigin(x)}
@@ -4185,6 +4262,7 @@ retrieveDialog.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&e.target===$('rqSearch')){e.preventDefault();e.stopPropagation();if(rqSelected!=null)copyAsset(rqSelected,true)}
 })
 document.onkeydown=e=>{
+if($('versionDesk').open)return
 if(e.isComposing||e.keyCode===229)return
 if(retrieveDialog.open)return
 if(e.ctrlKey&&e.altKey&&e.code==='KeyK'){e.preventDefault();if(!e.repeat)quickRetrieve();return}
@@ -4199,11 +4277,13 @@ else if(demo())return
 else if(e.key=='Escape'&&(searchActive||searchFiltersOpen))clearSearch(true)
 else if(e.key.startsWith('Arrow')&&['ArrowUp','ArrowDown'].includes(e.key)&&!e.target.matches('input,select')&&rows.length){e.preventDefault();pick(rows[Math.max(0,Math.min(rows.length-1,rows.indexOf(current())+(e.key=='ArrowDown'?1:-1)))].id);document.querySelector('.chosen').scrollIntoView({block:'nearest'})}}
 function route(){
+ if($('versionDesk').open)$('versionDesk').close()
  if(retrieveDialog.open)retrieveDialog.close()
  actions.close()
  if(m.open&&m.classList.contains('capture'))m.oncancel()
  m.close();go('收件箱');let h=location.hash.slice(1)
  document.body.classList.toggle('demo',h=='shortcuts')
+ if(h==='sync'){openVersionDesk();return}
  if(demo()){code.focus();position();return}
  ({retrieve:()=>{allScope='reuse';go('全部内容')},prompts:()=>{allScope='reuse';go('全部内容')},model:llmSettings,llm:llmSettings,agent:agentSettings,retry:retryModal,rules:ruleList,history:runHistory,trash:()=>go('回收站'),tags:manageTags,P01:tray,P02:quick,P03:()=>{},P04:()=>q.focus(),P05:settings,review:()=>{reviewPrefs.showInNav=true;go('周期回顾')},P06:()=>go('提醒'),P07:()=>go('待办'),P08:exchangeModal})[h]?.()}
 const sunSvg='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>'
@@ -4279,6 +4359,167 @@ function initColumnGrips() {
     }
   })
 }
+// 原型只在本页追踪正文版本，不改变原有本地存储结构。
+const pageVersions=new WeakMap()
+function rememberBodies(){
+ for(const x of data){
+  if(typeof x.body!=='string')continue
+  const list=pageVersions.get(x)||[]
+  if(list[0]?.body!==x.body)list.unshift({body:x.body,label:list.length?date(Date.now())+' · 本机':'打开时的原文'})
+  pageVersions.set(x,list)
+ }
+}
+rememberBodies()
+function updateDeskTheme(){
+ $('vdTheme').innerHTML=document.documentElement.dataset.theme==='dark'?sunSvg:moonSvg
+}
+function openVersionDesk(record=null){
+ const desk=$('versionDesk'),sample=!record
+ if(desk.open&&desk.hasDraft?.()&&!confirm('放弃尚未保存的预览？'))return
+ const base='地点：社区书房\n时间：周六下午三点\n\n书目：《边城》\n讨论：翠翠的成长经历'
+ const first='地点：一楼咖啡厅\n时间：周六上午十点\n\n书目：《乡土中国》\n讨论：乡土社会的特点'
+ const controls=['vdLocal','vdRemote','vdBoth','vdCustom','vdCopies']
+ let mode,local,remote,body,choice,versions,focus,para,undo,dirty,saved,serial
+ const parts=(src,group)=>Array.from(src.matchAll(group?/[^\n]+(?:\n[^\n]+)*/g:/[^\n]+/g),m=>({at:m.index,end:m.index+m[0].length,text:m[0]}))
+ const units=src=>parts(src,para)
+ const pressed=(id,on)=>$(id).setAttribute('aria-pressed',String(on))
+ $('vdName').innerHTML=icon(sample?'刷新':'周期回顾')+(sample?'同步与合并':'版本历史')
+ $('vdTitle').textContent=sample?'周六读书会':title(record)
+ $('vdLabel').textContent=sample?'合并预览':'正文预览'
+ $('vdDemo').hidden=sample
+ $('vdScenario').hidden=$('vdReset').hidden=!sample
+ $('vdInfo').textContent=sample?'演示数据 · 不影响资料库':'本页记录历史 · 刷新后清空历史'
+ $('vdSummary').textContent=sample?'查看共同原文和双方完整版本':'查看完整版本'
+ $('vdClose').innerHTML=icon('清除')
+ $('vdScenario').selectedIndex=0
+ $('vdDetails').open=false
+ updateDeskTheme()
+ function reset(){
+  mode=sample?$('vdScenario').selectedIndex:-1
+  choice='';para=false;undo=[];saved=false;dirty=false;serial=0
+  local=base.replace('社区书房','二楼露台')
+  remote=base.replace('《边城》','《边城》第三章')
+  if(mode!==1){local=local.replace('三点','两点');remote=remote.replace('三点','四点')}
+  body=sample?(mode===2?local:remote.replace('社区书房','二楼露台').replace('时间：周六下午四点','〔请选择时间〕')):record.body
+  focus=mode===0?body.indexOf('\n')+1:0
+  versions=sample?[
+   {label:'12 月 24 日  10:32 · 本机',body:local},
+   ...(mode===2?[]:[{label:'12 月 24 日  09:18 · 云端',body:remote}]),
+   {label:'12 月 23 日  18:05 · 共同原文',body:base},
+   {label:'12 月 21 日  14:30 · 初稿',body:first}
+  ]:pageVersions.get(record)
+  $('vdConflict').hidden=mode!==0&&mode!==2
+  $('vdQuestion').textContent=mode===2?'云端已删除，本机还有修改':'活动时间有两种修改'
+  $('vdBase').textContent=mode===2?'请确认是否恢复本机版本':'共同原文　时间：周六下午三点'
+  $('vdLocal').innerHTML=mode===2?'<small>恢复本机版本</small>'+esc(local):'<small>采用本机 · 10:32</small>时间：周六下午两点'
+  $('vdRemote').innerHTML=mode===2?'<small>维持删除</small>已移入回收站':'<small>采用云端 · 09:18</small>时间：周六下午四点'
+  $('vdMore').hidden=mode===2
+  $('vdCopies').hidden=!sample||mode===2
+  $('vdDraft').value='时间：周六下午两点'
+  $('vdOriginal').textContent=sample?'共同原文\n'+base+'\n\n本机\n'+local+'\n\n云端\n'+(mode===2?'已移入回收站':remote):versions.map(v=>v.label+'\n'+v.body).join('\n\n')
+  desk.querySelectorAll('.vdScroll,.vdPaper,.vdRail').forEach(n=>n.scrollTop=0)
+  render()
+ }
+ function choose(id){
+  choice=id;dirty=true;saved=false;undo=[]
+  if(mode===0&&id!=='vdCopies'){
+   const value={vdLocal:'时间：周六下午两点',vdRemote:'时间：周六下午四点',vdBoth:'时间：周六下午两点\n时间：周六下午四点',vdCustom:$('vdDraft').value}[id]
+   const second=body.lastIndexOf('\n\n')
+   body=body.slice(0,body.indexOf('\n')+1)+(value.trim()?value.trim().replace(/\n+/g,'\n'):'〔请选择时间〕')+body.slice(second)
+   focus=body.indexOf('\n')+1
+  }
+  render()
+ }
+ function render(){
+  const copies=choice==='vdCopies',deleted=mode===2&&choice==='vdRemote'
+  const ready=mode===0?copies||!body.includes('〔请选择时间〕'):mode===2?!!choice:sample||body!==record.body
+  $('vdStatus').textContent=saved?(sample?'已模拟保存，原稿仍可查看':'已保存新版本'):!sample?dirty?'局部恢复预览，保存后更新本条正文':versions.length+' 个正文版本 · 编辑并保存后可回看':copies?'将分别保留两份原稿':mode===2?deleted?'维持删除，保留本机历史':choice?'将恢复预览中的内容':'删除需要确认':ready?'已完成合并，可保存新版本':'地点与书目已合并，还有 1 处需要确认'
+  $('vdSave').disabled=!ready||saved
+  $('vdBack').hidden=!undo.length
+  $('vdEdit').hidden=choice!=='vdCustom'
+  controls.forEach(id=>pressed(id,choice===id))
+  pressed('vdLine',!para);pressed('vdPara',para)
+  $('vdLine').disabled=$('vdPara').disabled=$('vdHint').hidden=copies||deleted
+  const preview=$('vdPreview'),timeline=$('vdTimeline')
+  preview.replaceChildren();timeline.replaceChildren()
+  if(copies||deleted){
+   preview.className='vdText'
+   preview.textContent=deleted?'已移入回收站':'原条目 · 云端\n'+remote+'\n\n独立副本 · 本机\n'+local
+   $('vdCurrent').textContent=deleted?'选择恢复本机版本后可逐行查看。':'已分别保留原稿，选择单一版本后可查看分行历史。'
+   return
+  }
+  preview.className=''
+  const items=units(body)
+  const index=Math.max(0,items.findLastIndex(p=>p.at<=focus)),here=items[index]
+  if(!here){$('vdCurrent').textContent='暂无正文';return}
+  const unit=para?'段':'行'
+  items.forEach((p,i)=>{
+   const node=document.createElement('button')
+   node.className='vdUnit'+(i&&p.at-items[i-1].end>1?' vdGap':'')
+   node.setAttribute('aria-pressed',String(i===index))
+   node.innerHTML='<small>'+(i+1)+'</small><span>'+esc(p.text)+'</span><small>'+(i===index?'查看中':'历史')+'</small>'
+   node.onclick=()=>{
+    focus=p.at;render()
+    preview.children[i].focus({preventScroll:true})
+    if(innerWidth<=800)$('vdCurrent').scrollIntoView({block:'nearest'})
+   }
+   preview.append(node)
+  })
+  $('vdCurrent').textContent='第 '+(index+1)+' '+unit+' · 当前预览\n'+here.text
+  let prior
+  for(const v of versions){
+   const old=units(v.body)
+   let pos=index
+   if(sample&&!para&&old.length!==items.length){
+    pos=index===0?0:index>=items.length-2?old.length-(items.length-index):Math.min(index,old.length-3)
+   }
+   if(!sample&&old.length!==items.length){
+    timeline.insertAdjacentHTML('beforeend','<div class="vdEvent"><small>'+esc(v.label)+'</small><div class="vdText">结构已变化，请在完整版本中对照。</div></div>')
+    continue
+   }
+   const text=old[pos]?.text
+   if(text===undefined||(!sample&&text===prior))continue
+   if(sample&&(v.body===local||v.body===remote)&&text===units(base)[pos]?.text)continue
+   prior=text
+   const event=document.createElement('div')
+   event.className='vdEvent'
+   event.innerHTML='<small>'+esc(v.label)+'</small><div class="vdText">'+esc(text)+'</div>'
+   const btn=document.createElement('button')
+   btn.className='vdLink'
+   btn.disabled=text===here.text||(mode===2&&!choice)
+   btn.textContent=text===here.text?'与预览相同':btn.disabled?'请先确认恢复条目':'恢复此'+unit
+   btn.onclick=()=>{
+    undo.push({body,choice,dirty,saved,focus})
+    body=body.slice(0,here.at)+text+body.slice(here.end)
+    if(mode===0&&(para?index===0:index>0&&index<items.length-2))choice='history'
+    dirty=true;saved=false;render()
+   }
+   event.append(btn);timeline.append(event)
+  }
+ }
+ controls.forEach(id=>$(id).onclick=()=>{choose(id);if(id==='vdCustom')$('vdDraft').focus()})
+ $('vdDraft').oninput=()=>choose('vdCustom')
+ $('vdLine').onclick=()=>{para=false;render()}
+ $('vdPara').onclick=()=>{para=true;render()}
+ $('vdBack').onclick=()=>{({body,choice,dirty,saved,focus}=undo.pop());render()}
+ $('vdScenario').onchange=$('vdReset').onclick=reset
+ $('vdSave').onclick=()=>{
+  if(sample){
+   if(choice!=='vdCopies'&&!(mode===2&&choice==='vdRemote'))versions.unshift({label:'本次演示 · 保存版本 '+(++serial),body})
+  }else{
+   if(!data.includes(record)||record.body!==versions[0].body){$('vdStatus').textContent='原文已变化，请重新打开历史。';return}
+   record.body=body;save()
+   $('vdOriginal').textContent=versions.map(v=>v.label+'\n'+v.body).join('\n\n')
+  }
+  saved=true;dirty=false;undo=[];render()
+  if(!sample&&memory)$('vdStatus').textContent='仅保存在内存，浏览器本地存储不可用'
+ }
+ desk.hasDraft=()=>dirty&&!sample
+ desk.oncancel=e=>{if(desk.hasDraft()&&!confirm('放弃尚未保存的预览？'))e.preventDefault()}
+ reset()
+ if(!desk.open)desk.showModal()
+}
+$('syncDeskBtn').innerHTML=icon('刷新')+'同步与合并<small style="margin-left:auto;color:var(--accent-ink)">示例</small>'
 initColumnGrips()
 window.onhashchange=route;route()
 </script></html>

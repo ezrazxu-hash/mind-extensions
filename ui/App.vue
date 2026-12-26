@@ -106,6 +106,13 @@ const Reports = defineAsyncComponent(() => import('./Reports.vue'))
 const ProjectOverview = defineAsyncComponent(() => import('./ProjectOverview.vue'))
 const ProjectModal = defineAsyncComponent(() => import('./ProjectModal.vue'))
 const MergeModal = defineAsyncComponent(() => import('./MergeModal.vue'))
+const TextHistory = defineAsyncComponent(() => import('./TextHistory.vue'))
+const historyItem = ref<Detail>()
+async function historySaved() {
+  historyItem.value = undefined
+  await load()
+  notify('已恢复并保存为新版本')
+}
 
 type Bootstrap = {
   info: Info
@@ -2475,6 +2482,7 @@ onMounted(async () => {
         <p class="detailMeta">
           {{ new Date(item.created_at).toLocaleString() }} · {{ source(item) }} ·
           {{ item.created_by === 'agent' ? 'Agent' : '本人' }}
+          <button v-if="!trash" class="metaJump" @click="historyItem=item"><History/>版本历史</button>
           <template v-if="item.assets.length">
             ·
             <a href="#detail-assets" class="metaJump" @click.prevent="scrollToAssets">{{ item.assets.length }} 个附件</a>
@@ -2785,6 +2793,7 @@ onMounted(async () => {
     @switchToCreate="(ids) => (projectModal = { mode: 'create', presetIds: ids })"
     @notify="notify"
   />
+  <TextHistory v-if="historyItem" :item="historyItem" @close="historyItem=undefined" @saved="historySaved"/>
   <MergeModal
     v-if="mergeModal"
     :initialIds="mergeModal.ids"

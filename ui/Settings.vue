@@ -15,6 +15,7 @@ import {
   Lock,
 } from 'lucide-vue-next'
 import SecretInput from './SecretInput.vue'
+import TextConflict from './TextConflict.vue'
 import {
   call,
   backupConfigured,
@@ -270,6 +271,57 @@ function pullLatestBackup() {
 const mergeDialog = ref<HTMLDialogElement>()
 const mergePlan = ref<BackupMergePlan | null>(null)
 const mergeResolutions = ref<Record<string, BackupConflictChoice>>({})
+const answers = ref<Record<string,Record<string,string>>>({})
+const drafts = ref<Record<string,Record<string,string>>>({})
+const editing = ref<Record<string,Record<string,boolean>>>({})
+const draftMessage = ref('')
+let draftKey = ''
+let pendingDraft: ReturnType<typeof setTimeout> | undefined
+let savingDraft = Promise.resolve(true)
+type MergeDraft = {
+  choices: typeof mergeResolutions.value
+  answers: typeof answers.value
+  drafts: typeof drafts.value
+  editing: typeof editing.value
+}
+function flushMergeDraft(clear=false) {
+  clearTimeout(pendingDraft)
+  pendingDraft=undefined
+  const key=draftKey
+  if(!key) return savingDraft
+  const value=clear?null:JSON.parse(JSON.stringify({
+    choices:mergeResolutions.value, answers:answers.value,
+    drafts:drafts.value, editing:editing.value,
+  }))
+  savingDraft=savingDraft.then(async()=>{
+    try {
+      await call('merge_draft_save',{key,value})
+      if(key===draftKey)draftMessage.value=clear?'':'草稿已保存在本机'
+      return true
+    }catch(e){
+      if(key===draftKey)draftMessage.value='无法保存合并草稿，当前内容仍在窗口中。'+error(e)
+      return false
+    }
+  })
+  return savingDraft
+}
+watch([answers,drafts,editing,mergeResolutions],()=>{
+  if(!draftKey)return
+  clearTimeout(pendingDraft)
+  draftMessage.value='正在保存草稿…'
+  pendingDraft=setTimeout(()=>void flushMergeDraft(),300)
+},{deep:true,flush:'sync'})
+onUnmounted(()=>{if(pendingDraft)void flushMergeDraft()})
+const unresolved = computed(()=> (mergePlan.value?.conflicts || []).reduce((count,c)=>{
+  if(!mergeResolutions.value[c.id]) return count+1
+  if(mergeResolutions.value[c.id]!=='text') return count
+  for(const [field,parts] of Object.entries(c.text_plan || {})){
+    parts.forEach((part,i)=>{
+      if(part.text===undefined && answers.value[c.id]?.[field+':'+i]===undefined) count++
+    })
+  }
+  return count
+},0))
 const mergeAutoPush = ref(true)
 const mergeTargetSnapId = ref<string | null>(null)
 
@@ -320,22 +372,38 @@ async function openMergeAnalyzerInternal(snapId: string | null) {
     return
   }
   if (!snapId && conflictKey.value) conflictSummary.value = res.plan
+  const key=res.plan.conflicts.length?res.draft_key || '':''
+  const previous=key ? await call<MergeDraft|null>('merge_draft_read',{key}):null
+  draftKey=''
   mergeTargetSnapId.value = snapId
   mergePlan.value = res.plan
+  answers.value = {}
+  drafts.value = {}
+  editing.value = {}
   const next: Record<string, BackupConflictChoice> = {}
   for (const c of res.plan.conflicts) {
-    next[c.id] = 'keep_both'
+    if (!c.local_deleted && !c.remote_deleted) next[c.id] = c.text_plan ? 'text' : 'keep_both'
+    if(previous?.choices?.[c.id])next[c.id]=previous.choices[c.id]
+    answers.value[c.id] = previous?.answers?.[c.id] || {}
+    drafts.value[c.id] = previous?.drafts?.[c.id] || {}
+    editing.value[c.id] = previous?.editing?.[c.id] || {}
   }
   mergeResolutions.value = next
+  draftMessage.value=previous?'已恢复上次的合并草稿':''
+  draftKey=key
   mergeAutoPush.value = !snapId
   mergeDialog.value?.showModal()
 }
 function openMergeAnalyzer(snapId: string | null = null) {
   return runBackupAction('merge', () => openMergeAnalyzerInternal(snapId))
 }
-function closeMergeDialog() {
+async function closeMergeDialog(applied=false) {
+  const saved=await flushMergeDraft(applied)
+  if(!saved&&!applied)return false
+  draftKey=''
   mergeDialog.value?.close()
   mergePlan.value = null
+  return saved
 }
 function setAllConflictChoices(choice: BackupConflictChoice) {
   if (!mergePlan.value) return
@@ -346,6 +414,7 @@ function setAllConflictChoices(choice: BackupConflictChoice) {
   mergeResolutions.value = next
 }
 function conflictKindLabel(kind: string) {
+  if (kind === 'local_purged_remote_present') return '本机已彻底删除 · 云端仍有记录，请确认是否恢复'
   if (kind === 'local_deleted_remote_modified') return '本地已删 · 云端已改'
   if (kind === 'remote_deleted_local_modified') return '云端已删 · 本地已改'
   return '双方均已修改'
@@ -354,9 +423,10 @@ async function confirmMergeResolve() {
   if (!mergePlan.value || backupBusy.value) return
   const { target_id, local_rev } = mergePlan.value
   const snapId = mergeTargetSnapId.value
-  const resolutions = { ...mergeResolutions.value }
+  if(unresolved.value) return
+  const resolutions = Object.fromEntries(Object.entries(mergeResolutions.value).map(([id,value])=>
+    [id,value==='text'?{text:{...answers.value[id]}}:value]))
   const autoPush = mergeAutoPush.value
-  closeMergeDialog()
   await runBackupAction('merge', async () => {
     const res = await call<BackupMergeApplyResult>(
       'backup_resolve_merge',
@@ -367,12 +437,14 @@ async function confirmMergeResolve() {
       }),
     )
     if (res.ok && res.result) {
+      const cleared=await closeMergeDialog(true)
       const r = res.result
       const parts = [
         r.incremental ? '增量合并完成' : '快照合并完成',
         `新增 ${r.added_items}、更新 ${r.updated_items}`,
       ]
       if (r.conflict_copies) parts.push(`生成 ${r.conflict_copies} 条冲突副本`)
+      if (!cleared) parts.push('本机合并草稿未能清理')
       if (r.push_error) parts.push('推送失败，修改已保留在本地，请重试备份。' + error(r.push_error))
       else if (r.pending) parts.push('本地仍有修改等待上传')
       else if (r.pushed) parts.push('已自动推送同步')
@@ -445,6 +517,10 @@ async function confirmRestoreSnapshot() {
   const mode = restoreMode.value
   if (!info.value || (!latestRestore.value && !snap) || backupBusy.value) return
   closeRestoreDialog()
+  if (mode === 'merge') {
+    await openMergeAnalyzer(snap?.id ?? null)
+    return
+  }
   await runBackupAction('restore', async () => {
     const res = await call<BackupRestoreResult>(
       'backup_restore',
@@ -452,17 +528,9 @@ async function confirmRestoreSnapshot() {
     )
     if (res.ok && res.result) {
       const r = res.result
-      if (r.mode === 'merge') {
-        const extra = r.merged_projects ? `、合并 ${r.merged_projects} 个项目` : ''
-        backupFeedback.value = {
-          ok: true,
-          text: `合并完成 · 新增 ${r.added_items ?? 0} 条、更新 ${r.updated_items ?? 0} 条${extra}，当前共 ${r.item_count} 条记录 (${r.ms}ms)`,
-        }
-      } else {
-        backupFeedback.value = {
-          ok: true,
-          text: `覆盖恢复成功 · 共 ${r.item_count} 条记录、回填 ${r.restored_blobs} 个附件块 (${r.ms}ms)`,
-        }
+      backupFeedback.value = {
+        ok: true,
+        text: `覆盖恢复成功 · 共 ${r.item_count} 条记录、回填 ${r.restored_blobs} 个附件块 (${r.ms}ms)`,
       }
       await reload()
     } else {
@@ -1180,7 +1248,7 @@ async function copyMcpConfig() {
           <input type="radio" name="restoreMode" value="merge" v-model="restoreMode" />
           <div>
             <b>合并到本地（推荐）</b>
-            <small>保留本地独有记录、标签与项目；同 ID 记录保留较新修改，并自动补齐云端新增记录和附件。</small>
+            <small>先分析差异，自动合并可兼容的修改。遇到冲突时，由你确认保留哪些内容。</small>
           </div>
         </label>
         <label class="restore-option danger-opt" :class="{ active: restoreMode === 'overwrite' }">
@@ -1206,9 +1274,10 @@ async function copyMcpConfig() {
       </footer>
     </template>
   </dialog>
-  <dialog ref="mergeDialog" class="merge-dialog" @cancel.prevent="closeMergeDialog">
+  <dialog ref="mergeDialog" class="merge-dialog" @cancel.prevent="!backupBusy && closeMergeDialog()">
     <template v-if="mergePlan">
       <h2>冲突分析与合并</h2>
+      <small v-if="draftMessage" role="status">{{draftMessage}}</small>
       <p class="restore-meta">
         云端目标：<b>{{ formatTime(mergePlan.target_created_at) }}</b>（{{ mergePlan.target_device || '其他设备' }} ·
         {{ mergePlan.incremental ? `增量分析 ${mergePlan.delta_count} 个变更包` : '全量对比' }} · {{ mergePlan.ms }}ms）
@@ -1261,10 +1330,13 @@ async function copyMcpConfig() {
               <b class="conflict-title">{{ c.title }}</b>
               <span class="conflict-badge">{{ conflictKindLabel(c.conflict_kind) }}</span>
             </div>
-            <div class="conflict-sides">
+            <TextConflict v-if="c.text_plan && mergeResolutions[c.id]==='text'"
+              :plan="c.text_plan" :item-id="c.id" v-model="answers[c.id]"
+              v-model:drafts="drafts[c.id]" v-model:editing="editing[c.id]" />
+            <div v-else class="conflict-sides">
               <div class="conflict-side">
                 <small>本地（{{ formatTime(c.local_updated_at) }}）</small>
-                <p>{{ c.local_deleted ? '（已移入回收站）' : (c.local_preview || '无正文') }}</p>
+                <p>{{ c.local_deleted && c.conflict_kind !== 'local_purged_remote_present' ? '（已移入回收站）' : (c.local_preview || '无正文') }}</p>
               </div>
               <div class="conflict-side">
                 <small>云端（{{ formatTime(c.remote_updated_at) }}）</small>
@@ -1279,17 +1351,21 @@ async function copyMcpConfig() {
               </div>
             </details>
             <div class="conflict-choices">
+              <label v-if="c.text_plan" :class="{active: mergeResolutions[c.id]==='text'}">
+                <input type="radio" :name="'cf-' + c.id" value="text" v-model="mergeResolutions[c.id]" />
+                按段合并
+              </label>
               <label :class="{ active: mergeResolutions[c.id] === 'keep_both' }">
                 <input type="radio" :name="'cf-' + c.id" value="keep_both" v-model="mergeResolutions[c.id]" />
-                保留双方（生成冲突副本，推荐）
+                {{ c.local_deleted ? '恢复云端记录' : c.remote_deleted ? '保留本机副本并接受删除' : '保留两份原稿' }}
               </label>
               <label :class="{ active: mergeResolutions[c.id] === 'keep_local' }">
                 <input type="radio" :name="'cf-' + c.id" value="keep_local" v-model="mergeResolutions[c.id]" />
-                保留本地
+                {{ c.local_deleted ? '维持本机删除' : '保留本地' }}
               </label>
               <label :class="{ active: mergeResolutions[c.id] === 'keep_remote' }">
                 <input type="radio" :name="'cf-' + c.id" value="keep_remote" v-model="mergeResolutions[c.id]" />
-                采用云端
+                {{ c.remote_deleted ? '采用云端删除' : '采用云端' }}
               </label>
             </div>
           </div>
@@ -1301,11 +1377,13 @@ async function copyMcpConfig() {
         合并后立即增量推送到云端（使双端恢复同步）
       </label>
       <small class="restore-tip">
-        合并前会自动留存本地安全副本（items.before-restore-*.db）。选择「保留双方」生成的冲突副本会带有「冲突副本」标签，可随时使用「合并记录」功能整合。
+        合并前会自动保存本地安全副本。按段合并会保留双方文字历史。选择「保留两份原稿」时，未删除的本机记录将另存为冲突副本。
       </small>
+      <p v-if="backupFeedback && !backupFeedback.ok" role="alert">{{backupFeedback.text}}</p>
       <footer>
-        <button type="button" class="btn-secondary" @click="closeMergeDialog">取消</button>
-        <button type="button" class="primary" @click="confirmMergeResolve">
+        <small v-if="unresolved">还有 {{unresolved}} 处需要确认</small>
+        <button type="button" class="btn-secondary" :disabled="!!backupBusy" @click="closeMergeDialog()">稍后处理</button>
+        <button type="button" class="primary" :disabled="!!backupBusy||unresolved>0" @click="confirmMergeResolve">
           {{ mergeAutoPush && !mergeTargetSnapId ? '开始合并并推送' : '开始合并' }}
         </button>
       </footer>
@@ -1629,7 +1707,7 @@ small.ok {
 }
 .conflict-side { min-width: 0; }
 .merge-dialog {
-  width: min(640px, calc(100vw - 32px));
+  width: min(990px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
   padding: 20px 22px;
   overflow-y: auto;
@@ -1678,7 +1756,7 @@ small.ok {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: 300px;
+  max-height: 52vh;
   overflow-y: auto;
   padding-right: 4px;
   margin-bottom: 10px;

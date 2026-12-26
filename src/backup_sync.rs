@@ -3,12 +3,13 @@ use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConflictChoice {
     KeepBoth,
     KeepLocal,
     KeepRemote,
+    Text(BTreeMap<String,String>),
 }
 
 impl Default for ConflictChoice {
@@ -19,6 +20,7 @@ impl Default for ConflictChoice {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ItemConflict {
+    pub text_plan: Option<Value>,
     pub id: String,
     pub title: String,
     pub local_updated_at: String,
@@ -45,6 +47,16 @@ pub struct MergePlan {
     pub local_kept: usize,
     pub conflicts: Vec<ItemConflict>,
     pub ms: u64,
+}
+impl MergePlan {
+    pub fn draft_key(&self, cfg: &BackupConfig) -> Result<String, String> {
+        let mut conflicts: Vec<_> = self.conflicts.iter().collect();
+        conflicts.sort_by_key(|c| &c.id);
+        let data = serde_json::to_vec(&(
+            remote_fingerprint(cfg), &self.target_id, self.local_rev, self.incremental, conflicts,
+        )).map_err(|e| e.to_string())?;
+        Ok(sha256_hex(&data))
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -82,6 +94,7 @@ pub struct MergeApplyResult {
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 struct DeltaPayload {
+    history: Vec<crate::versions::Entry>,
     version: u32,
     id: String,
     parent_id: String,
@@ -299,6 +312,9 @@ fn read_item_row(db: &Connection, id: &str) -> std::result::Result<Option<ItemRo
 
 fn read_item_from(db: &Connection, id: &str, incoming: bool) -> Result<Option<ItemRow>, String> {
     let schema = if incoming { "incoming" } else { "main" };
+    read_item_from_schema(db,id,schema)
+}
+fn read_item_from_schema(db:&Connection,id:&str,schema:&str)->Result<Option<ItemRow>,String>{
     db.query_row(
         &format!("SELECT id, author, request, digest, body, created_at, updated_at,
                 revision, status, deleted_at, stage, reviewed
@@ -830,6 +846,7 @@ pub(super) fn push_delta(
         .unwrap_or(0);
 
     // Release SQLite read lock BEFORE any network blob / delta / manifest uploads.
+    let (history_seq,history)=crate::versions::outgoing(&read)?;
     read.commit().map_err(|e| e.to_string())?;
 
     // Phase 2: Lock-free concurrent blob uploads + delta upload + idempotent manifest commit.
@@ -844,6 +861,7 @@ pub(super) fn push_delta(
     let device = device_name();
 
     let payload = DeltaPayload {
+        history,
         version: 1,
         id: delta_id.clone(),
         parent_id: parent_head.to_owned(),
@@ -901,6 +919,7 @@ pub(super) fn push_delta(
         snapshot_rev,
         max_seq,
     )?;
+    src_db.execute("UPDATE text_version SET pending=0 WHERE pending=1 AND seq<=?",[history_seq]).map_err(|e|e.to_string())?;
 
     let snap_view = SnapshotMeta {
         id: delta_id,
@@ -1024,7 +1043,7 @@ fn apply_change_list(
                         .unwrap_or(false);
                     if exists {
                         tx.execute(
-                            "UPDATE item SET digest=?2, body=?3, updated_at=?4, revision=?5,
+                            "UPDATE item SET digest=?2, body=?3, updated_at=?4, revision=max(revision,?5)+1,
                                              status=?6, deleted_at=?7, stage=?8, reviewed=?9
                              WHERE id=?1",
                             params![
@@ -1048,7 +1067,7 @@ fn apply_change_list(
                                 continue;
                             }
                             tx.execute(
-                                "UPDATE item SET digest=?2, body=?3, updated_at=?4, revision=?5,
+                                "UPDATE item SET digest=?2, body=?3, updated_at=?4, revision=max(revision,?5)+1,
                                                  status=?6, deleted_at=?7, stage=?8, reviewed=?9
                                  WHERE id=?1",
                                 params![
@@ -1524,6 +1543,7 @@ pub(super) fn replay_deltas_onto_db(
     let mut total_blobs = 0usize;
     for d in deltas {
         let payload = download_delta(storage, d, enc_key)?;
+        crate::versions::receive(dst_db,&payload.history)?;
         let (applied, dl, _) = apply_change_list(
             dst_db,
             local_ro,
@@ -1534,6 +1554,7 @@ pub(super) fn replay_deltas_onto_db(
             &payload.changes,
             &empty_skip,
         )?;
+        crate::versions::replayed(dst_db)?;
         total_changes += applied;
         total_blobs += dl;
     }
@@ -1625,6 +1646,7 @@ impl PullSummary {
 
     pub(super) fn full(db: &Connection) -> Result<Self, String> {
         let mut summary = Self::default();
+        let related = related_changes(db, "incoming")?;
         let mut stmt = db.prepare("SELECT id FROM main.item UNION SELECT id FROM incoming.item")
             .map_err(|e| e.to_string())?;
         let ids = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
@@ -1632,7 +1654,7 @@ impl PullSummary {
             let id = id.map_err(|e| e.to_string())?;
             let before = read_item_row(db, &id)?;
             let mut fields = Vec::new();
-            if before.is_some() && related_differs(db, &id)? { fields.push("关联数据".into()); }
+            if before.is_some() && related.contains(&id) { fields.push("关联数据".into()); }
             summary.compare(before, read_item_from(db, &id, true)?, fields);
         }
         for (table, label) in [
@@ -1709,6 +1731,7 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| format!("开启增量拉取事务失败: {e}"))?;
         check_pull_state(&tx, &head, &fp)?;
+        crate::versions::flush(&tx)?;
         let empty_skip = HashSet::new();
         let mut applied_changes = 0usize;
         let mut downloaded_blobs = 0usize;
@@ -1716,6 +1739,7 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
         let mut summary = PullSummary::default();
         let mut touched = Touched::new();
         for (enc, p) in &payloads {
+            crate::versions::receive(&tx,&p.history)?;
             for change in &p.changes {
                 summary.collect(&tx, &mut touched, change)?;
             }
@@ -1733,11 +1757,12 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
             downloaded_blobs += dl;
             skipped_blobs += sk;
         }
+        crate::versions::replayed(&tx)?;
         for (id, (before, fields)) in touched {
             summary.compare(before, read_item_row(&tx, &id)?, fields);
         }
         // Clear trigger noise generated while replaying remote deltas, and mark synced at remote_head.
-        tx.execute("DELETE FROM _sync_changelog", [])
+        tx.execute_batch("DELETE FROM text_base; DELETE FROM _sync_changelog;")
             .map_err(|e| format!("清理拉取日志失败: {e}"))?;
         tx.execute(
             "UPDATE _backup_state
@@ -1838,6 +1863,16 @@ fn conflict_fields(a: &ItemRow, b: &ItemRow, related: bool) -> Vec<(String, Stri
     fields
 }
 
+fn text_plan(db:&Connection,l:&ItemRow,r:&ItemRow,related:bool)->Option<Value>{
+    if related || l.deleted_at.is_some() || r.deleted_at.is_some() || l.status!=r.status || l.stage!=r.stage || l.reviewed!=r.reviewed { return None }
+    let base:String=db.query_row("SELECT b.body FROM main.text_base b JOIN main._backup_state s ON b.fp=s.remote_fp AND b.head=s.head WHERE b.item=?",
+        [&l.id],|row|row.get(0)).ok()?;
+    crate::text_merge::plan(&base,&l.body,&r.body)
+}
+
+#[path = "sync_merge.rs"]
+pub(super) mod review;
+
 fn items_meaningfully_equal(a: &ItemRow, b: &ItemRow) -> bool {
     a.body == b.body
         && a.status == b.status
@@ -1855,16 +1890,21 @@ pub(super) fn check_revision(db: &Connection, expected: i64) -> Result<(), Strin
     Ok(())
 }
 
-fn related_differs(db: &Connection, id: &str) -> Result<bool, String> {
+// Compare each table once, including deletions and rows moved between items.
+fn related_changes(db: &Connection, schema: &str) -> Result<HashSet<String>, String> {
+    let mut ids = HashSet::new();
     for table in ["task", "asset", "image", "reminder", "item_tag", "project_item"] {
-        let local = format!("SELECT * FROM main.{table} WHERE item_id=?1");
-        let remote = format!("SELECT * FROM incoming.{table} WHERE item_id=?1");
-        let sql = format!("SELECT EXISTS({local} EXCEPT {remote}) OR EXISTS({remote} EXCEPT {local})");
-        if db.query_row(&sql, [id], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())? {
-            return Ok(true);
+        for (left, right) in [("main", schema), (schema, "main")] {
+            let sql = format!("SELECT DISTINCT item_id FROM (
+                SELECT * FROM {left}.{table} EXCEPT SELECT * FROM {right}.{table})");
+            let mut stmt = db.prepare(&sql).map_err(|e| e.to_string())?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+            for id in rows {
+                ids.insert(id.map_err(|e| e.to_string())?);
+            }
         }
     }
-    Ok(false)
+    Ok(ids)
 }
 
 fn related_owner(db: &Connection, ch: &DeltaChange) -> Result<Option<String>, String> {
@@ -1936,127 +1976,25 @@ pub fn analyze_merge(
     let local_rev = revision(&db)?;
     let local_dirty_items = collect_local_dirty_items(&db)?;
 
-    // Fast Incremental Path: target is latest and local `head` is on the delta chain!
-    if snapshot_id.is_none() {
-        if let Some(deltas) = manifest.deltas_after(&head) {
-            let latest = manifest
-                .latest_head_meta()
-                .ok_or_else(|| "远端版本信息缺失".to_owned())?;
-            let mut related = HashSet::new();
-            let mut remote_items: BTreeMap<String, Option<ItemRow>> = BTreeMap::new();
-            for d in deltas {
-                let payload = download_delta(storage.as_ref(), d, enc_key.as_ref())?;
-                for ch in payload.changes {
-                    if let Some(id) = related_owner(&db, &ch)? { related.insert(id); }
-                    if let DeltaChange::Item { op, id, row } = ch {
-                        if op == "delete" {
-                            remote_items.insert(id, None);
-                        } else if let Some(r) = row {
-                            remote_items.insert(id, Some(r));
-                        }
-                    }
-                }
-            }
-
-            let mut remote_added = 0usize;
-            let mut remote_updated = 0usize;
-            let mut remote_deleted = 0usize;
-            let mut conflicts = Vec::new();
-            let mut remote_touched_ids = HashSet::new();
-
-            for id in &related {
-                if !remote_items.contains_key(id) {
-                    if let Some(mut row) = read_item_row(&db, id)? {
-                        row.updated_at = latest.created_at.clone();
-                        remote_items.insert(id.clone(), Some(row));
-                    }
-                }
-            }
-            for (id, r_opt) in remote_items {
-                remote_touched_ids.insert(id.clone());
-                let local_opt = read_item_row(&db, &id)?;
-                match (local_opt, r_opt) {
-                    (None, Some(_)) => remote_added += 1,
-                    (None, None) => {}
-                    (Some(local), None) => {
-                        if local_dirty_items.contains(&id) {
-                            let (title, local_preview) = item_title_and_preview(&local.body);
-                            conflicts.push(ItemConflict {
-                                differences: vec![("记录".into(), local.body.clone(), "已彻底删除".into())],
-                                id,
-                                title,
-                                local_updated_at: local.updated_at,
-                                remote_updated_at: latest.created_at.clone(),
-                                local_preview,
-                                remote_preview: "（云端已彻底删除）".into(),
-                                local_deleted: local.deleted_at.is_some(),
-                                remote_deleted: true,
-                                conflict_kind: "remote_deleted_local_modified".into(),
-                            });
-                        } else {
-                            remote_deleted += 1;
-                        }
-                    }
-                    (Some(local), Some(remote)) => {
-                        if !related.contains(&id) && items_meaningfully_equal(&local, &remote) {
-                            continue;
-                        }
-                        if !local_dirty_items.contains(&id) {
-                            if remote.deleted_at.is_some() && local.deleted_at.is_none() {
-                                remote_deleted += 1;
-                            } else {
-                                remote_updated += 1;
-                            }
-                        } else {
-                            let (title, local_preview) = item_title_and_preview(&local.body);
-                            let (_, mut remote_preview) = item_title_and_preview(&remote.body);
-                            if related.contains(&id) && items_meaningfully_equal(&local, &remote) {
-                                remote_preview = "关联数据有变化（任务、提醒、附件、标签或项目）".into();
-                            }
-                            let conflict_kind = if local.deleted_at.is_some() && remote.deleted_at.is_none() {
-                                "local_deleted_remote_modified"
-                            } else if local.deleted_at.is_none() && remote.deleted_at.is_some() {
-                                "remote_deleted_local_modified"
-                            } else {
-                                "both_modified"
-                            };
-                            conflicts.push(ItemConflict {
-                                differences: conflict_fields(&local, &remote, related.contains(&id)),
-                                id,
-                                title,
-                                local_updated_at: local.updated_at,
-                                remote_updated_at: remote.updated_at,
-                                local_preview,
-                                remote_preview,
-                                local_deleted: local.deleted_at.is_some(),
-                                remote_deleted: remote.deleted_at.is_some(),
-                                conflict_kind: conflict_kind.into(),
-                            });
-                        }
-                    }
-                }
-            }
-
-            let local_kept = local_dirty_items
-                .iter()
-                .filter(|id| !remote_touched_ids.contains(*id))
-                .count();
-
-            return Ok(MergePlan {
-                local_rev,
-                target_id: latest.id,
-                target_device: latest.device,
-                target_created_at: latest.created_at,
-                incremental: true,
-                delta_count: deltas.len(),
-                remote_added,
-                remote_updated,
-                remote_deleted,
-                local_kept,
-                conflicts,
-                ms: started.elapsed().as_millis() as u64,
-            });
-        }
+    if let Some(batch) = review::load_deltas(
+        &db, storage.as_ref(), &manifest, &head, snapshot_id, enc_key.as_ref(), |_| {},
+    )? {
+        let latest = manifest.latest_head_meta().ok_or("远端版本信息缺失")?;
+        let plan = review::delta(&db, &batch.latest_rows, &batch.related, &local_dirty_items, &latest.created_at)?;
+        return Ok(MergePlan {
+            local_rev,
+            target_id: latest.id,
+            target_device: latest.device,
+            target_created_at: latest.created_at,
+            incremental: true,
+            delta_count: batch.count,
+            remote_added:plan.added,
+            remote_updated:plan.updated,
+            remote_deleted:plan.deleted,
+            local_kept:plan.kept,
+            conflicts:plan.conflicts,
+            ms: started.elapsed().as_millis() as u64,
+        });
     }
 
     // Full Snapshot Fallback Path (historical snapshot OR head not on delta chain)
@@ -2070,89 +2008,7 @@ pub fn analyze_merge(
     db.execute("ATTACH DATABASE ?1 AS incoming", [staged.file.0.to_string_lossy().as_ref()])
         .map_err(|e| e.to_string())?;
 
-    let mut remote_added = 0usize;
-    let mut remote_updated = 0usize;
-    let mut remote_deleted = 0usize;
-    let mut conflicts = Vec::new();
-    let mut remote_ids = HashSet::new();
-
-    let mut stmt = remote_db
-        .prepare(
-            "SELECT id, author, request, digest, body, created_at, updated_at,
-                    revision, status, deleted_at, stage, reviewed
-             FROM item",
-        )
-        .map_err(|e| format!("读取远端记录失败: {e}"))?;
-    let rows = stmt
-        .query_map([], |r| {
-            let digest: Vec<u8> = r.get(3)?;
-            Ok(ItemRow {
-                id: r.get(0)?,
-                author: r.get(1)?,
-                request: r.get(2)?,
-                digest_b64: STANDARD.encode(digest),
-                body: r.get(4)?,
-                created_at: r.get(5)?,
-                updated_at: r.get(6)?,
-                revision: r.get(7)?,
-                status: r.get(8)?,
-                deleted_at: r.get(9)?,
-                stage: r.get(10)?,
-                reviewed: r.get(11)?,
-            })
-        })
-        .map_err(|e| format!("遍历远端记录失败: {e}"))?;
-
-    for r in rows {
-        let remote = r.map_err(|e| format!("读取远端记录行失败: {e}"))?;
-        remote_ids.insert(remote.id.clone());
-        let local_opt = read_item_row(&db, &remote.id)?;
-        match local_opt {
-            None => remote_added += 1,
-            Some(local) => {
-                if items_meaningfully_equal(&local, &remote) && !related_differs(&db, &remote.id)? {
-                    continue;
-                }
-                // In fallback mode (no common delta chain), any differing item where either
-                // head is empty (first merge of two existing libraries) or local_dirty_items contains it
-                // is flagged as a conflict so we NEVER silently lose data!
-                if head.is_empty() || local_dirty_items.contains(&remote.id) {
-                    let (title, local_preview) = item_title_and_preview(&local.body);
-                    let (_, remote_preview) = item_title_and_preview(&remote.body);
-                    let conflict_kind = if local.deleted_at.is_some() && remote.deleted_at.is_none() {
-                        "local_deleted_remote_modified"
-                    } else if local.deleted_at.is_none() && remote.deleted_at.is_some() {
-                        "remote_deleted_local_modified"
-                    } else {
-                        "both_modified"
-                    };
-                    conflicts.push(ItemConflict {
-                        differences: conflict_fields(&local, &remote, related_differs(&db, &remote.id)?),
-                        id: remote.id,
-                        title,
-                        local_updated_at: local.updated_at,
-                        remote_updated_at: remote.updated_at,
-                        local_preview,
-                        remote_preview,
-                        local_deleted: local.deleted_at.is_some(),
-                        remote_deleted: remote.deleted_at.is_some(),
-                        conflict_kind: conflict_kind.into(),
-                    });
-                } else if remote.deleted_at.is_some() && local.deleted_at.is_none() {
-                    remote_deleted += 1;
-                } else {
-                    remote_updated += 1;
-                }
-            }
-        }
-    }
-
-    let local_total: usize = db
-        .query_row("SELECT COUNT(*) FROM item", [], |r| r.get::<_, i64>(0))
-        .unwrap_or(0) as usize;
-    let local_kept = local_total.saturating_sub(remote_ids.len());
-
-    drop(db);
+    let plan=review::snapshot(&db,"incoming",snapshot_id.is_some())?;
     Ok(MergePlan {
         local_rev,
         target_id: target_meta.id,
@@ -2160,11 +2016,11 @@ pub fn analyze_merge(
         target_created_at: target_meta.created_at,
         incremental: false,
         delta_count: applied_deltas,
-        remote_added,
-        remote_updated,
-        remote_deleted,
-        local_kept,
-        conflicts,
+        remote_added:plan.added,
+        remote_updated:plan.updated,
+        remote_deleted:plan.deleted,
+        local_kept:plan.kept,
+        conflicts:plan.conflicts,
         ms: started.elapsed().as_millis() as u64,
     })
 }
@@ -2496,73 +2352,55 @@ pub fn apply_reviewed_merge(
     if let Some((_, rev)) = expected { check_revision(&db, rev)?; }
     let local_device = device_name();
 
+    let mut payloads = Vec::new();
+    let batch = review::load_deltas(
+        &db, storage.as_ref(), &manifest, &head, snapshot_id, enc_key.as_ref(),
+        |payload| payloads.push(payload),
+    )?;
     let (head_id, incremental, added_items, updated_items, conflict_copies, downloaded_blobs, item_count) =
-        if snapshot_id.is_none() && manifest.deltas_after(&head).is_some() {
-            let deltas = manifest.deltas_after(&head).unwrap();
+        if let Some(review::DeltaBatch { related, latest_rows, purges, .. }) = batch {
             let remote_head = manifest
                 .current_head_id()
                 .ok_or_else(|| "远端版本信息缺失".to_owned())?
                 .to_owned();
             let blob_dir = blob_directory(manifest.enc_salt.as_deref().filter(|_| manifest.encrypted));
 
-            let mut payloads = Vec::with_capacity(deltas.len());
-            for d in deltas {
-                payloads.push((d.encrypted, download_delta(storage.as_ref(), d, enc_key.as_ref())?));
-            }
-
-            // Identify items touched by remote deltas
-            let mut remote_item_ids = HashSet::new();
-            let mut added_items = 0usize;
-            let mut updated_items = 0usize;
-            for (_, p) in &payloads {
-                for ch in &p.changes {
-                    if let Some(id) = related_owner(&db, ch)? {
-                        if remote_item_ids.insert(id) { updated_items += 1; }
-                    }
-                    if let DeltaChange::Item { id, op, .. } = ch {
-                        if remote_item_ids.insert(id.clone()) {
-                            let exists: bool = db
-                                .query_row("SELECT COUNT(*) > 0 FROM item WHERE id=?1", [id], |r| r.get(0))
-                                .unwrap_or(false);
-                            if !exists && op != "delete" {
-                                added_items += 1;
-                            } else if exists {
-                                updated_items += 1;
-                            }
-                        }
-                    }
-                }
-            }
-
-            let mut skip_items = HashSet::new();
-            let mut keep_both_ids = Vec::new();
-            for id in &remote_item_ids {
-                if local_dirty_items.contains(id) {
-                    if !resolutions.contains_key(id) && expected.is_some() {
-                        // The preview filters identical item edits.
-                        continue;
-                    }
-                    let choice = resolutions.get(id).copied().unwrap_or(ConflictChoice::KeepBoth);
-                    match choice {
-                        ConflictChoice::KeepLocal => {
-                            skip_items.insert(id.clone());
-                            updated_items = updated_items.saturating_sub(1);
-                        }
-                        ConflictChoice::KeepBoth => {
-                            keep_both_ids.push(id.clone());
-                        }
-                        ConflictChoice::KeepRemote => {}
-                    }
-                }
-            }
-
-            // Preserve pre-merge local changelog watermark so we don't re-push remote changes,
-            // while keeping local-only changes + newly created conflict copies in _sync_changelog!
-            let tx = db
-                .unchecked_transaction()
-                .map_err(|e| format!("开启增量合并事务失败: {e}"))?;
-
+            let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
             check_revision(&tx, local_rev)?;
+            let plan=review::delta(&tx,&latest_rows,&related,&local_dirty_items,"")?;
+            plan.validate(&resolutions,expected.is_some())?;
+            let added_items=plan.added;
+            let mut updated_items=plan.updated+plan.deleted+plan.conflicts.len();
+            let mut skip_items=HashSet::new();
+            let mut keep_both_ids=Vec::new();
+            for c in &plan.conflicts{
+                match resolutions.get(&c.id).unwrap_or(&ConflictChoice::KeepBoth){
+                    ConflictChoice::KeepLocal=>{
+                        skip_items.insert(c.id.clone());
+                        updated_items=updated_items.saturating_sub(1);
+                    }
+                    ConflictChoice::KeepBoth=>keep_both_ids.push(c.id.clone()),
+                    _=>{}
+                }
+            }
+            crate::versions::flush(&tx)?;
+            let mut merged=Vec::new();
+            for (id,choice) in &resolutions {
+                if let ConflictChoice::Text(answers)=choice {
+                    let remote=latest_rows.get(id).and_then(Option::as_ref).ok_or("远端记录不存在")?;
+                    let (body,rev)=plan.resolve(&tx,id,answers,&remote.body,remote.revision)?;
+                    merged.push((id,body,rev));
+                }
+                if let Some(Some(row))=latest_rows.get(id){
+                    // Preserve both sides even when an older peer sent no history.
+                    if let Some(local)=read_item_row(&tx,id)?{
+                        crate::versions::remember_once(&tx,id,&local.updated_at,&local.body,&local_device)?;
+                    }
+                    if matches!(choice,ConflictChoice::KeepLocal){
+                        crate::versions::remember_once(&tx,id,&row.updated_at,&row.body,"云端")?;
+                    }
+                }
+            }
             let pre_seq: i64 = tx
                 .query_row("SELECT COALESCE(MAX(seq), 0) FROM _sync_changelog", [], |r| r.get(0))
                 .map_err(|e| e.to_string())?;
@@ -2581,6 +2419,7 @@ pub fn apply_reviewed_merge(
                 .map_err(|e| e.to_string())?;
 
             for (enc, p) in &payloads {
+                crate::versions::receive(&tx,&p.history)?;
                 let (_, dl, _) = apply_change_list(
                     &tx,
                     None,
@@ -2608,6 +2447,19 @@ pub fn apply_reviewed_merge(
                 enqueue_kept_local_items(&tx, &skip_items, &payloads)?;
             }
 
+            crate::versions::replayed(&tx)?;
+            for (id,body,rev) in merged{review::write_text(&tx,id,&body,rev)?;}
+            // Replay of the deletion erases every previously published parent.
+            // Re-publish the complete surviving chain in dependency order.
+            for id in purges.intersection(&skip_items){
+                tx.execute("UPDATE text_version SET pending=1 WHERE item=?",[id]).map_err(|e|e.to_string())?;
+            }
+            crate::versions::flush(&tx)?;
+            // Publish unsent local history even if the remote text won.
+            tx.execute("INSERT OR IGNORE INTO _sync_changelog(tbl,pk,op)
+                SELECT DISTINCT 'item',v.item,'upsert' FROM text_version v
+                JOIN item i ON i.id=v.item WHERE v.pending=1",[]).map_err(|e|e.to_string())?;
+            review::advance_delta(&tx,&remote_head,&latest_rows)?;
             // Update head to remote_head; if changelog is now empty, mark saved=rev, else keep dirty so push sends local/copy changes!
             let remaining_changes: i64 = tx
                 .query_row("SELECT COUNT(*) FROM _sync_changelog", [], |r| r.get(0))
@@ -2641,12 +2493,14 @@ pub fn apply_reviewed_merge(
             )
         } else {
             // Full Snapshot Fallback Merge with explicit conflict resolutions
+            drop(payloads);
             drop(db);
             // Prepare conflict copies or skip sets before delegating / running custom snapshot merge
             let staged = stage_restore(settings, cfg, storage.as_ref(), &manifest, snapshot_id)?;
             let stats = merge_snapshot_into_local(&staged.file.0, &target_db_path, &staged.final_head_id,
-                Some((&resolutions, &local_device, local_rev)))?;
-            (staged.final_head_id, false, stats.added_items, stats.updated_items,
+                Some((&resolutions, &local_device, local_rev,expected.is_some(),snapshot_id.is_some())))?;
+            let merged_head = if snapshot_id.is_some() { head } else { staged.final_head_id };
+            (merged_head, false, stats.added_items, stats.updated_items,
                 stats.conflict_copies, staged.restored_blobs, stats.item_count)
         };
 

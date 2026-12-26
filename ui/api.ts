@@ -209,6 +209,7 @@ const messages: Record<string, string> = {
   COPY_KEY: 'Ctrl+C 和 Ctrl+Insert 用于复制，请选择其他组合',
   CLIPBOARD: '剪贴板不可用',
   NOT_FOUND: '记录已不存在',
+  HISTORY_CORRUPT: '无法校验或写入版本历史，已中止操作。请检查磁盘空间和备份。',
   REVISION_CONFLICT: '原记录已变更，请核对当前内容后另存或放弃修改',
 }
 export const error = (e: unknown) => messages[String(e)] || String(e)
@@ -511,8 +512,10 @@ export type BackupPullResult = {
   }
   error?: string
 }
-export type BackupConflictChoice = 'keep_both' | 'keep_local' | 'keep_remote'
+export type BackupConflictChoice = 'keep_both' | 'keep_local' | 'keep_remote' | 'text'
+export type TextPiece = { text?: string; base?: string; local?: string; remote?: string; local_offset?:number }
 export type BackupItemConflict = {
+  text_plan?: Record<string,TextPiece[]> | null
   id: string
   title: string
   local_updated_at: string
@@ -539,6 +542,7 @@ export type BackupMergePlan = {
   ms: number
 }
 export type BackupAnalyzeMergeResult = {
+  draft_key?: string
   ok: boolean
   plan?: BackupMergePlan
   error?: string

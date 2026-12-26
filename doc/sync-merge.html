@@ -1,0 +1,230 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拾念 · 合并与版本历史</title>
+<link rel="stylesheet" href="../ui/style.css">
+<style>
+[hidden]{display:none!important}
+body{background:var(--bg-sidebar);padding:clamp(8px,4vh,46px) 12px}
+main{max-width:1020px;margin:auto;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-md);overflow:hidden}
+.bar,.actions,.choice,.seg,.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bar,.actions{padding:12px 20px;border-bottom:1px solid var(--line)}
+.bar img{width:26px;height:26px}
+.spacer{flex:1}
+button,select{font-size:13px;padding:6px 11px;border-radius:8px}
+small,summary,.hint{color:var(--m);font-size:12px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px}
+.paper,.rail{padding:22px;min-width:0}
+.rail{background:var(--bg-list);border-left:1px solid var(--line);padding:20px}
+.title{font-size:20px;font-weight:650;margin-bottom:3px}
+.sub{font-size:14px;font-weight:600}
+#state{font-size:13px;color:var(--m);margin-bottom:18px}
+#conflict{border:1px solid var(--line-strong);border-radius:10px;padding:14px;background:var(--bg-list);margin-bottom:20px}
+#question{display:flex;align-items:center;gap:8px}
+#question:before{content:"";width:7px;height:7px;background:var(--warn);border-radius:50%}
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:11px 0}
+.sides button{display:grid;text-align:left;justify-content:stretch;align-content:start;gap:5px;background:var(--bg);border:1px solid var(--line);padding:10px;font-size:14px}
+button[aria-pressed=true],.sides button:hover{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-border)}
+.lines{white-space:pre-wrap;overflow-wrap:anywhere}
+#preview{margin:10px 0 16px}
+.unit{width:100%;display:grid;grid-template-columns:24px 1fr auto;text-align:left;gap:8px;font-size:14px;padding:8px;justify-items:start;border-left:3px solid transparent}
+.unit[aria-pressed=true]{border-left-color:var(--accent)}
+.unit small:last-child{justify-self:end}
+.unit[aria-pressed=true] small:last-child,.link{color:var(--accent-ink)}
+.break{margin-top:11px}
+.seg{background:var(--bg-track);border-radius:8px;padding:3px;gap:2px;margin-left:auto}
+.seg button{padding:3px 11px;font-size:12px;color:var(--m);border-radius:6px}
+.seg button[aria-pressed=true]{background:var(--bg-elevated);box-shadow:var(--shadow-sm);color:var(--accent-ink)}
+#current{background:var(--accent-soft);border-radius:9px;padding:11px;margin:16px 0;color:var(--accent-ink);font-size:13px}
+#timeline{max-height:470px;overflow:auto}
+.entry{border-left:1px solid var(--line-strong);margin-left:6px;padding:0 4px 20px 16px;position:relative;font-size:13px}
+.entry:before{content:"";position:absolute;left:-4px;top:6px;width:7px;height:7px;background:var(--m);border-radius:50%}
+.entry:first-child:before{background:var(--accent)}
+.entry .lines{margin:4px 0}
+.entry button{padding:2px 6px;margin-left:-6px;font-size:12px}
+summary{cursor:pointer}#history{font-size:13px;margin:8px 0}
+.actions{border-top:1px solid var(--line);border-bottom:0}
+.hint{text-align:center;margin-top:14px}
+textarea{margin-top:6px;color:var(--text)}
+@media(max-width:800px){.layout{grid-template-columns:1fr}.rail{border-top:1px solid var(--line);border-left:none}.paper,.rail{padding:15px}#timeline{max-height:none}.bar,.actions{padding:10px}.bar .spacer{display:none}}
+@media(max-width:500px){.bar .spacer{display:block}#scenario{order:1;width:100%}.sides{grid-template-columns:1fr}.unit{font-size:13px;grid-template-columns:16px 1fr auto;padding:7px 3px}}
+</style>
+<main>
+<div class="bar"><img id="mark" src="../icons/icon-light.svg" alt=""><b>拾念</b><small>／　同步与合并</small><div class="spacer"></div>
+<select id="scenario" aria-label="切换示例"><option>同一行有分歧</option><option>修改不同段落</option><option>一端删除，一端编辑</option></select>
+<button id="theme" class="outline">深色</button></div>
+<div class="layout">
+<div class="paper">
+<div class="title">周六读书会</div><div id="state" role="status"></div>
+<div id="conflict">
+<div class="sub" id="question"></div><small id="base"></small>
+<div class="sides">
+<button id="local"><small id="useLocal"></small><span class="lines" id="left"></span></button>
+<button id="remote"><small id="useRemote"></small><span class="lines" id="right"></span></button>
+</div>
+<div class="choice"><button class="outline" id="both">两行都留</button><button class="outline" id="custom">自己改写</button></div>
+<label id="editor" hidden>活动时间<textarea id="draft" rows="2"></textarea></label>
+</div>
+<div class="choice"><span class="sub">合并预览</span><div class="spacer"></div><small id="help">点选正文查看历史</small></div>
+<div id="preview"></div>
+<details><summary>查看共同原文和双方完整版本</summary><div class="lines" id="history"></div></details>
+</div>
+<div class="rail" id="rail">
+<div class="choice"><span class="sub">版本历史</span><div class="seg"><button id="line">按行</button><button id="para">按段</button></div></div>
+<div id="current" class="lines"></div>
+<div id="timeline"></div>
+</div>
+</div>
+<div class="actions"><button class="outline" id="copies">保留两份原稿</button><div class="spacer"></div><button id="back">撤销恢复</button><button id="undo">重置示例</button><button class="primary" id="save">保存新版本</button></div>
+</main>
+<div class="hint">交互原型 · 仅在当前页面模拟保存。刷新、重置或切换示例会清空演示记录。</div>
+<script>
+const el=id=>document.getElementById(id)
+const original=['地点：社区书房','时间：周六下午三点','书目：《边城》','讨论：翠翠的成长经历']
+const initial=['地点：一楼咖啡厅','时间：周六上午十点','书目：《乡土中国》','讨论：乡土社会的特点']
+const choices=['local','remote','both','custom','copies']
+let mode,a,b,choice,rows,selected,paragraph,saved,versions,undoStack,offset
+const make=(tag,cls,value)=>{
+  const node=document.createElement(tag)
+  node.className=cls
+  node.textContent=value
+  return node
+}
+function reset(){
+  mode=el('scenario').selectedIndex
+  a=[...original];a[0]='地点：二楼露台'
+  b=[...original];b[2]='书目：《边城》第三章'
+  if(mode!==1){a[1]='时间：周六下午两点';b[1]='时间：周六下午四点'}
+  if(mode===2)b=null
+  rows=b?[a[0],mode===1?original[1]:'',b[2],b[3]]:[...a]
+  choice='';selected=mode===1?0:1;offset=0;paragraph=false;saved=false;undoStack=[]
+  versions=[
+    ['12 月 24 日  10:32 · 本机',a],
+    ...(b?[['12 月 24 日  09:18 · 云端',b]]:[]),
+    ['12 月 23 日  18:05 · 共同原文',original],
+    ['12 月 21 日  14:30 · 初稿',initial]
+  ]
+  el('draft').value=a[1]
+  el('conflict').hidden=mode===1
+  el('base').textContent=mode===2?'原稿仍可在历史中查看':'共同原文　'+original[1]
+  el('question').textContent=mode===2?'云端已删除，本机还有修改':'活动时间有两种修改'
+  el('left').textContent=mode===2?a.join('\n'):a[1]
+  el('right').textContent=b?b[1]:'已移入回收站'
+  el('useLocal').textContent=mode===2?'恢复本机版本':'采用本机 · 10:32'
+  el('useRemote').textContent=mode===2?'维持删除':'采用云端 · 09:18'
+  el('both').hidden=el('custom').hidden=el('copies').hidden=mode===2
+  el('history').textContent='共同原文\n'+original.join('\n')+'\n\n本机\n'+a.join('\n')+'\n\n云端\n'+(b?b.join('\n'):'已删除')
+  render()
+}
+function range(i){
+  const start=paragraph?i-i%2:i
+  return [start,start+(paragraph?2:1)]
+}
+function fragment(data,i,part=offset){
+  if(!paragraph){
+    const lines=data[i].split('\n')
+    return (lines[part]??lines[0])||(data[i]?'〔空行〕':'〔请选择时间〕')
+  }
+  return data.slice(...range(i)).map(s=>s.trim()?s:'〔请选择时间〕').join('\n')
+}
+function restore(data){
+  undoStack.push({rows:[...rows],choice,saved})
+  const [lo,hi]=range(selected)
+  if(paragraph){
+    for(let i=lo;i<hi;i++)rows[i]=data[i]
+    offset=0
+  }else{
+    const parts=rows[selected].split('\n'),old=data[selected].split('\n')
+    parts[offset]=old[offset]??old[0]
+    rows[selected]=parts.join('\n')
+  }
+  if(mode===2)choice='local'
+  else if(lo<=1&&hi>1&&mode===0)choice='history'
+  saved=false;render()
+}
+function showHistory(){
+  const unit=paragraph?'段':'行'
+  const now=fragment(rows,selected)
+  const number=paragraph?Math.floor(selected/2)+1:rows.slice(0,selected).join('\n').split('\n').length+(selected?1:0)+offset
+  el('current').textContent='第 '+number+' '+unit+' · 当前预览\n'+now
+  const list=el('timeline')
+  list.replaceChildren()
+  for(const [label,data] of versions){
+    const text=fragment(data,selected)
+    if((data===a||data===b)&&text===fragment(original,selected))continue
+    const item=make('div','entry','')
+    item.append(make('small','',label),make('div','lines',text))
+    const pendingDelete=mode===2&&!choice
+    const btn=make('button','link',text===now?'与预览相同':pendingDelete?'请先确认恢复条目':'恢复此'+unit)
+    btn.disabled=text===now||pendingDelete
+    btn.onclick=()=>restore(data)
+    item.append(btn);list.append(item)
+  }
+}
+function render(){
+  const separate=choice==='copies',deleted=mode===2&&choice==='remote'
+  const ready=separate||(mode===2?!!choice:!!rows[1].trim())
+  el('state').textContent=saved?'已模拟保存 · 双方原稿仍可查看':separate?'将分别保留两份完整原稿':mode===2?deleted?'将维持删除，原稿保留在历史中':choice?'将恢复预览中的内容':'请确认是否删除':ready?'已完成合并，可保存新版本':'还有 1 处需要确认，请选择活动时间'
+  el('editor').hidden=choice!=='custom'
+  el('save').disabled=!ready||saved
+  el('back').hidden=!undoStack.length
+  for(const id of choices)el(id).setAttribute('aria-pressed',String(choice===id))
+  for(const id of ['line','para'])el(id).setAttribute('aria-pressed',String(paragraph===(id==='para')))
+  const preview=el('preview')
+  preview.replaceChildren()
+  el('help').hidden=separate||deleted
+  if(separate||deleted){
+    preview.append(make('div','lines',deleted?'已移入回收站':'原条目 · 云端\n'+b.join('\n')+'\n\n独立副本 · 本机\n'+a.join('\n')))
+    el('timeline').replaceChildren()
+    el('current').textContent=deleted?'选择恢复本机版本后，可逐行查看和恢复。':'已选择分别保存。选择单一版本后可查看分行历史。'
+    el('line').disabled=el('para').disabled=true
+    return
+  }
+  el('line').disabled=el('para').disabled=false
+  offset=Math.min(offset,rows[selected].split('\n').length-1)
+  let number=0
+  for(let i=0;i<rows.length;i+=paragraph?2:1){
+   for(let part=0;part<(paragraph?1:rows[i].split('\n').length);part++){
+    const active=range(selected)[0]===i&&(paragraph||part===offset)
+    const node=make('button','unit'+(i===2&&!part?' break':''),'')
+    node.append(make('small','',++number),make('span','lines',fragment(rows,i,part)),make('small','',active?'查看中':'历史'))
+    node.setAttribute('aria-pressed',String(active))
+    node.onclick=()=>{
+      selected=i;offset=part;render()
+      preview.querySelector('[aria-pressed=true]').focus({preventScroll:true})
+      if(innerWidth<=800)el('rail').scrollIntoView({block:'start'})
+    }
+    preview.append(node)
+   }
+  }
+  showHistory()
+}
+for(const id of choices)el(id).onclick=()=>{
+  choice=id;saved=false;undoStack=[]
+  if(mode===0&&id!=='copies'){
+    rows[1]={local:a[1],remote:b[1],both:a[1]+'\n'+b[1],custom:el('draft').value}[id]
+    selected=1;offset=0
+  }
+  render()
+  if(id==='custom')el('draft').focus()
+}
+el('draft').oninput=()=>{rows[1]=el('draft').value;saved=false;undoStack=[];render()}
+el('scenario').onchange=el('undo').onclick=()=>{counter=0;reset()}
+el('line').onclick=()=>{paragraph=false;render()}
+el('para').onclick=()=>{paragraph=true;render()}
+el('back').onclick=()=>{({rows,choice,saved}=undoStack.pop());render()}
+let counter=0
+el('save').onclick=()=>{
+  if(choice!=='copies'&&!(mode===2&&choice==='remote'))versions.unshift(['本次演示 · 保存版本 '+(++counter),[...rows]])
+  saved=true;undoStack=[];render()
+}
+function theme(dark){
+  document.documentElement.dataset.theme=dark?'dark':'light'
+  el('mark').src=dark?'../icons/icon.svg':'../icons/icon-light.svg'
+  el('theme').textContent=dark?'浅色':'深色'
+}
+el('theme').onclick=()=>theme(document.documentElement.dataset.theme!=='dark')
+theme(matchMedia('(prefers-color-scheme:dark)').matches)
+reset()
+</script></html>

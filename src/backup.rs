@@ -9,7 +9,7 @@ use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use hmac::{Hmac, Mac};
 use pbkdf2::pbkdf2_hmac;
 use rand::RngCore;
-use rusqlite::{backup::Backup, params, Connection};
+use rusqlite::{backup::Backup, params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -409,6 +409,14 @@ impl LocalDirStorage {
 impl BackupStorage for LocalDirStorage {
     fn put(&self, key: &str, data: &[u8]) -> std::result::Result<(), String> {
         let dest = self.resolve(key)?;
+        // Serialize compare-and-replace across processes sharing this directory.
+        let _guard = if key == MANIFEST_KEY {
+            fs::create_dir_all(&self.root).map_err(|e|e.to_string())?;
+            let file=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+                .open(self.root.join(".manifest.lock")).map_err(|e|e.to_string())?;
+            file.try_lock().map_err(|_|"备份目录正被其他客户端写入，请稍后重试".to_string())?;
+            Some(file)
+        } else { None };
         if key == MANIFEST_KEY {
             if let Some(expected) = self
                 .manifest_hash
@@ -1178,7 +1186,7 @@ fn ensure_remote_state(db: &Connection, remote_fp: &str) -> rusqlite::Result<()>
                  pending_head = '', pending_rev = -1, pending_seq = 0",
             [remote_fp],
         )?;
-        tx.execute("DELETE FROM _sync_changelog", [])?;
+        tx.execute_batch("DELETE FROM text_base; DELETE FROM _sync_changelog;")?;
         tx.commit()?;
     }
     Ok(())
@@ -1218,6 +1226,7 @@ pub(super) fn reconcile_pending_commit(
             params![pending_rev, &pending_head],
         )
         .map_err(|e| format!("推进已确认备份状态失败: {e}"))?;
+        tx.execute("DELETE FROM text_base WHERE head<>?",[&pending_head]).map_err(|e|e.to_string())?;
         if pending_seq > 0 {
             tx.execute("DELETE FROM _sync_changelog WHERE seq <= ?1", [pending_seq])
                 .map_err(|e| format!("清理已确认变更日志失败: {e}"))?;
@@ -1279,6 +1288,7 @@ pub(super) fn commit_manifest_idempotent(
         params![snapshot_rev, new_head_id, remote_fp],
     )
     .map_err(|e| format!("已上传，但记录本地备份状态失败: {e}"))?;
+    tx.execute("DELETE FROM text_base WHERE head<>?",[new_head_id]).map_err(|e|e.to_string())?;
     tx.execute("DELETE FROM _sync_changelog WHERE seq <= ?1", [snapshot_max_seq])
         .map_err(|e| format!("清理本地变更日志失败: {e}"))?;
     tx.commit().map_err(|e| format!("提交本地备份状态失败: {e}"))
@@ -1335,7 +1345,7 @@ fn track_changes(db: &Connection) -> rusqlite::Result<()> {
         && has_unique_target
         && has_pending_cols
     {
-        return Ok(());
+        return crate::versions::migrate(db);
     }
 
     let tx = db.unchecked_transaction()?;
@@ -1448,6 +1458,7 @@ fn track_changes(db: &Connection) -> rusqlite::Result<()> {
             ))?;
         }
     }
+    crate::versions::migrate(&tx)?;
     tx.commit()
 }
 
@@ -1704,6 +1715,7 @@ pub(crate) fn run_backup_with_compact_limit(
     report_progress("检查云端版本", 0, 0);
     let src_db = settings.open().map_err(|e| format!("无法打开本地库: {e}"))?;
     track_changes(&src_db).map_err(|e| format!("启用备份变更记录失败: {e}"))?;
+    crate::versions::drain(&src_db)?;
     let fp = remote_fingerprint(cfg);
     ensure_remote_state(&src_db, &fp).map_err(|e| format!("初始化备份目标状态失败: {e}"))?;
 
@@ -1794,11 +1806,16 @@ pub(crate) fn run_backup_with_compact_limit(
     sqlite_backup_to_path(&src_db, &tmp_path)?;
     let snapshot_rev: i64;
     let snapshot_max_seq: i64;
+    let history_seq:i64;
 
     let (item_count, asset_count, image_count, uploaded_blobs, skipped_blobs, blob_keys) = {
         let tmp_db =
             Connection::open(&tmp_path).map_err(|e| format!("打开临时快照库失败: {e}"))?;
         // Capture the revision & changelog watermark actually copied, before stripping attachments.
+        history_seq=tmp_db.query_row("SELECT coalesce(max(seq),0) FROM text_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+        crate::versions::drain(&tmp_db)?;
+        crate::versions::verify(&tmp_db)?;
+        tmp_db.execute_batch("DELETE FROM text_base; UPDATE text_version SET pending=0 WHERE pending=1;").map_err(|e|e.to_string())?;
         snapshot_rev = tmp_db
             .query_row("SELECT rev FROM _backup_state", [], |r| r.get(0))
             .map_err(|e| format!("读取快照版本失败: {e}"))?;
@@ -1947,6 +1964,7 @@ pub(crate) fn run_backup_with_compact_limit(
         snapshot_rev,
         snapshot_max_seq,
     )?;
+    src_db.execute("UPDATE text_version SET pending=0 WHERE pending=1 AND seq<=?",[history_seq]).map_err(|e|e.to_string())?;
 
     let mut cleanup_failed = 0;
     // Delete pruned snapshot files and compacted old delta files after manifest commit succeeds.
@@ -2205,6 +2223,7 @@ fn stage_restore(settings: &Settings, cfg: &BackupConfig, storage: &dyn BackupSt
             let _ = tmp_db.execute("DELETE FROM _sync_changelog", []);
         }
         report_progress("校验数据库", 0, 0);
+        crate::versions::verify(&tmp_db)?;
         let integrity: String = tmp_db
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .map_err(|e| format!("数据库完整性校验失败: {e}"))?;
@@ -2347,7 +2366,10 @@ fn restore_checked(
             )
             .map_err(|e| e.to_string())?;
         }
-        tx.execute_batch("DELETE FROM main.llm_job;").map_err(|e| e.to_string())?;
+        tx.execute_batch("DELETE FROM main.llm_job;
+            CREATE TEMP TABLE old_revisions AS
+                SELECT id,revision,body,status,deleted_at,stage,reviewed FROM main.item;
+            CREATE UNIQUE INDEX temp.old_rev_id ON old_revisions(id);").map_err(|e| e.to_string())?;
         for table in tables.iter().rev() {
             tx.execute_batch(&format!("DELETE FROM main.{table};")).map_err(|e| e.to_string())?;
         }
@@ -2355,6 +2377,18 @@ fn restore_checked(
             tx.execute_batch(&format!("INSERT INTO main.{table} SELECT * FROM incoming.{table};"))
                 .map_err(|e| format!("拉取 {table} 失败: {e}"))?;
         }
+        tx.execute_batch("UPDATE main.item SET revision=max(item.revision, o.revision +
+                ((item.body,item.status,item.deleted_at,item.stage,item.reviewed)
+                    IS NOT (o.body,o.status,o.deleted_at,o.stage,o.reviewed)))
+                FROM temp.old_revisions o WHERE item.id=o.id;
+            DROP TABLE temp.old_revisions;
+            DELETE FROM main.text_base;
+            DELETE FROM main.version_queue;
+            DELETE FROM main.text_tombstone;
+            INSERT INTO main.text_tombstone SELECT * FROM incoming.text_tombstone;
+            DELETE FROM main.text_version;
+            INSERT INTO main.text_version SELECT * FROM incoming.text_version;")
+            .map_err(|e|format!("恢复文字历史失败: {e}"))?;
         if has_local_asset_paths {
             tx.execute_batch(
                 "INSERT OR IGNORE INTO main.asset_source_path(asset_id, path)
@@ -2406,7 +2440,7 @@ fn merge_snapshot_into_local(
     src_path: &Path,
     dst_path: &Path,
     snapshot_id: &str,
-    plan: Option<(&HashMap<String, ConflictChoice>, &str, i64)>,
+    plan: Option<(&HashMap<String, ConflictChoice>, &str, i64, bool, bool)>,
 ) -> std::result::Result<MergeStats, String> {
     // Ensure both databases are migrated to the latest schema before merging.
     {
@@ -2431,30 +2465,56 @@ fn merge_snapshot_into_local(
         let mut conflict_copies = 0;
         let mut keep_local = HashSet::new();
         let mut replace = HashSet::new();
-        if let Some((choices, device, rev)) = plan {
+        crate::versions::flush(&tx)?;
+        crate::versions::receive_snapshot(&tx)?;
+        let mut updated_items = 0usize;
+        if let Some((choices, device, rev, strict, historical)) = plan {
             sync::check_revision(&tx, rev)?;
-            for (id, choice) in choices {
+            let review=sync::review::snapshot(&tx,"remote",historical)?;
+            review.validate(choices,strict)?;
+            // A clean row follows the reviewed remote state even with clock skew.
+            replace.extend(review.incoming_updates.iter().cloned());
+            for conflict in &review.conflicts {
+                let id=&conflict.id;
+                let choice=choices.get(id).unwrap_or(&ConflictChoice::KeepBoth);
+                if let ConflictChoice::Text(answers)=choice{
+                    let (remote,remote_rev):(String,i64)=tx.query_row("SELECT body,revision FROM remote.item WHERE id=?",[id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?;
+                    let (body,rev)=review.resolve(&tx,id,answers,&remote,remote_rev)?;
+                    sync::review::write_text(&tx,id,&body,rev)?;
+                    updated_items += 1;
+                    keep_local.insert(id.clone());
+                    continue;
+                }
                 if *choice == ConflictChoice::KeepLocal {
+                    if let Some((at,body))=tx.query_row("SELECT updated_at,body FROM remote.item WHERE id=?",[id],
+                        |r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional().map_err(|e|e.to_string())? {
+                        crate::versions::remember_once(&tx,id,&at,&body,"云端")?;
+                    }
                     keep_local.insert(id.clone());
                     continue;
                 }
                 let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM remote.item WHERE id=?1)",
                     [id], |r| r.get(0)).map_err(|e| e.to_string())?;
-                if !exists { return Err("远端记录已变化，请重新分析冲突".into()); }
+                if !exists && !review.removals.contains(id) { return Err("远端记录已变化，请重新分析冲突".into()); }
                 if *choice == ConflictChoice::KeepBoth &&
                     sync::clone_local_item_as_conflict_copy(&tx, id, device)?.is_some() {
                     conflict_copies += 1;
                 }
+                if !exists{continue}
                 replace.insert(id.clone());
+            }
+            for id in &replace {
                 for table in ["task", "asset", "image", "reminder", "project_item", "item_tag"] {
                     tx.execute(&format!("DELETE FROM main.{table} WHERE item_id=?1"), [id])
                         .map_err(|e| format!("替换关联数据失败: {e}"))?;
                 }
             }
+            for id in review.removals.difference(&keep_local){
+                updated_items += tx.execute("DELETE FROM main.item WHERE id=?",[id]).map_err(|e|e.to_string())?;
+            }
         }
         // 1. Merge items (by id, also guarding UNIQUE(author, request))
         let mut added_items = 0usize;
-        let mut updated_items = 0usize;
         let mut remote_newer_items: HashSet<String> = HashSet::new();
         let mut item_id_map: HashMap<String, String> = HashMap::new();
         {
@@ -2514,6 +2574,7 @@ fn merge_snapshot_into_local(
                 reviewed,
             ) in rows
             {
+                if keep_local.contains(&id) { continue; }
                 let local_by_id: Option<(String, i64)> = tx
                     .query_row(
                         "SELECT updated_at, revision FROM main.item WHERE id = ?1",
@@ -2523,12 +2584,12 @@ fn merge_snapshot_into_local(
                     .ok();
 
                 if let Some((local_upd, local_rev)) = local_by_id {
-                    if keep_local.contains(&id) { continue; }
                     item_id_map.insert(id.clone(), id.clone());
-                    if replace.contains(&id) || updated_at > local_upd || (updated_at == local_upd && revision > local_rev) {
+                    if replace.contains(&id) || (plan.is_none() &&
+                        (updated_at > local_upd || (updated_at == local_upd && revision > local_rev))) {
                         tx.execute(
                             "UPDATE main.item
-                             SET digest=?2, body=?3, updated_at=?4, revision=?5,
+                             SET digest=?2, body=?3, updated_at=?4, revision=max(revision,?5)+1,
                                  status=?6, deleted_at=?7, stage=?8, reviewed=?9
                              WHERE id=?1",
                             params![
@@ -2557,7 +2618,7 @@ fn merge_snapshot_into_local(
                     if updated_at > local_upd || (updated_at == local_upd && revision > local_rev) {
                         tx.execute(
                             "UPDATE main.item
-                             SET digest=?2, body=?3, updated_at=?4, revision=?5,
+                             SET digest=?2, body=?3, updated_at=?4, revision=max(revision,?5)+1,
                                  status=?6, deleted_at=?7, stage=?8, reviewed=?9
                              WHERE id=?1",
                             params![
@@ -3005,12 +3066,22 @@ fn merge_snapshot_into_local(
             }
         }
 
+        tx.execute("DELETE FROM main.text_version WHERE NOT EXISTS (SELECT 1 FROM main.item WHERE id=text_version.item)", []).map_err(|e|e.to_string())?;
+        let historical = plan.is_some_and(|(_,_,_,_,historical)| historical);
+        if !historical {
+            tx.execute("DELETE FROM main.text_base", []).map_err(|e|e.to_string())?;
+        }
+        if plan.is_some_and(|(_,_,_,_,historical)|!historical) {
+            tx.execute("INSERT INTO main.text_base(item,head,fp,body)
+                SELECT r.id,?1,s.remote_fp,r.body FROM remote.item r JOIN main.item l ON l.id=r.id CROSS JOIN main._backup_state s
+                WHERE l.body<>r.body",[snapshot_id]).map_err(|e|e.to_string())?;
+        }
         // Update backup head to the merged snapshot and bump rev so merged state can be uploaded cleanly.
         tx.execute(
             "UPDATE main._backup_state
-             SET rev = rev + 1, saved = -1, head = ?1,
+             SET rev = rev + 1, saved = -1, head = CASE WHEN ?2 THEN head ELSE ?1 END,
                  pending_head = '', pending_rev = -1, pending_seq = 0",
-            [snapshot_id],
+            params![snapshot_id, historical],
         )
         .map_err(|e| format!("更新合并备份状态失败: {e}"))?;
 
@@ -3025,6 +3096,7 @@ fn merge_snapshot_into_local(
             )
             .unwrap_or(0);
 
+        crate::versions::replayed(&tx)?;
         tx.commit().map_err(|e| format!("提交合并事务失败: {e}"))?;
 
         Ok(MergeStats {
@@ -3618,6 +3690,10 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    mod regression {
+        include!("backup_regression.rs");
+    }
+
     fn paired_libraries() -> (PathBuf, Settings, Settings, BackupConfig, String) {
         let dir = std::env::temp_dir().join(format!("shinian-sync-{}", uuid()));
         let a = make_test_settings(&dir.join("a"));
@@ -3637,6 +3713,60 @@ mod tests {
         run_backup(&a,&cfg,true,None).unwrap();
         b.library_id = restore_snapshot(&b,&cfg,None).unwrap().library_id;
         (dir,a,b,cfg,id)
+    }
+
+    #[test]
+    fn reviewed_text_requires_answers_and_rejects_stale_plans(){
+        for full in [false,true]{
+            let (dir,a,b,cfg,id)=paired_libraries();
+            for (s,value) in [(&a,"云端"),(&b,"本机")]{
+                let db=s.open().unwrap();
+                crate::change(&db,&serde_json::json!({"action":"edit","id":id,"revision":1,"title":"测试","content":value,"tags":[]})).unwrap();
+            }
+            run_backup_ex(&a,&cfg,true,None,full).unwrap();
+            let p=analyze_merge(&b,&cfg,None).unwrap();
+            assert!(p.conflicts[0].text_plan.is_some(),"{p:?}");
+            let apply=|answers|apply_reviewed_merge(&b,&cfg,None,HashMap::from([(id.clone(),ConflictChoice::Text(answers))]),false,Some((&p.target_id,p.local_rev)));
+            assert!(apply(Default::default()).is_err());
+            let answers=std::collections::BTreeMap::from([("content:0".into(),"共同结论".into())]);
+            apply(answers.clone()).unwrap();
+            assert!(apply(answers).is_err());
+            let db=b.open().unwrap();
+            let body:String=db.query_row("SELECT body->>'$.content' FROM item WHERE id=?",[&id],|r|r.get(0)).unwrap();
+            assert_eq!(body,"共同结论");
+            drop(db);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+    #[test]
+    fn concurrent_text_edits_merge_and_history_roundtrips() {
+        let (dir,a,b,cfg,id)=paired_libraries();
+        let edit=|s:&Settings,body:&str| {
+            let db=s.open().unwrap();
+            db.execute("UPDATE item SET body=json_set(body,'$.content',?1),revision=revision+1 WHERE id=?2",params![body,id]).unwrap();
+        };
+        edit(&a,"甲\n乙\n丙");
+        run_backup(&a,&cfg,true,None).unwrap();
+        pull_latest(&b,&cfg).unwrap();
+        edit(&a,"新甲\n乙\n丙");
+        edit(&b,"甲\n乙\n新丙");
+        run_backup(&a,&cfg,true,None).unwrap();
+        let p=analyze_merge(&b,&cfg,None).unwrap();
+        assert!(p.conflicts[0].text_plan.is_some(),"{p:?}");
+        let choice=ConflictChoice::Text(Default::default());
+        let r=apply_reviewed_merge(&b,&cfg,None,HashMap::from([(id.clone(),choice)]),true,Some((&p.target_id,p.local_rev))).unwrap();
+        assert!(r.push_error.is_none(),"{r:?}");
+        pull_latest(&a,&cfg).unwrap();
+        for s in [&a,&b]{
+            let db=s.open().unwrap();
+            let content:String=db.query_row("SELECT body->>'$.content' FROM item WHERE id=?",[&id],|r|r.get(0)).unwrap();
+            assert_eq!(content,"新甲\n乙\n新丙");
+            let history=crate::versions::history(&db,&id,i64::MAX).unwrap();
+            for text in ["新甲\n乙\n丙","甲\n乙\n新丙","新甲\n乙\n新丙"] {
+                assert!(history.as_array().unwrap().iter().any(|v|v["content"]==text),"{history}");
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -3714,7 +3844,7 @@ mod tests {
             b.open().unwrap().execute("UPDATE task SET state='doing'", []).unwrap();
             run_backup(&a,&cfg,true,None).unwrap();
             let plan = analyze_merge(&b,&cfg,None).unwrap();
-            let result = apply_reviewed_merge(&b,&cfg,None,HashMap::from([(id,choice)]),
+            let result = apply_reviewed_merge(&b,&cfg,None,HashMap::from([(id,choice.clone())]),
                 true,Some((&plan.target_id,plan.local_rev))).unwrap();
             assert!(!result.pending && result.push_error.is_none());
             if choice == ConflictChoice::KeepLocal {
