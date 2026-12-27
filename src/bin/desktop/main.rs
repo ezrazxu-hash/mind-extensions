@@ -1567,6 +1567,16 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             drop(s);
             return with_db(app, &cfg, |db| llm::queue_stats(db));
         }
+        "llm_backfill" => {
+            if !c.llm_enabled || !c.llm_auto_classify { return Err("LLM_DISABLED"); }
+            c.llm_endpoint()?;
+            let cfg = c.clone();
+            drop(s);
+            let count = with_db(app, &cfg, llm::auto::backfill)?;
+            let _ = app.emit_to("main", "llm_progress", ());
+            llm_worker::wake();
+            return Ok(json!(count));
+        }
         "llm_retry" => {
             let cfg = c.clone();
             drop(s);
@@ -1940,10 +1950,21 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     copy_reusable_item(db, &data)?;
                     Ok(Value::Null)
                 }
-                "create" => capture(db, "manual", data),
+                "create" => {
+                    let saved = capture(db, "manual", data)?;
+                    if let Some(id) = saved["id"].as_str() {
+                        llm_worker::queue_saved(db, &cfg, id);
+                    }
+                    Ok(saved)
+                }
                 "bulk_action" => bulk_action(db, &data),
                 "change" => {
+                    let edited = data["action"] == "edit" && cfg.llm_organize_active()
+                        && get(db, data["id"].as_str().ok_or(INVALID)?, false)?["content"] != data["content"];
                     change(db, &data)?;
+                    if edited {
+                        llm_worker::queue_saved(db, &cfg, data["id"].as_str().ok_or(INVALID)?);
+                    }
                     Ok(Value::Null)
                 }
                 _ => organize::run(db, &op, &data),

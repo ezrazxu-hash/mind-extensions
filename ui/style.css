@@ -626,6 +626,22 @@ time {
 .sideTagHead .cap {
   margin: 0;
 }
+.sideTagHead .tagToggle {
+  width: auto;
+  flex: 1;
+  gap: 4px;
+  padding: 4px;
+  margin-left: -4px;
+  border-radius: 6px;
+}
+.tagToggle svg {
+  width: 14px;
+  height: 14px;
+}
+.tagToggle span {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
 #tagManager {
   width: auto;
   margin: 0;
@@ -2955,9 +2971,13 @@ body.retrieve {
     white-space: nowrap;
   }
   .brand,
-  .sideTagHead,
+  .sideTagHead:not(.tagSection),
   .sideFoot {
     display: none;
+  }
+  .sideTagHead.tagSection {
+    margin: 0 4px;
+    flex-shrink: 0;
   }
   .sideScroll {
     flex-direction: row;

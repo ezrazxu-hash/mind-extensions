@@ -352,7 +352,7 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
         "question" if v.get("value") == Some(&Value::Null) =>
             ("body=json_remove(body,'$.question')", "deleted_at IS NULL"),
         "type" if v.get("value") == Some(&Value::Null) =>
-            ("body=json_remove(body,'$.type')", "deleted_at IS NULL"),
+            ("body=json_set(json_remove(body,'$.type','$.ai_type'),'$.manual_type',1)", "deleted_at IS NULL"),
         "question" if matches!(v["value"].as_str(),Some("open"|"resolved"|"none")) =>
             ("body=json_set(body,'$.question',?4)", "deleted_at IS NULL"),
         "thought" if matches!(v["value"].as_str(),Some("延续"|"证据"|"反例"|"结论")) && !required(v,"content")?.trim().is_empty() =>
@@ -374,7 +374,7 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
             };
             (set, "deleted_at IS NULL AND status!='archived'")
         }
-        "type" => ("body=json_set(body,'$.type',?4)", "deleted_at IS NULL"),
+        "type" => ("body=json_set(json_remove(body,'$.ai_type'),'$.manual_type',1,'$.type',?4)", "deleted_at IS NULL"),
         "stage"
             if matches!(
                 v["value"].as_str(),
@@ -508,7 +508,7 @@ pub fn bulk_action(db: &mut Connection, data: &Value) -> Result<Value> {
             for id in &ids {
                 affected += tx
                     .execute(
-                        "UPDATE item SET revision=revision+1, updated_at=?2, body=json_set(body,'$.type',?3) WHERE id=?1 AND deleted_at IS NULL",
+                        "UPDATE item SET revision=revision+1, updated_at=?2, body=json_set(json_remove(body,'$.ai_type'),'$.manual_type',1,'$.type',?3) WHERE id=?1 AND deleted_at IS NULL",
                         params![id, time, val],
                     )
                     .map_err(db_error)?;

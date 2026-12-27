@@ -153,6 +153,26 @@ test('exit waits for final write and reports failure instead of discarding', asy
   assert.equal(state.content.value, 'unsaved')
 })
 
+test('history organization saves changes before enqueue and blocks duplicate batches', async () => {
+  const calls = []
+  const history = { total: 3, done: 1, failed: 0 }
+  const { state } = setup('Settings', async (op) => {
+    calls.push(op)
+    if (op === 'llm_backfill') return 3
+    if (op === 'llm_status') return { history: { ...history } }
+  })
+  state.info.value = { ready: true, config: { llm_enabled: true, llm_auto_classify: true } }
+  await state.organizeHistory()
+  assert.equal(state.historyActive.value, true)
+  await state.organizeHistory()
+  assert.deepEqual(calls, ['settings', 'llm_backfill', 'llm_status'])
+  history.done = 2
+  history.failed = 1
+  await state.loadLlmStatus()
+  assert.equal(state.historyActive.value, false)
+  assert.equal(state.historyBatch.value.failed, 1)
+})
+
 test('backup preset saves both directions and conflict summary loads once per check', async () => {
   const calls = []
   const { state } = setup('Settings', async (op, data) => {

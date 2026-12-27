@@ -95,6 +95,7 @@ let checkSeq = 0
 onMounted(async () => {
   statusTimer = window.setInterval(() => {
     if (tab.value === 'backup') void loadBackupStatus()
+    if (tab.value === 'llm') void loadLlmStatus()
   }, 1200)
   if (props.syncOnly) mergeDialog.value!.showModal()
   else dialog.value!.showModal()
@@ -122,12 +123,27 @@ async function checkShortcuts() {
     // ignore transient check failure
   }
 }
+const historyBatch = computed(() => llmStatus.value?.history)
+const historyActive = computed(() => {
+  const h = historyBatch.value
+  return !!h && h.done + h.failed < h.total
+})
+const historyNotice = ref('')
+const historyConfirm = ref(false)
+const savedLlm = ref('')
+function llmSignature(config: Info['config']) {
+  return JSON.stringify(Object.entries(config).filter(([key]) => key.startsWith('llm_')).sort(([a],[b]) => a.localeCompare(b)))
+}
+const llmChanged = computed(() => !!info.value && llmSignature(info.value.config) !== savedLlm.value)
+let statusSeq = 0
 async function loadLlmStatus() {
   if (!info.value?.ready || props.retry) return
+  const seq = ++statusSeq
   try {
-    llmStatus.value = await call<LlmStatus>('llm_status')
+    const result = await call<LlmStatus>('llm_status')
+    if (seq === statusSeq) llmStatus.value = result
   } catch {
-    llmStatus.value = null
+    if (seq === statusSeq) llmStatus.value = null
   }
 }
 async function loadBackupStatus() {
@@ -611,6 +627,25 @@ async function testLlm() {
     testingLlm.value = false
   }
 }
+async function organizeHistory() {
+  if (busy.value || !info.value || historyActive.value) return
+  busy.value = true
+  historyConfirm.value = false
+  historyNotice.value = '正在加入队列…'
+  try {
+    if (llmChanged.value) {
+      await call('settings', info.value.config)
+      savedLlm.value = llmSignature(info.value.config)
+    }
+    const count = await call<number>('llm_backfill')
+    await loadLlmStatus()
+    historyNotice.value = count ? '' : '没有可加入的记录，已排队或失败的记录不会重复加入。'
+  } catch (e) {
+    historyNotice.value = error(e)
+  } finally {
+    busy.value = false
+  }
+}
 async function retryLlmJobs() {
   if (busy.value) return
   busy.value = true
@@ -634,6 +669,7 @@ async function reload() {
   next.config.backup_interval_min ??= BACKUP_DEFAULTS.backup_interval_min
   next.config.backup_keep ||= BACKUP_DEFAULTS.backup_keep
   info.value = next
+  savedLlm.value = llmSignature(next.config)
   if (next.config.llm_provider === 'custom' || next.config.llm_base_url || next.config.llm_model) {
     showLlmAdvanced.value = true
   }
@@ -1157,13 +1193,46 @@ async function copyMcpConfig() {
             </label>
             <label>
               <input type="checkbox" v-model="info.config.llm_auto_title" :disabled="!info.config.llm_enabled" />
-              选区闪存 / 保存剪贴板时，异步队列自动补充标题
+              自动生成标题
             </label>
+            <label>
+              <input type="checkbox" v-model="info.config.llm_auto_classify" :disabled="!info.config.llm_enabled" />
+              自动分类，保留手动选择的分类
+            </label>
+            <label>
+              <input type="checkbox" v-model="info.config.llm_auto_tags" :disabled="!info.config.llm_enabled" />
+              自动提取最多 3 个标签，优先复用已有标签
+            </label>
+            <small>保存或修改正文后，合并发送前 1,200 字及来源应用。提取标签时附带最多 16 个常用标签。每条独立请求，失败最多重试 2 次。</small>
+            <div class="llm-queue" aria-live="polite">
+              <div class="row between wrap">
+                <b>历史文本整理</b>
+                <small v-if="historyBatch">可整理 {{ historyBatch.eligible }} 条</small>
+              </div>
+              <template v-if="historyBatch?.total">
+                <progress :value="historyBatch.done + historyBatch.failed" :max="historyBatch.total" aria-label="历史整理进度" />
+                <small>{{ historyActive ? '正在整理' : '上次整理结束' }} · 已处理 {{ historyBatch.done + historyBatch.failed }} / {{ historyBatch.total }} · 失败 {{ historyBatch.failed }} · 等待重试 {{ historyBatch.retrying }}</small>
+                <small v-if="historyBatch.error" class="danger">{{ historyBatch.error }}</small>
+              </template>
+              <small v-if="!llmStatus" class="danger">暂时无法读取队列，正在重新获取。</small>
+              <small v-if="!info.config.llm_enabled || !info.config.llm_auto_classify">启用 LLM 和自动分类并保存后可处理历史文本。</small>
+              <template v-else-if="!historyActive">
+                <button v-if="!historyConfirm" type="button" class="btn-secondary btn-sm" :disabled="busy || !historyBatch?.eligible" @click="historyConfirm = true; historyNotice = ''">整理历史未分类文本</button>
+                <template v-else>
+                  <small>将向当前模型逐条发送 {{ historyBatch?.eligible }} 条文本片段，可能产生费用。{{ llmChanged ? '开始前会保存当前所有设置。' : '' }}</small>
+                  <div class="row">
+                    <button type="button" class="btn-accent" :disabled="busy" @click="organizeHistory">{{ llmChanged ? '保存设置并开始整理' : '开始整理' }}</button>
+                    <button type="button" class="btn-secondary btn-sm" @click="historyConfirm = false">取消</button>
+                  </div>
+                </template>
+              </template>
+              <small v-if="historyNotice">{{ historyNotice }}</small>
+            </div>
             <label>
               <input type="checkbox" v-model="info.config.llm_journal_summary" :disabled="!info.config.llm_enabled" />
               快速保存日记时自动总结
             </label>
-            <small>两项默认关闭。自动标题会将闪存正文与来源应用发往所选模型。自动总结会在每次快速保存日记后将当天日记正文发往所选模型。</small>
+            <small>日记不参与自动分类。自动总结会在每次快速保存日记后将当天日记正文发往所选模型。</small>
             <div class="llm-fields">
               <div class="row">
                 <span class="field-label">提供商</span>
@@ -1628,6 +1697,7 @@ input[readonly].conflict {
 .llm-test-result.danger {
   background: var(--danger-soft);
 }
+.llm-queue progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .llm-queue {
   display: flex;
   flex-direction: column;

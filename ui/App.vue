@@ -3,6 +3,8 @@ import { ref, computed, nextTick, onMounted, watch, defineAsyncComponent } from 
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   Inbox,
+  ChevronDown,
+  ChevronRight,
   Star,
   Bell,
   List,
@@ -91,6 +93,14 @@ import type { EditorMode } from './MarkdownEditor.vue'
 import SelectMenu, { type SelectOption } from './SelectMenu.vue'
 import type { TaskAlarmTarget } from './TaskAlarmModal.vue'
 const MarkdownEditor = defineAsyncComponent(() => import('./MarkdownEditor.vue'))
+const historyProgress = ref('')
+async function refreshHistoryProgress() {
+  try {
+    const {history: h} = await call<import('./api').LlmStatus>('llm_status')
+    const processed = h.done + h.failed
+    historyProgress.value = processed < h.total ? `整理 ${processed}/${h.total}` : ''
+  } catch { historyProgress.value = '' }
+}
 const Settings = defineAsyncComponent(() => import('./Settings.vue'))
 const ReminderDefaults = defineAsyncComponent(() => import('./ReminderDefaults.vue'))
 const ReminderCenter = defineAsyncComponent(() => import('./ReminderCenter.vue'))
@@ -512,6 +522,15 @@ const isReuseScope = computed(() => !searching.value && view.value === 'all' && 
 const retrieveOpen = ref(false),
   retrieveInitialId = ref<string>()
 const promptOpen = ref(false)
+const tagsExpanded = ref(localStorage.getItem('shinian-tags-expanded') === '1')
+function toggleTags() {
+  tagsExpanded.value = !tagsExpanded.value
+  try {
+    localStorage.setItem('shinian-tags-expanded', tagsExpanded.value ? '1' : '0')
+  } catch {
+    // Keep the current window usable if storage is unavailable.
+  }
+}
 const tags = ref<Tag[]>([]),
   tagPanel = ref(false),
   exchange = ref(false)
@@ -1492,6 +1511,8 @@ onMounted(async () => {
   w.listen('close', () => navigate('hide'))
   w.listen('exit_blocked', () => notify('浮窗正在处理或草稿未写入，已取消退出', () => call('quick'), '查看浮窗'))
   w.listen('refresh', () => load())
+  w.listen('llm_progress', refreshHistoryProgress)
+  void refreshHistoryProgress()
   w.listen('reports_updated', () => {
     reportRefreshTick.value++
   })
@@ -1665,13 +1686,18 @@ onMounted(async () => {
         </button>
         <small v-if="!projects.length" class="sideMutedHint">暂无项目</small>
       </div>
-      <div class="sideTagHead">
-        <span class="cap">标签</span>
+      <div class="sideTagHead tagSection">
+        <button type="button" class="cap tagToggle" aria-controls="tags" :aria-expanded="tagsExpanded"
+          :title="tagsExpanded ? '收起标签' : '展开标签'" @click="toggleTags">
+          <ChevronDown v-if="tagsExpanded" aria-hidden="true" />
+          <ChevronRight v-else aria-hidden="true" />
+          标签 <span>{{ tags.length }}</span>
+        </button>
         <button id="tagManager" type="button" :class="{ active: managing }" :disabled="!info?.ready" @click="navigate('tags')">
           管理
         </button>
       </div>
-      <div id="tags">
+      <div id="tags" v-show="tagsExpanded">
         <button v-for="t in tags" :key="t.id" :class="{ active: !searching && view === t.id }" @click="navigate(t.id)">
           <span class="line"># {{ t.name }}</span
           ><small class="right">{{ t.visible }}</small>
@@ -1679,7 +1705,10 @@ onMounted(async () => {
       </div>
     </div>
     <div class="sideFoot">
-      <button @click="navigate('settings')">
+      <button v-if="historyProgress" @click="settingsTab = 'llm'; panel = 'settings'">
+        <Gear />{{ historyProgress }}
+      </button>
+      <button v-else @click="navigate('settings')">
         <Gear />
         设置
       </button>

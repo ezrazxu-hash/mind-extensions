@@ -196,6 +196,8 @@ pub struct Settings {
     pub llm_model: String,
     pub llm_api_key: String,
     pub llm_auto_title: bool,
+    pub llm_auto_classify: bool,
+    pub llm_auto_tags: bool,
     pub llm_journal_summary: bool,
     pub show_review_nav: bool,
     pub report_schedules: ReportSchedules,
@@ -242,6 +244,8 @@ impl Default for Settings {
             llm_model: String::new(),
             llm_api_key: String::new(),
             llm_auto_title: false,
+            llm_auto_classify: false,
+            llm_auto_tags: false,
             llm_journal_summary: false,
             show_review_nav: false,
             report_schedules: ReportSchedules::default(),
@@ -277,8 +281,8 @@ impl Settings {
     pub fn journal_summary_active(&self) -> bool {
         self.llm_enabled && self.llm_journal_summary && self.llm_endpoint().is_ok()
     }
-    pub fn llm_auto_title_active(&self) -> bool {
-        self.llm_enabled && self.llm_auto_title && self.llm_endpoint().is_ok()
+    pub fn llm_organize_active(&self) -> bool {
+        self.llm_enabled && (self.llm_auto_title || self.llm_auto_classify || self.llm_auto_tags)
     }
     pub fn default_reminder_method(&self) -> &str {
         match self.reminder_method.as_str() {

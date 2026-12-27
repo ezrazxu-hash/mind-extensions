@@ -24,13 +24,17 @@ fn finish_job(c: &Settings, job: &llm::LlmJob, err: Option<&str>) {
 }
 
 pub fn enqueue_if_active(c: &Settings, item_id: &str) {
-    if !c.llm_auto_title_active() {
+    if !c.llm_organize_active() {
         return;
     }
     if let Ok(db) = c.open() {
-        if llm::enqueue_auto_title(&db, item_id, 1).is_ok() {
-            wake();
-        }
+        queue_saved(&db, c, item_id);
+    }
+}
+
+pub fn queue_saved(db: &rusqlite::Connection, c: &Settings, item_id: &str) {
+    if c.llm_organize_active() && llm::auto::enqueue(db, item_id).is_ok() {
+        wake();
     }
 }
 
@@ -62,7 +66,7 @@ pub fn start(app: AppHandle) {
                     continue;
                 };
                 let job = c.open().ok().and_then(|mut db| {
-                    llm::claim_enabled_job(&mut db, c.llm_auto_title, c.llm_journal_summary).ok().flatten()
+                    llm::claim_configured_job(&mut db, c.llm_organize_active(), c.llm_journal_summary, c.llm_auto_classify).ok().flatten()
                 });
                 let Some(job) = job else {
                     if run_due_report(&app, &c, &endpoint, &mut report_cooldown) {
@@ -93,38 +97,12 @@ pub fn start(app: AppHandle) {
                         let _ = app.emit_to("main", "refresh", ());
                     }
                 } else if job.kind == "auto_title" {
-                    let Some(item_id) = job.item_id.as_deref() else {
-                        finish_job(&c, &job, None);
-                        continue;
-                    };
-                    let base_rev = job.base_revision.unwrap_or(1);
-                    let fetched = c
-                        .open()
-                        .and_then(|db| llm::read_item_for_title(&db, item_id));
-                    match fetched {
-                        Ok(Some((content, source_app, current_rev, has_title))) => {
-                            if has_title || current_rev != base_rev || content.trim().is_empty() {
-                                finish_job(&c, &job, None);
-                                continue;
-                            }
-                            match llm::generate_title(&endpoint, &content, source_app.as_deref()) {
-                                Ok(title) => {
-                                    if let Ok(db) = c.open() {
-                                        let updated =
-                                            llm::apply_auto_title(&db, item_id, base_rev, &title)
-                                                .unwrap_or(false);
-                                        let _ = llm::complete_job(&db, &job.id);
-                                        if updated {
-                                            backup_worker::notify_local_write();
-                                            let _ = app.emit_to("main", "refresh", ());
-                                        }
-                                    }
-                                }
-                                Err(err) => finish_job(&c, &job, Some(&err)),
-                            }
-                        }
-                        Ok(None) => finish_job(&c, &job, None),
-                        Err(err) => finish_job(&c, &job, Some(err)),
+                    let result = llm::auto::run(&c, &endpoint, &job);
+                    finish_job(&c, &job, result.as_ref().err().map(String::as_str));
+                    let _ = app.emit_to("main", "llm_progress", ());
+                    if matches!(result, Ok(true)) || (result.is_err() && job.attempts >= llm::MAX_ATTEMPTS) {
+                        backup_worker::notify_local_write();
+                        let _ = app.emit_to("main", "refresh", ());
                     }
                 } else {
                     finish_job(&c, &job, None);

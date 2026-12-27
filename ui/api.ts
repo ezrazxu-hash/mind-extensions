@@ -124,6 +124,8 @@ export type Info = {
     llm_model?: string
     llm_api_key?: string
     llm_auto_title?: boolean
+    llm_auto_classify?: boolean
+    llm_auto_tags?: boolean
     llm_journal_summary?: boolean
     show_review_nav?: boolean
     backup_enabled?: boolean
@@ -277,6 +279,7 @@ export function reusable(r?: Summary) {
 }
 
 export type LlmStatus = {
+  history: { eligible: number; total: number; done: number; failed: number; running: number; retrying: number; error?: string }
   pending: number
   running: number
   failed: number

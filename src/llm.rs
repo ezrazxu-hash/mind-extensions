@@ -1,3 +1,4 @@
+pub mod auto;
 use crate::{db_error, now, uuid, Result};
 use chrono::{Duration, SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -7,7 +8,7 @@ use std::{
     time::{Duration as StdDuration, Instant},
 };
 
-const MAX_ATTEMPTS: i64 = 3;
+pub const MAX_ATTEMPTS: i64 = 3;
 const MAX_CONTENT_CHARS: usize = 900;
 const MAX_SUMMARY_CONTENT_CHARS: usize = 3600;
 const MAX_TITLE_CHARS: usize = 48;
@@ -370,8 +371,9 @@ fn enqueue_job(db: &Connection, item_id: &str, base_revision:i64, kind:&str) -> 
 pub fn reset_stale_running(db: &Connection) -> Result<usize> {
     let ts = now();
     db.execute(
-        "UPDATE llm_job SET status='pending', updated_at=? WHERE status='running'",
-        [ts],
+        "UPDATE llm_job SET status=CASE WHEN attempts>=? THEN 'failed' ELSE 'pending' END,
+         updated_at=? WHERE status='running' OR (status='pending' AND attempts>=?)",
+        params![MAX_ATTEMPTS, ts, MAX_ATTEMPTS],
     )
     .map_err(db_error)
 }
@@ -381,6 +383,10 @@ pub fn claim_next_job(db: &mut Connection) -> Result<Option<LlmJob>> {
 }
 
 pub fn claim_enabled_job(db: &mut Connection, titles: bool, journals: bool) -> Result<Option<LlmJob>> {
+    claim_configured_job(db, titles, journals, titles)
+}
+
+pub fn claim_configured_job(db: &mut Connection, titles: bool, journals: bool, history: bool) -> Result<Option<LlmJob>> {
     if !titles && !journals { return Ok(None); }
     let ts = now();
     let tx = db
@@ -390,10 +396,10 @@ pub fn claim_enabled_job(db: &mut Connection, titles: bool, journals: bool) -> R
         .query_row(
             "SELECT id, kind, item_id, base_revision, attempts
              FROM llm_job
-             WHERE status='pending' AND next_run_at<=? AND ((? AND kind='auto_title') OR (? AND kind='journal_summary'))
+             WHERE status='pending' AND attempts<? AND next_run_at<=? AND ((? AND kind='auto_title' AND (? OR payload->>'$.batch' IS NULL)) OR (? AND kind='journal_summary'))
              ORDER BY next_run_at ASC, created_at ASC
              LIMIT 1",
-            params![ts, titles, journals],
+            params![MAX_ATTEMPTS, ts, titles, history, journals],
             |r| {
                 Ok(LlmJob {
                     id: r.get(0)?,
@@ -544,6 +550,7 @@ pub fn queue_stats(db: &Connection) -> Result<Value> {
         .optional()
         .map_err(|_| "READ_FAILED")?;
     Ok(json!({
+        "history": auto::history_status(db)?,
         "pending": pending,
         "running": running,
         "failed": failed,
