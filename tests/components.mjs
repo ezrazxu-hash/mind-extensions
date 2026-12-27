@@ -199,42 +199,71 @@ test('backup preset saves both directions and conflict summary loads once per ch
   assert.equal(state.conflictSummary.value, undefined)
 })
 
-test('main backup shortcuts guard drafts, prevent duplicate actions and only pull increments', async () => {
-  const calls = [], notices = []
-  let settings = 0
-  const props = { ready: true, configured: true, before: async () => false, settings: () => settings++ }
-  const { state } = setup('BackupActions', async (op, data) => {
-    calls.push([op, data])
-    if (op === 'backup_now') return { ok: true, unchanged: true }
-    return { ok: true, result: { applied_deltas: 0 } }
-  }, props, (...args) => notices.push(args))
-  await state.run('upload')
-  assert.equal(calls.length, 0)
-  props.before = async () => true
-  await Promise.all([state.run('pull'), state.run('upload')])
-  assert.deepEqual(calls, [['backup_pull_latest', { incremental_only: true }]])
-  assert.equal(notices[0][1], '已是最新版本')
-  await state.run('upload')
-  assert.equal(calls[1][0], 'backup_now')
-  assert.equal(notices[1][1], '没有需要上传的修改')
-  props.configured = false
-  await state.run('pull')
-  assert.equal(settings, 1)
-  assert.equal(calls.length, 2)
+test('sync shortcut reflects configuration, running state and local or remote changes', () => {
+  const props = vue.reactive({ ready: true, configured: false, status: {} })
+  const { state } = setup('BackupActions', () => assert.fail('status display must not start a backup'), props)
+  assert.equal(state.state.value, '待配置')
+  props.configured = true
+  for (const [sync_state, label] of Object.entries({
+    dirty: '待上传', remote_ahead: '有更新', conflict: '有冲突', error: '异常', synced: '',
+  })) {
+    props.status = { sync_state }
+    assert.equal(state.state.value, label)
+    props.status.running = true
+    assert.equal(state.state.value, '同步中')
+  }
 })
 
-test('main pull handles local edits, conflict, full restore and reports changes', async () => {
-  let settings = 0
-  const props = { ready: true, configured: true, before: async () => true, settings: () => settings++ }
-  const results = [{ local_only: true }, { conflict: true }, { needs_full: true },
-    { ok: true, result: { applied_deltas: 2, summary: { added: 1, updated: 2, deleted: 3 } } }]
-  const notices = []
-  const { state } = setup('BackupActions', async () => results.shift(), props, (...args) => notices.push(args))
-  for (let i = 0; i < 4; i++) await state.run('pull')
-  assert.equal(settings, 1)
-  assert.equal(notices[0][3], '上传')
-  assert.equal(notices[1][3], '查看备份')
-  assert.match(notices[2][1], /新增 1 · 更新 2 · 删除 3/)
+test('sync compares once, waits for explicit upload and reports unchanged data', async () => {
+  const calls = []
+  const { state } = setup('Settings', async (op) => {
+    calls.push(op)
+    if (op === 'backup_compare') return { ok: true, dirty: true, count: 2 }
+    if (op === 'backup_now') return { ok: true, unchanged: true }
+    if (op === 'backup_status') return { sync_state: 'synced' }
+    throw Error(op)
+  }, { syncOnly: true })
+  state.info.value = { config: {} }
+  await Promise.all([state.compareLatest(), state.compareLatest()])
+  assert.deepEqual(calls, ['backup_compare'])
+  assert.equal(state.comparison.value.count, 2)
+  assert.equal(state.mergePlan.value, null)
+  await Promise.all([state.uploadLocal(), state.uploadLocal()])
+  assert.deepEqual(calls, ['backup_compare', 'backup_now', 'backup_status'])
+  assert.equal(state.backupFeedback.value.ok, true)
+  assert.match(state.backupFeedback.value.text, /跳过重复备份/)
+})
+
+test('sync opens incremental conflicts and protects an unsaved draft before full comparison', async () => {
+  const calls = []
+  let failSave = true
+  const { state } = setup('Settings', async (op) => {
+    calls.push(op)
+    if (op === 'backup_compare') return failSave
+      ? { ok: true, dirty: true, draft_key: 'key', plan: { incremental: true, delta_count: 2, conflicts: [{ id: 'a' }] } }
+      : { ok: true, dirty: false, plan: { incremental: false, conflicts: [] } }
+    if (op === 'merge_draft_read') return null
+    if (op === 'merge_draft_save') {
+      if (failSave) throw Error('disk full')
+      return
+    }
+    throw Error(op)
+  }, { syncOnly: true })
+  state.info.value = { config: {} }
+  await state.compareLatest()
+  assert.equal(state.mergePlan.value.delta_count, 2)
+  assert.equal(state.mergeResolutions.value.a, 'keep_both')
+  assert.equal(state.mergeAutoPush.value, true)
+  state.drafts.value.a.title = 'unfinished'
+  await state.compareLatest()
+  assert.deepEqual(calls, ['backup_compare', 'merge_draft_read', 'merge_draft_save'])
+  assert.equal(state.drafts.value.a.title, 'unfinished')
+  assert.match(state.draftMessage.value, /无法保存/)
+  failSave = false
+  await state.compareLatest()
+  assert.deepEqual(calls.slice(3), ['merge_draft_save', 'backup_compare'])
+  assert.equal(state.mergePlan.value.incremental, false)
+  assert.equal(state.mergeAutoPush.value, false)
 })
 
 test('rewriting an insertion preserves the next line without adding a trailing newline at EOF', () => {
