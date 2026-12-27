@@ -15,6 +15,7 @@ import {
   Lock,
 } from 'lucide-vue-next'
 import SecretInput from './SecretInput.vue'
+import SyncLog from './SyncLog.vue'
 import TextConflict from './TextConflict.vue'
 import {
   call,
@@ -225,6 +226,8 @@ function testBackup() {
     }
   })
 }
+const syncTitle = ref('')
+const recent = ref<BackupListResult['recent']>()
 function runBackupNow(force = false) {
   return runBackupAction('backup', async () => {
     const state = backupStatus.value?.sync_state
@@ -238,7 +241,7 @@ function runBackupNow(force = false) {
     )) return
     const res = await call<BackupRunResult>(
       'backup_now',
-      backupPayload({ confirmed_head: force ? remote?.id : undefined, force }),
+      backupPayload({ sync_title: syncTitle.value, confirmed_head: force ? remote?.id : undefined, force }),
     )
     if (res.ok && res.unchanged) {
       backupFeedback.value = {
@@ -260,6 +263,8 @@ function runBackupNow(force = false) {
       if (r.cleanup_failed) backupFeedback.value.text += ` · ${r.cleanup_failed} 个过期文件清理失败`
       remoteSummary.value = ''
       snapshots.value = r.snapshots
+      syncTitle.value = ''
+      await loadSnapshots(true)
     } else {
       await loadBackupStatus()
       if (res.conflict) {
@@ -391,10 +396,12 @@ async function compareLatest() {
   draftKey = ''
   mergePlan.value = null
   comparison.value = undefined
+  recent.value = undefined
   await runBackupAction('merge',async () => {
     const result = await call<SyncComparison>('backup_compare')
     if (!result.ok) throw result.error || '检查失败'
     comparison.value = result
+    recent.value = result.recent
     if (result.plan) await openMergeAnalyzerInternal(null, result)
   })
 }
@@ -476,7 +483,7 @@ async function confirmMergeResolve() {
       backupPayload({
         ...(snapId ? { snapshot_id: snapId } : {}),
         target_id, local_rev, resolutions,
-        auto_push: autoPush,
+        auto_push: autoPush, sync_title: syncTitle.value,
       }),
     )
     if (res.ok && res.result) {
@@ -486,6 +493,10 @@ async function confirmMergeResolve() {
         r.incremental ? '增量合并完成' : '快照合并完成',
         `新增 ${r.added_items}、更新 ${r.updated_items}`,
       ]
+      if (r.pushed) {
+        syncTitle.value = ''
+        await loadSnapshots(true)
+      }
       if (r.conflict_copies) parts.push(`生成 ${r.conflict_copies} 条冲突副本`)
       if (!cleared) parts.push('本机合并草稿未能清理')
       if (r.push_error) parts.push('推送失败，修改已保留在本地，请重试备份。' + error(r.push_error))
@@ -505,7 +516,9 @@ function loadSnapshots(silent = false) {
   return runBackupAction(
     'list',
     async () => {
+      recent.value = undefined
       const res = await call<BackupListResult>('backup_list', backupPayload())
+      recent.value = res.ok ? res.recent : { Err: res.error || '读取同步记录失败' }
       if (res.ok && res.manifest) {
         snapshots.value = res.manifest.snapshots || []
         const deltas = res.manifest.deltas || []
@@ -1000,6 +1013,9 @@ async function copyMcpConfig() {
               />
             </div>
 
+            <label class="syncTitle">本次同步标题（选填）
+              <input v-model="syncTitle" maxlength="50" :disabled="!!backupBusy" placeholder="留空按本次变更自动命名" />
+            </label>
             <div class="row wrap actions-row">
               <button type="button" class="btn-secondary" :disabled="!!backupBusy || busy" @click="testBackup">
                 <Zap />{{ backupBusy === 'test' ? '测试中…' : '测试连接' }}
@@ -1028,7 +1044,7 @@ async function copyMcpConfig() {
                 <Lock />{{ backupBusy === 'verify' ? '正在试恢复…' : '校验备份' }}
               </button>
               <button type="button" class="btn-secondary" :disabled="!!backupBusy || busy" @click="loadSnapshots(false)">
-                <History />{{ backupBusy === 'list' ? '读取中…' : '历史快照' }}
+                <History />{{ backupBusy === 'list' ? '读取中…' : '同步记录与快照' }}
               </button>
             </div>
 
@@ -1093,6 +1109,7 @@ async function copyMcpConfig() {
                 {{ formatTime(at) }} · {{ text }}
               </small>
             </details>
+            <SyncLog :recent="recent" />
             <small v-if="remoteSummary">{{ remoteSummary }}</small>
             <div v-if="snapshots.length" class="snapshot-list">
               <div v-for="s in snapshots" :key="s.id" class="snapshot-item row between">
@@ -1402,6 +1419,12 @@ async function copyMcpConfig() {
         <p v-else>{{ change.preview || '无正文' }}</p>
       </details>
     </div>
+    <label v-if="mergePlan ? !mergeTargetSnapId && mergeAutoPush : syncOnly && (comparison?.dirty || comparison?.initial)" class="syncTitle">
+      本次同步标题（选填）
+      <input v-model="syncTitle" maxlength="50" :disabled="!!backupBusy" placeholder="留空按本次变更自动命名" />
+    </label>
+    <SyncLog v-if="syncOnly && !mergePlan" :recent="recent" />
+    <details v-else-if="syncOnly && recent"><summary>查看最近云端同步记录</summary><SyncLog :recent="recent" /></details>
     <template v-if="syncOnly && !mergePlan">
       <p v-if="backupFeedback" :role="backupFeedback.ok ? 'status' : 'alert'">{{backupFeedback.text}}</p>
       <footer>
@@ -1526,6 +1549,7 @@ async function copyMcpConfig() {
   </dialog>
 </template>
 <style scoped>
+.syncTitle{display:grid;gap:6px;margin:12px 0;font-size:13px;color:var(--text-2)}
 .settings-tabs {
   margin-bottom: 16px;
 }

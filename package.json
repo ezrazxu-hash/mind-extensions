@@ -9,15 +9,16 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
-    "vue": "^3",
+    "diff": "^8.0.4",
+    "lucide-vue-next": "^0.560",
     "markdown-it": "^14",
-    "lucide-vue-next": "^0.560"
+    "vue": "^3"
   },
   "devDependencies": {
     "@types/markdown-it": "^14",
+    "@vitejs/plugin-vue": "^6",
     "typescript": "^5",
-    "vue-tsc": "^3",
     "vite": "^7",
-    "@vitejs/plugin-vue": "^6"
+    "vue-tsc": "^3"
   }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { textDiff } from './textDiff'
 import { History, X } from 'lucide-vue-next'
 import { call, changeItem, error, type Detail } from './api'
 
@@ -30,7 +31,9 @@ const timeline=computed(()=>{
     const text=index==null?undefined:split(raw)[index]?.text
     if(text!==undefined&&last===text)return []
     last=text
-    return [{v,text,raw}]
+    const diff = text!==undefined && active.value && text!==active.value.text
+      ? textDiff(text,active.value.text) : undefined
+    return [{v,text,raw,diff}]
   })
 })
 let generation=0
@@ -94,9 +97,14 @@ onMounted(()=>{dialog.value?.showModal();load()})
         <div class="tabs"><button :aria-pressed="!group" @click="group=false">按行</button>
           <button :aria-pressed="group" @click="group=true">按段</button></div></div>
       <div class="chosen" v-if="active">第 {{selected+1}} {{unit}} · 当前预览<div>{{active.text}}</div></div>
-      <div class="entry" v-for="{v,text,raw} in timeline" :key="v.seq">
+      <small v-if="timeline.some(r=>r.diff)">− 历史文字　＋ 当前预览</small>
+      <div class="entry" v-for="{v,text,raw,diff} in timeline" :key="v.seq">
         <small>{{new Date(v.at).toLocaleString()}} · {{v.device}}</small>
-        <div v-if="text!==undefined">{{text}}</div>
+        <template v-if="diff">
+          <div class="delta before" aria-label="历史文字"><span aria-hidden="true">−</span><div><template v-for="(part,i) in diff" :key="i"><del v-if="part.removed">{{part.text}}</del><template v-else-if="!part.added">{{part.text}}</template></template></div></div>
+          <div class="delta after" aria-label="当前预览"><span aria-hidden="true">+</span><div><template v-for="(part,i) in diff" :key="i"><ins v-if="part.added">{{part.text}}</ins><template v-else-if="!part.removed">{{part.text}}</template></template></div></div>
+        </template>
+        <div v-else-if="text!==undefined">{{text}}<small v-if="active && active.text!==text">（差异较大，仅显示原文）</small></div>
         <small v-else>无法唯一定位，请查看完整字段</small>
         <button v-if="text!==undefined&&(review||text!==active?.text)" @click="restore(text)">{{review?'填入此':'恢复此'}}{{unit}}</button>
         <details><summary>完整字段</summary><div>{{raw||'（空）'}}</div>
@@ -134,6 +142,12 @@ button[aria-pressed=true],.chosen{background:var(--accent-soft);color:var(--acce
 .entry{position:relative;border-left:1px solid var(--line-strong);padding:0 0 18px 16px;margin-left:6px}
 .entry:before{content:'';position:absolute;top:6px;left:-4px;background:var(--m);width:7px;height:7px;border-radius:50%}
 .entry:first-of-type:before{background:var(--accent)}
+.delta{display:grid;grid-template-columns:16px minmax(0,1fr);line-height:1.7;padding:5px 7px;border-radius:5px;margin:3px 0}
+.before{background:rgba(244,63,94,.08)}
+.after{background:rgba(16,185,129,.09)}
+del,ins{color:inherit;border-radius:3px;font-weight:600}
+del{background:rgba(244,63,94,.23);text-decoration:line-through}
+ins{background:rgba(16,185,129,.25);text-underline-offset:3px}
 .entry button{color:var(--accent-ink)}
 summary,small{cursor:pointer;font-size:12px;color:var(--m)}
 @media(max-width:800px){.split{display:block}.paper,.rail{overflow:visible;padding:14px}}

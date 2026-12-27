@@ -535,6 +535,7 @@ export type BackupItemConflict = {
 }
 export type SyncChange = {from_base?:boolean; kind:string; title:string; preview:string; fields?:[string,string,string][]}
 export type SyncComparison = BackupAnalyzeMergeResult & {
+  recent?: BackupListResult['recent']
   dirty:boolean; initial:boolean; count:number; local:SyncChange[]
 }
 export type BackupMergePlan = {
@@ -578,6 +579,7 @@ export type BackupMergeApplyResult = {
   error?: string
 }
 export type BackupListResult = {
+  recent?: { Err?: string; Ok?: Array<{id:string;at:string;device:string;title:string;incremental:boolean;count:number;details:[string,string][]}> }
   ok: boolean
   manifest?: BackupManifest
   error?: string

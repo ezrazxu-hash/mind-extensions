@@ -403,6 +403,7 @@ pub(super) fn push_delta(
     parent_head: &str,
     enc_key: Option<&[u8; 32]>,
     remote_known_blobs: &HashSet<String>,
+    sync_title: &str,
     started: Instant,
 ) -> std::result::Result<BackupOutcome, String> {
     let encrypted = enc_key.is_some();
@@ -849,6 +850,7 @@ pub(super) fn push_delta(
 
     // Release SQLite read lock BEFORE any network blob / delta / manifest uploads.
     let (history_seq,history)=crate::versions::outgoing(&read)?;
+    let sync_details = sync_log::details(src_db, false)?;
     read.commit().map_err(|e| e.to_string())?;
 
     // Phase 2: Lock-free concurrent blob uploads + delta upload + idempotent manifest commit.
@@ -910,6 +912,8 @@ pub(super) fn push_delta(
     manifest.version = 2;
     manifest.updated_at = created_at.clone();
     manifest.latest_id = Some(delta_id.clone());
+    manifest.record_sync(sync_title, sync_details, &delta_id, &created_at,
+        &device, change_count, true, enc_key)?;
     manifest.deltas.push(delta_meta);
 
     commit_manifest_idempotent(
@@ -1810,7 +1814,7 @@ fn pull_checked(settings: &Settings, cfg: &BackupConfig, incremental_only: bool)
     })
 }
 
-fn item_title_and_preview(body_str: &str) -> (String, String) {
+pub(super) fn item_title_and_preview(body_str: &str) -> (String, String) {
     let v: Value = serde_json::from_str(body_str).unwrap_or(Value::Null);
     let title = v["title"].as_str().unwrap_or("").trim();
     let content = v["content"].as_str().unwrap_or("").trim();
@@ -1972,7 +1976,8 @@ fn visit_dirty_items(db:&Connection, mut visit: impl FnMut(String,&str)) -> Resu
 
 /// Inspect both sides without applying changes or uploading a snapshot.
 pub fn compare_latest(settings: &Settings, cfg: &BackupConfig) -> Result<Value,String> {
-    let (dirty, count, head, _, outcome) = probe_remote(settings,cfg)?;
+    let ((dirty, count, head, _, outcome), manifest) = probe_with_manifest(settings,cfg)?;
+    let recent = manifest.unwrap_or_default().sync_log(&cfg.password);
     let db = settings.open().map_err(str::to_owned)?;
     let mut local = Vec::new();
     if dirty {
@@ -2024,7 +2029,7 @@ pub fn compare_latest(settings: &Settings, cfg: &BackupConfig) -> Result<Value,S
             }
         }
     }
-    let mut result = json!({"ok":true,"dirty":dirty,"count":count,"local":local,"initial":head.is_empty()});
+    let mut result = json!({"ok":true,"recent":recent,"dirty":dirty,"count":count,"local":local,"initial":head.is_empty()});
     if !matches!(outcome,BackupOutcome::Unchanged) {
         let plan=analyze_merge(settings,cfg,None)?;
         result["draft_key"]=json!(plan.draft_key(cfg)?);

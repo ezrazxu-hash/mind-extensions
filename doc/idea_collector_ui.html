@@ -936,6 +936,30 @@ aside #groups button.active{box-shadow:var(--nav-active-shadow)}
 .msImpact{font-size:12.5px;color:var(--m);line-height:1.45}
 .msImpact b{color:var(--text)}
 @media(max-width:820px){.msBody{grid-template-columns:1fr;overflow:auto}.msLeft{border-right:0;border-bottom:1px solid var(--line);overflow:visible}.msRight{overflow:visible}.msStyleGrid,.msDispRow{grid-template-columns:1fr}}
+#cloudDesk{width:min(640px,95vw);padding:0;max-height:92dvh;font-size:14px}
+#cloudDesk[open]{display:flex;flex-direction:column}
+#cloudDesk .cloudBar{padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#cloudDesk h2{margin:0 auto 0 0}
+#cloudDesk small,#cloudDesk .cloudMeta{font-size:12px;color:var(--m)}
+#cloudDesk .cloudContent{overflow:auto;padding:20px}
+#cloudForm{background:var(--bg-list);border:1px solid var(--line);border-radius:14px;padding:16px}
+#cloudForm label{font-weight:600;margin-right:auto}
+#cloudForm input{margin:10px 0;font-size:14px;padding:10px}
+#cloudForm .row{flex-wrap:wrap}
+#cloudForm button{margin-left:auto}
+#cloudDesk .cloudHeading{margin:22px 0 8px;justify-content:space-between}
+#cloudDesk details{border-top:1px solid var(--line)}
+#cloudDesk summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:10px minmax(0,1fr) auto 10px;gap:12px;align-items:center;padding:14px 6px}
+#cloudDesk summary:hover{background:var(--bg-hover)}
+#cloudDesk summary:before{content:"";width:7px;height:7px;background:var(--accent);border-radius:50%;box-shadow:0 0 0 4px var(--wash)}
+#cloudDesk summary:after{content:"";width:6px;height:6px;border:solid var(--m);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+#cloudDesk details[open] summary:after{transform:rotate(225deg)}
+#cloudDesk summary strong{font-weight:600;overflow-wrap:anywhere}
+#cloudDesk .cloudMeta{display:block;margin-top:4px}
+#cloudDesk .cloudCount{font-size:12px;color:var(--accent-ink);background:var(--wash);border-radius:6px;padding:3px 8px}
+#cloudDesk ul{margin:0 0 14px 28px;list-style:none;padding:9px 12px;background:var(--bg-list);border-radius:9px;font-size:13px;line-height:2}
+#cloudDesk li span{color:var(--m);margin-right:12px}
+#cloudDesk .cloudNote{display:block;padding:12px 20px;border-top:1px solid var(--line);background:var(--bg-list)}
 #versionDesk{width:min(1040px,96vw);padding:0;max-height:94dvh;background:var(--bg)}
 #versionDesk[open]{display:flex;flex-direction:column}
 #versionDesk [hidden]{display:none!important}
@@ -984,6 +1008,23 @@ aside #groups button.active{box-shadow:var(--nav-active-shadow)}
  #versionDesk .vdUnit{grid-template-columns:16px minmax(0,1fr) auto;padding:6px 3px;font-size:13px}
 }
 </style>
+<dialog id="cloudDesk" aria-labelledby="cloudHeading">
+ <div class="row cloudBar">
+  <h2 id="cloudHeading" class="row">云端同步</h2>
+  <button class="outline" onclick="openVersionDesk()">冲突合并示例</button>
+  <button class="iconBtn" id="cloudClose" aria-label="关闭" onclick="$('cloudDesk').close()"></button>
+ </div>
+ <div class="cloudContent">
+  <form id="cloudForm">
+   <div class="row"><label for="cloudTitle">本次同步标题 <small>（选填）</small></label><small id="cloudLength">0 / 50</small></div>
+   <input id="cloudTitle" maxlength="50" autocomplete="off" placeholder="例如：敲定周六读书会安排" aria-describedby="cloudHint">
+   <div class="row"><small id="cloudHint"></small><button class="primary" id="cloudSubmit">模拟同步</button></div>
+  </form>
+  <div class="row cloudHeading"><b>最近云端同步记录</b><small id="cloudStatus" role="status"></small></div>
+  <div id="cloudLog"></div>
+ </div>
+ <small class="cloudNote">演示数据 · 点击记录查看变更明细。模拟同步不会上传资料，刷新后重置。</small>
+</dialog>
 <dialog id="versionDesk" aria-labelledby="vdName">
  <div class="row vdBar"><b class="row" id="vdName"></b><div style="flex:1"></div>
   <select id="vdScenario" aria-label="切换合并示例"><option>同一行有分歧</option><option>修改不同段落</option><option>一端删除，一端编辑</option></select>
@@ -1043,7 +1084,7 @@ aside #groups button.active{box-shadow:var(--nav-active-shadow)}
     <div id="tags"></div>
   </div>
   <div class="sideFoot">
-    <button type="button" id="syncDeskBtn" onclick="openVersionDesk()"></button>
+    <button type="button" id="syncDeskBtn" onclick="openCloudDesk()"></button>
     <button onclick="settings()" id="setup"></button>
     <button type="button" id="themeSideBtn" onclick="toggleTheme()"></button>
   </div>
@@ -4337,7 +4378,7 @@ retrieveDialog.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&e.target===$('rqSearch')){e.preventDefault();e.stopPropagation();if(rqSelected!=null)copyAsset(rqSelected,true)}
 })
 document.onkeydown=e=>{
-if($('versionDesk').open)return
+if($('versionDesk').open||$('cloudDesk').open)return
 if(e.isComposing||e.keyCode===229)return
 if(retrieveDialog.open)return
 if(e.ctrlKey&&e.altKey&&e.code==='KeyK'){e.preventDefault();if(!e.repeat)quickRetrieve();return}
@@ -4353,12 +4394,14 @@ else if(e.key=='Escape'&&(searchActive||searchFiltersOpen))clearSearch(true)
 else if(e.key.startsWith('Arrow')&&['ArrowUp','ArrowDown'].includes(e.key)&&!e.target.matches('input,select')&&rows.length){e.preventDefault();pick(rows[Math.max(0,Math.min(rows.length-1,rows.indexOf(current())+(e.key=='ArrowDown'?1:-1)))].id);document.querySelector('.chosen').scrollIntoView({block:'nearest'})}}
 function route(){
  if($('versionDesk').open)$('versionDesk').close()
+ if($('cloudDesk').open)$('cloudDesk').close()
  if(retrieveDialog.open)retrieveDialog.close()
  actions.close()
  if(m.open&&m.classList.contains('capture'))m.oncancel()
  m.close();go('收件箱');let h=location.hash.slice(1)
  document.body.classList.toggle('demo',h=='shortcuts')
  if(h==='sync'){openVersionDesk();return}
+ if(h==='cloud-sync'){openCloudDesk();return}
  if(demo()){code.focus();position();return}
  ({retrieve:()=>{allScope='reuse';go('全部内容')},prompts:()=>{allScope='reuse';go('全部内容')},model:llmSettings,llm:llmSettings,agent:agentSettings,retry:retryModal,rules:ruleList,history:runHistory,trash:()=>go('回收站'),tags:manageTags,P01:tray,P02:quick,P03:()=>{},P04:()=>q.focus(),P05:settings,review:()=>{reviewPrefs.showInNav=true;go('周期回顾')},P06:()=>go('提醒'),P07:()=>go('待办'),P08:exchangeModal})[h]?.()}
 const sunSvg='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>'
@@ -4594,7 +4637,59 @@ function openVersionDesk(record=null){
  reset()
  if(!desk.open)desk.showModal()
 }
-$('syncDeskBtn').innerHTML=icon('刷新')+'同步与合并<small style="margin-left:auto;color:var(--accent-ink)">示例</small>'
+$('syncDeskBtn').innerHTML=icon('刷新')+'云端同步<small style="margin-left:auto;color:var(--accent-ink)">示例</small>'
+$('cloudHeading').insertAdjacentHTML('afterbegin',icon('刷新'))
+$('cloudClose').innerHTML=icon('清除')
+// 整次同步的演示记录独立于单条正文历史，仅保留在当前页面。
+const cloudBatches=[
+ [['更新','周六读书会'],['新增','《边城》第三章摘录'],['新增','读书会签到表']],
+ [['更新','季度复盘'],['更新','下周行动清单']],
+ [['新增','旅行灵感'],['删除','旧行程草稿']]
+]
+let cloudRound=0
+function addCloudEntry(name,when,device,changes){
+ const entry=document.createElement('details')
+ entry.innerHTML='<summary><span><strong></strong><span class="cloudMeta"></span></span><span class="cloudCount">'+changes.length+' 条变更</span></summary><ul></ul>'
+ entry.querySelector('strong').textContent=name
+ entry.querySelector('.cloudMeta').textContent=when+' · '+device+' · 已同步'
+ for(const [action,item] of changes){
+  const row=document.createElement('li'),label=document.createElement('span')
+  label.textContent=action
+  row.append(label,item)
+  entry.querySelector('ul').append(row)
+ }
+ const log=$('cloudLog')
+ log.prepend(entry)
+ if(log.childElementCount>10)log.lastElementChild.remove()
+}
+addCloudEntry('清理过期的旅行计划','前天 18:05','本机',cloudBatches[2])
+addCloudEntry('整理季度复盘和下周待办','昨天 21:36','家用电脑',cloudBatches[1])
+addCloudEntry('补充读书会讨论提纲','昨天 22:18','办公电脑',[['更新','周六读书会'],['新增','讨论提纲']])
+function cloudDefaultTitle(){
+ const changes=cloudBatches[cloudRound]
+ return changes[0][0]+'《'+changes[0][1]+'》等 '+changes.length+' 条内容'
+}
+function updateCloudForm(){
+ $('cloudLength').textContent=$('cloudTitle').value.length+' / 50'
+ $('cloudHint').textContent=$('cloudTitle').value.trim()?'本机待同步 '+cloudBatches[cloudRound].length+' 条变更':'留空将使用「'+cloudDefaultTitle()+'」'
+}
+function openCloudDesk(){
+ updateCloudForm()
+ $('cloudDesk').showModal()
+ $('cloudDesk').querySelector('.cloudContent').scrollTop=0
+ $('cloudTitle').focus()
+}
+$('cloudTitle').oninput=updateCloudForm
+$('cloudForm').onsubmit=e=>{
+ e.preventDefault()
+ const name=$('cloudTitle').value.trim()||cloudDefaultTitle()
+ const time=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
+ addCloudEntry(name,'今天 '+time,'本机',cloudBatches[cloudRound])
+ $('cloudStatus').textContent='模拟同步成功 · 已添加到顶部'
+ cloudRound=(cloudRound+1)%cloudBatches.length
+ $('cloudTitle').value=''
+ updateCloudForm()
+}
 initColumnGrips()
 window.onhashchange=route;route()
 </script></html>

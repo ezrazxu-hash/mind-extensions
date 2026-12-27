@@ -35,7 +35,22 @@ impl Snapshot {
             data["source"] = json!({"app":name});
         }
         let files = selected.then(|| clipboard.get().file_list().ok()).flatten();
-        let pixels = if let Ok(image) = clipboard.get_image() {
+        let plain = selected.then(|| clipboard.get_text().ok()).flatten();
+        let rich = if selected && files.is_none() {
+            clipboard.get().html().ok().and_then(|html| {
+                super::selection::markdown(
+                    &html,
+                    &super::selection::normalize(plain.as_deref().unwrap_or("")),
+                )
+            })
+        } else {
+            None
+        };
+        let pixels = if let Some(markdown) = rich {
+            data["content"] = json!(markdown);
+            data["format"] = json!("markdown");
+            None
+        } else if let Ok(image) = clipboard.get_image() {
             data["content"] = json!(format!("图片 · {} × {}", image.width, image.height));
             let buf = RgbaImage::from_raw(
                 image.width as u32,
@@ -64,7 +79,14 @@ impl Snapshot {
             data["content"] = json!(file.file_name().unwrap_or_default().to_string_lossy());
             Some(reader.decode().map_err(|_| "图片过大或无法解码")?)
         } else {
-            let text = clipboard.get_text().map_err(|_| "没有可保存的文本或图片")?;
+            let text = plain
+                .or_else(|| clipboard.get_text().ok())
+                .ok_or("没有可保存的文本或图片")?;
+            let text = if selected {
+                super::selection::normalize(&text)
+            } else {
+                text
+            };
             if text.trim().is_empty() {
                 return Err("剪贴板文本为空");
             }

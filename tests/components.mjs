@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { parse, compileScript } from 'vue/compiler-sfc'
 import * as vue from 'vue'
 import ts from 'typescript'
+import * as textDiff from '../ui/textDiff.ts'
 import * as templates from '../ui/templates.ts'
 
 // Exercise the real component setup and event handlers with a simulated Tauri window.
@@ -21,6 +22,8 @@ function setup(name, call, props = {}, emit = () => {}) {
     vue: { ...vue, useModel: (props, key) => vue.toRef(props, key), onBeforeUnmount() {}, onMounted() {}, onUnmounted() {} },
     './api': { call, error: String, assetType: (r) => r.type },
     './SecretInput.vue': { default: {} },
+    './textDiff': textDiff,
+    './SyncLog.vue': { default: {} },
     './TextHistory.vue': { default: {} },
     './TextConflict.vue': { default: {} },
     './templates': templates,
@@ -212,6 +215,35 @@ test('sync shortcut reflects configuration, running state and local or remote ch
     props.status.running = true
     assert.equal(state.state.value, '同步中')
   }
+})
+
+test('line history highlights separate edits without splitting graphemes or restoring markup', () => {
+  const {state}=setup('TextHistory',async()=>[],{item:{content:'周日三点开会👩‍💻'}})
+  state.versions.value=[{seq:1,content:'周六两点开会👩‍🎨',mapping:[0]}]
+  const [{diff,text}]=state.timeline.value
+  assert.equal(diff.filter(p=>p.removed).map(p=>p.text).join(''),'六两👩‍🎨')
+  assert.equal(diff.filter(p=>p.added).map(p=>p.text).join(''),'日三👩‍💻')
+  state.restore(text)
+  assert.equal(state.draft.value.content,'周六两点开会👩‍🎨')
+})
+
+test('upload sends the optional title and refreshes successful cloud entries', async () => {
+  let title
+  const { state } = setup('Settings', async (op, data) => {
+    if (op === 'backup_now') {
+      title = data.sync_title
+      return {ok:true,result:{snapshot:{item_count:1,db_bytes:200},snapshots:[]}}
+    }
+    if (op === 'backup_list') return {ok:true,manifest:{},recent:{Ok:[{title}]}}
+    if (op === 'backup_status') return {}
+    throw Error(op)
+  }, {syncOnly:true})
+  state.info.value = {config:{}}
+  state.syncTitle.value = '读书笔记'
+  await state.uploadLocal()
+  assert.equal(title,'读书笔记')
+  assert.equal(state.syncTitle.value,'')
+  assert.equal(state.recent.value.Ok[0].title,title)
 })
 
 test('sync compares once, waits for explicit upload and reports unchanged data', async () => {

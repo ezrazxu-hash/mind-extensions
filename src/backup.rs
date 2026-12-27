@@ -44,6 +44,8 @@ const PK_SEP: char = '\x1f';
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BackupConfig {
+    #[serde(skip)]
+    pub sync_title: String,
     pub auto_pull: bool,
     pub on_exit: bool,
     pub enabled: bool,
@@ -64,6 +66,7 @@ pub struct BackupConfig {
 impl Default for BackupConfig {
     fn default() -> Self {
         Self {
+            sync_title: String::new(),
             auto_pull: true,
             on_exit: false,
             enabled: false,
@@ -86,6 +89,7 @@ impl Default for BackupConfig {
 impl BackupConfig {
     pub fn from_settings(s: &Settings) -> Self {
         Self {
+            sync_title: String::new(),
             auto_pull: s.backup_auto_pull,
             on_exit: s.backup_on_exit,
             enabled: s.backup_enabled,
@@ -159,6 +163,8 @@ pub struct Manifest {
     pub snapshots: Vec<SnapshotMeta>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deltas: Vec<DeltaMeta>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    recent_syncs: Vec<String>,
 }
 
 impl Manifest {
@@ -1065,6 +1071,8 @@ pub(super) fn load_manifest_cached(
 
 #[path = "backup_sync.rs"]
 mod sync;
+#[path = "sync_log.rs"]
+mod sync_log;
 pub use sync::{
     compare_latest, analyze_merge, apply_merge_with_resolutions, apply_reviewed_merge, pull_latest, pull_incremental, ConflictChoice, ItemConflict,
     MergeApplyResult, MergePlan, PullResult, PullSummary,
@@ -1142,6 +1150,13 @@ pub fn probe_remote(
     settings: &Settings,
     cfg: &BackupConfig,
 ) -> std::result::Result<(bool, usize, String, i64, BackupOutcome), String> {
+    probe_with_manifest(settings, cfg).map(|(state, _)| state)
+}
+
+fn probe_with_manifest(
+    settings: &Settings,
+    cfg: &BackupConfig,
+) -> Result<((bool, usize, String, i64, BackupOutcome), Option<Manifest>), String> {
     let storage = build_storage(cfg)?;
     let db = settings.open().map_err(|e| format!("无法打开本地库: {e}"))?;
     track_changes(&db).map_err(|e| format!("启用备份变更记录失败: {e}"))?;
@@ -1168,7 +1183,7 @@ pub fn probe_remote(
         }
         _ => BackupOutcome::Unchanged,
     };
-    Ok((dirty, dirty_count, head, rev, outcome))
+    Ok(((dirty, dirty_count, head, rev, outcome), manifest))
 }
 
 fn ensure_remote_state(db: &Connection, remote_fp: &str) -> rusqlite::Result<()> {
@@ -1793,6 +1808,7 @@ pub(crate) fn run_backup_with_compact_limit(
             &head,
             enc_key.as_ref(),
             &remote_known_blobs,
+            &cfg.sync_title,
             started,
         );
     }
@@ -1807,10 +1823,12 @@ pub(crate) fn run_backup_with_compact_limit(
     let snapshot_rev: i64;
     let snapshot_max_seq: i64;
     let history_seq:i64;
+    let sync_details;
 
     let (item_count, asset_count, image_count, uploaded_blobs, skipped_blobs, blob_keys) = {
         let tmp_db =
             Connection::open(&tmp_path).map_err(|e| format!("打开临时快照库失败: {e}"))?;
+        sync_details = sync_log::details(&tmp_db, head.is_empty())?;
         // Capture the revision & changelog watermark actually copied, before stripping attachments.
         history_seq=tmp_db.query_row("SELECT coalesce(max(seq),0) FROM text_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
         crate::versions::drain(&tmp_db)?;
@@ -1941,6 +1959,8 @@ pub(crate) fn run_backup_with_compact_limit(
     };
 
     manifest.version = 2;
+    manifest.record_sync(&cfg.sync_title, sync_details, &meta.id, &meta.created_at,
+        &meta.device, meta.item_count as usize, false, enc_key.as_ref())?;
     manifest.encrypted = encrypted;
     manifest.updated_at = created_at;
     manifest.latest_id = Some(snap_id.clone());
@@ -3538,6 +3558,8 @@ mod tests {
             ..Default::default()
         };
 
+        let mut cfg = cfg;
+        cfg.sync_title = "  同步测试手记  ".into();
         // Initial seed on A + full backup
         let mut db_a = settings_a.open().unwrap();
         let it = crate::capture(
@@ -3560,6 +3582,10 @@ mod tests {
         };
         assert!(!r0.incremental);
 
+        let initial = list_snapshots(&cfg).unwrap();
+        assert!(!serde_json::to_string(&initial).unwrap().contains("同步测试手记"));
+        assert_eq!(initial.sync_log(&cfg.password).unwrap()[0].title, "同步测试手记");
+        cfg.sync_title.clear();
         // B restores initial snapshot
         let restored = restore_snapshot(&settings_b, &cfg, None).unwrap();
         settings_b.library_id = restored.library_id;
@@ -3585,6 +3611,11 @@ mod tests {
         assert!(r1.incremental);
         assert_eq!(r1.delta_count, 1);
 
+        let recent = list_snapshots(&cfg).unwrap().sync_log(&cfg.password).unwrap();
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].details[0], ("更新".into(), "初始笔记".into()));
+        assert!(recent[0].title.contains("初始笔记"));
+        assert_eq!(recent[1].title, "同步测试手记");
         // B detects RemoteAhead and pulls incrementally (0 full snapshot download!)
         assert!(matches!(
             run_backup(&settings_b, &cfg, false, None).unwrap(),
@@ -3662,6 +3693,7 @@ mod tests {
         let m = list_snapshots(&cfg).unwrap();
         assert_eq!(m.snapshots.len(), 2);
         assert_eq!(m.deltas.len(), 0);
+        assert_eq!(m.sync_log(&cfg.password).unwrap().len(), 4);
 
         fs::remove_dir_all(&base).unwrap();
     }

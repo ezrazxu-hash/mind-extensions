@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod backup_worker;
 mod clipboard;
+mod selection;
 mod llm_worker;
 mod native;
 mod reminders;
@@ -501,6 +502,7 @@ fn backup_cfg_from_data(data: &Value, c: &Settings) -> backup::BackupConfig {
             };
         }
         set_str!(
+            "sync_title" => sync_title,
             "backup_backend" => backend,
             "backup_local_dir" => local_dir,
             "backup_s3_endpoint" => s3_endpoint,
@@ -700,9 +702,14 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 };
             }
             "backup_list" => {
-                let res = run_blocking("BACKUP_FAILED", move || backup::list_snapshots(&cfg)).await?;
+                let res = run_blocking("BACKUP_FAILED", move || {
+                    backup::list_snapshots(&cfg).map(|manifest| {
+                        let recent = manifest.sync_log(&cfg.password);
+                        json!({"ok":true, "manifest":manifest, "recent":recent})
+                    })
+                }).await?;
                 return match res {
-                    Ok(manifest) => Ok(json!({ "ok": true, "manifest": manifest })),
+                    Ok(result) => Ok(result),
                     Err(err) => Ok(json!({ "ok": false, "error": err })),
                 };
             }
