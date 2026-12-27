@@ -402,6 +402,7 @@ footer {
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
+#sidebarBackup {container-type:inline-size; min-width:0}
 .sideFoot > button {
   white-space: nowrap;
 }

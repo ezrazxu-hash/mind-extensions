@@ -338,3 +338,65 @@ fn accepted_purge_counts_as_one_update() {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[test]
+fn compare_latest_previews_both_sides_without_applying() {
+    let (dir, a, b, cfg, id) = paired_libraries();
+    let clean = compare_latest(&b, &cfg).unwrap();
+    assert_eq!(clean["dirty"], false);
+    assert!(clean["plan"].is_null());
+    edit(&a, &id, "云端修订");
+    let local = compare_latest(&a, &cfg).unwrap();
+    assert_eq!(local["local"][0]["preview"], "云端修订");
+    assert!(local["local"][0]["fields"].as_array().unwrap().iter()
+        .any(|f| f[1] == "原文" && f[2] == "云端修订"));
+    run_backup(&a, &cfg, true, None).unwrap();
+    let diff = compare_latest(&b, &cfg).unwrap();
+    assert_eq!(diff["plan"]["changes"][0]["kind"], "云端更新");
+    assert!(diff["plan"]["changes"][0]["fields"].as_array().unwrap().iter()
+        .any(|f| f[1] == "原文" && f[2] == "云端修订"));
+    assert_eq!(crate::get(&b.open().unwrap(), &id, false).unwrap()["content"], "原文");
+    edit(&b, &id, "本地修订");
+    let conflict = compare_latest(&b, &cfg).unwrap();
+    assert_eq!(conflict["plan"]["conflicts"][0]["id"], id);
+    assert_eq!(conflict["local"][0]["preview"], "本地修订");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn offline_journals_are_reviewed_and_keep_both_has_one_append_target() {
+    let (dir,a,b,cfg,_) = paired_libraries();
+    let save = |s:&Settings, text:&str| {
+        crate::quick_save(&mut s.open().unwrap(), json!({"type":"日记","request_id":text,"content":text}),None,false)
+            .unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let id = save(&a,"甲设备");
+    assert_eq!(id,save(&b,"乙设备"));
+    run_backup(&a,&cfg,true,None).unwrap();
+    let p=analyze_merge(&b,&cfg,None).unwrap();
+    assert!(p.conflicts.iter().any(|c|c.id==id));
+    let r=apply(&b,&cfg,&p,&id,ConflictChoice::KeepBoth,true);
+    assert_eq!(r.conflict_copies,1);
+    assert_eq!(save(&b,"继续"),id);
+    let db=b.open().unwrap();
+    let n:i64=db.query_row("SELECT count(*) FROM item WHERE body->>'$.journal_day' IS NOT NULL",[],|r|r.get(0)).unwrap();
+    assert_eq!(n,1);
+    assert!(crate::get(&db,&id,false).unwrap()["content"].as_str().unwrap().contains("甲设备"));
+    drop(db);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn local_preview_includes_metadata_and_related_changes() {
+    let (dir,a,_,cfg,id)=paired_libraries();
+    let db=a.open().unwrap();
+    db.execute("UPDATE item SET stage='organized',status='archived' WHERE id=?",[&id]).unwrap();
+    crate::organize::set_tags(&db,&id,&json!(["工作"])).unwrap();
+    let diff=compare_latest(&a,&cfg).unwrap();
+    let fields=diff["local"][0]["fields"].as_array().unwrap();
+    assert!(fields.contains(&json!(["状态","inbox","archived"])));
+    assert!(fields.contains(&json!(["阶段","inbox","organized"])));
+    assert!(fields.iter().any(|f|f[2]=="标签有变化"));
+    drop(db);
+    fs::remove_dir_all(dir).unwrap();
+}

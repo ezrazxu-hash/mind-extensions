@@ -234,7 +234,7 @@ fn trigger(app: &AppHandle, action: &str) {
     std::thread::spawn(move || {
         let state = app.state::<Shared>();
         let mut s = state.lock().unwrap();
-        if matches!(action.as_str(), "quick" | "flash" | "selection" | "retrieve") {
+        if matches!(action.as_str(), "quick" | "journal" | "flash" | "selection" | "retrieve") {
             if s.config.library_id.is_empty() {
                 return toast(&app, "请先在设置中初始化本地库");
             }
@@ -250,7 +250,7 @@ fn trigger(app: &AppHandle, action: &str) {
                 return;
             }
             let source = if s.config.source { target.name() } else { None };
-            if action == "quick" {
+            if action == "quick" || action == "journal" {
                 let w = window(&app, "quick");
                 if !w.is_focused().unwrap_or(false) {
                     s.target = target;
@@ -261,7 +261,7 @@ fn trigger(app: &AppHandle, action: &str) {
                 }
                 let _ = native::position(&w, false);
                 show(&w);
-                let _ = w.emit_to("quick", "opened", &s.source);
+                let _ = w.emit_to("quick", "opened", json!({"source":s.source,"journal":action=="journal"}));
                 return;
             }
             let selected = action == "selection";
@@ -476,6 +476,9 @@ fn info_json(s: &State, ready: bool) -> Value {
 
 fn get_item_with_image(db: &rusqlite::Connection, id: &str, trash: bool) -> Result<Value> {
     let mut item = get(db, id, trash)?;
+    if item["type"] == "日记" && item["journal_day"].is_string() {
+        item["journal_entries"] = json!(journal::entries(item["content"].as_str().unwrap_or_default()));
+    }
     if item["format"] == "image" {
         item["png"] = json!(STANDARD.encode(image_bytes(db, id)?));
     }
@@ -579,7 +582,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             let c = &s.config;
             (c.clone(), c.llm_endpoint()?)
         };
-        let (content, source_app) = with_db(app, &cfg, |db| {
+        let (content, source_app, diary) = with_db(app, &cfg, |db| {
             let item = get(db, &id, false)?;
             if item["format"] == "image" {
                 return Err("LLM_IMAGE_UNSUPPORTED");
@@ -593,12 +596,16 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 return Err("LLM_EMPTY_CONTENT");
             }
             let source_app = item["source"]["app"].as_str().map(str::to_owned);
-            Ok((content, source_app))
+            Ok((content, source_app, item["type"]=="日记" && item["journal_day"].is_string()))
         })?;
         let is_title = op == "llm_regenerate_title";
+        if diary && is_title { return Err(INVALID); }
+        let original = diary.then(||content.clone());
         let result = tauri::async_runtime::spawn_blocking(move || {
             if is_title {
                 llm::generate_title(&endpoint, &content, source_app.as_deref())
+            } else if diary {
+                llm::generate_journal_summary(&endpoint, &content)
             } else {
                 llm::generate_summary(&endpoint, &content, source_app.as_deref())
             }
@@ -608,6 +615,15 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         return match result {
             Ok(text) => {
                 let updated = with_db(app, &cfg, |db| {
+                    if let Some(expected) = original.as_deref() {
+                        let tx = db.transaction().map_err(|_| "WRITE_FAILED")?;
+                        if get(&tx, &id, false)?["content"].as_str().map(str::trim) != Some(expected) {
+                            return Err("REVISION_CONFLICT");
+                        }
+                        let updated = llm::save_ai_summary(&tx, &id, &text)?;
+                        tx.commit().map_err(|_| "WRITE_FAILED")?;
+                        return Ok(updated);
+                    }
                     if is_title {
                         llm::save_ai_title(db, &id, &text)
                     } else {
@@ -645,6 +661,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 | "backup_now"
                 | "backup_restore"
                 | "backup_pull_latest"
+                | "backup_compare"
                 | "backup_analyze_merge"
                 | "backup_resolve_merge"
         )
@@ -814,6 +831,10 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                         Ok(json!({ "ok": false, "error": err }))
                     }
                 };
+            }
+            "backup_compare" => {
+                let result = run_blocking("BACKUP_FAILED", move || backup::compare_latest(&settings_copy, &cfg)).await?;
+                return Ok(result.unwrap_or_else(|err| json!({"ok":false,"error":err})));
             }
             "backup_analyze_merge" => {
                 let snap_id = data["snapshot_id"].as_str().map(str::to_owned);
@@ -1383,6 +1404,15 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 }
                 return Ok(Value::Null);
             }
+            "journal_info" => {
+                let cfg = s.config.clone();
+                drop(s);
+                return with_db(app, &cfg, |db| {
+                    let mut info = journal::today_info(db)?;
+                    info["ai"] = json!(cfg.journal_summary_active());
+                    Ok(info)
+                });
+            }
             "draft_read" => {
                 let mut draft = s.config.read_draft()?;
                 if draft.is_object() {
@@ -1435,14 +1465,18 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 }
                 let cfg = s.config.clone();
                 drop(s);
+                let diary = data["type"] == "日记";
+                let summarize = diary && cfg.journal_summary_active();
                 let saved = with_db(app, &cfg, |db| {
-                    let res = capture_with_image(db, "quick", data, png_bytes.as_deref())?;
+                    let res = quick_save(db, data, png_bytes.as_deref(), summarize)?;
                     if let (Some(pid), Some(iid)) = (project_id.as_deref(), res["id"].as_str()) {
                         let _ = projects::add_items(db, &json!({ "project_id": pid, "item_ids": [iid] }));
                     }
                     Ok(res)
                 })?;
-                if png_bytes.is_none() {
+                if summarize {
+                    llm_worker::wake();
+                } else if !diary && png_bytes.is_none() {
                     if let Some(id) = saved["id"].as_str() {
                         llm_worker::enqueue_if_active(&cfg, id);
                     }
@@ -1452,7 +1486,9 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 let _ = app.emit_to("main", "refresh", ());
                 toast(
                     app,
-                    if cleared {
+                    if cleared && diary {
+                        if saved["appended"] == true { "已追加到今日日记" } else { "已保存今日日记" }
+                    } else if cleared {
                         "已保存到收件箱"
                     } else {
                         "已保存，但旧草稿清理失败"
@@ -1811,7 +1847,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 backup_worker::wake();
             }
         }
-        "quick" | "flash" => trigger(app, &op),
+        "quick" | "journal" | "flash" => trigger(app, &op),
         "copy" => copy(data["text"].as_str().ok_or(INVALID)?)?,
         "open_url" => native::open_url(data["url"].as_str().ok_or(INVALID)?)?,
         "retry" | "discard" | "recover" => {

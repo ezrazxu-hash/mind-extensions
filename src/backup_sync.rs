@@ -35,6 +35,8 @@ pub struct ItemConflict {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MergePlan {
+    #[serde(default)]
+    pub changes: Vec<Value>,
     pub target_id: String,
     pub local_rev: i64,
     pub target_device: String,
@@ -1841,7 +1843,8 @@ fn conflict_fields(a: &ItemRow, b: &ItemRow, related: bool) -> Vec<(String, Stri
         if left[key] != right[key] {
             let label = match key.as_str() {
                 "title" => "标题", "content" => "正文", "note" => "备注",
-                "url" => "链接", "source" => "来源", _ => key.as_str(),
+                "url" => "链接", "source" => "来源", "summary" => "AI 总结",
+                "starred" => "重点关注", "type" => "分类", _ => key.as_str(),
             };
             fields.push((label.into(), display(&left[key]), display(&right[key])));
         }
@@ -1861,6 +1864,20 @@ fn conflict_fields(a: &ItemRow, b: &ItemRow, related: bool) -> Vec<(String, Stri
         fields.push(("关联数据".into(), "本地版本".into(), "任务、提醒、附件、标签或项目有变化".into()));
     }
     fields
+}
+
+fn preview_fields(before: &ItemRow, after: &ItemRow, related: bool) -> Vec<(String,String,String)> {
+    conflict_fields(before, after, related).into_iter().map(|(key,a,b)| {
+        let shared = a.chars().zip(b.chars()).take_while(|(x,y)| x == y).count();
+        let clip = |s: String| {
+            if s.chars().take(1201).count() <= 1200 { return s; }
+            let skip = shared.saturating_sub(400);
+            let mut chars = s.chars().skip(skip);
+            let part: String = chars.by_ref().take(1200).collect();
+            format!("{}{}{}", if skip > 0 {"…"} else {""}, part, if chars.next().is_some() {"…"} else {""})
+        };
+        (key,clip(a),clip(b))
+    }).collect()
 }
 
 fn text_plan(db:&Connection,l:&ItemRow,r:&ItemRow,related:bool)->Option<Value>{
@@ -1923,6 +1940,12 @@ fn related_owner(db: &Connection, ch: &DeltaChange) -> Result<Option<String>, St
 }
 
 fn collect_local_dirty_items(db: &Connection) -> Result<HashSet<String>, String> {
+    let mut dirty = HashSet::new();
+    visit_dirty_items(db, |id,_| { dirty.insert(id); })?;
+    Ok(dirty)
+}
+
+fn visit_dirty_items(db:&Connection, mut visit: impl FnMut(String,&str)) -> Result<(),String> {
     // Legacy changelog rows have no owner. Resolve surviving task and asset rows
     // in one query, including their owners recorded before deletion on new clients.
     let mut stmt = db.prepare(
@@ -1933,7 +1956,6 @@ fn collect_local_dirty_items(db: &Connection) -> Result<HashSet<String>, String>
     ).map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,
         r.get::<_,Option<String>>(2)?))).map_err(|e| e.to_string())?;
-    let mut dirty = HashSet::new();
     for row in rows {
         let (table,pk,owner) = row.map_err(|e| e.to_string())?;
         let id = match table.as_str() {
@@ -1943,9 +1965,72 @@ fn collect_local_dirty_items(db: &Connection) -> Result<HashSet<String>, String>
             "call_history" => None,
             _ => owner,
         };
-        if let Some(id) = id { dirty.insert(id); }
+        if let Some(id) = id { visit(id,&table); }
     }
-    Ok(dirty)
+    Ok(())
+}
+
+/// Inspect both sides without applying changes or uploading a snapshot.
+pub fn compare_latest(settings: &Settings, cfg: &BackupConfig) -> Result<Value,String> {
+    let (dirty, count, head, _, outcome) = probe_remote(settings,cfg)?;
+    let db = settings.open().map_err(str::to_owned)?;
+    let mut local = Vec::new();
+    if dirty {
+        let mut kinds = BTreeMap::new();
+        visit_dirty_items(&db, |id, table| {
+            let labels = kinds.entry(id).or_insert_with(std::collections::BTreeSet::new);
+            match table {
+                "item_tag" => { labels.insert("标签"); }
+                "project_item" => { labels.insert("项目"); }
+                "asset" | "image" => { labels.insert("附件"); }
+                "task" => { labels.insert("任务"); }
+                "reminder" => { labels.insert("提醒"); }
+                _ => {}
+            }
+        })?;
+        let mut ids = kinds.keys().take(100).cloned().collect::<Vec<_>>();
+        if head.is_empty() {
+            ids = db.prepare("SELECT id FROM item ORDER BY updated_at DESC LIMIT 100")
+                .map_err(|e|e.to_string())?.query_map([], |r|r.get(0)).map_err(|e|e.to_string())?
+                .collect::<rusqlite::Result<Vec<String>>>().map_err(|e|e.to_string())?;
+        }
+        for id in ids.iter().take(100) {
+            if let Some(row) = read_item_row(&db,id)? {
+                let (title,preview) = item_title_and_preview(&row.body);
+                let base = db.query_row(
+                    "SELECT b.body,b.metadata FROM text_base b JOIN _backup_state s
+                     ON b.fp=s.remote_fp AND b.head=s.head WHERE b.item=?",
+                    [id], |r| Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?))
+                ).optional().map_err(|e|e.to_string())?;
+                let mut fields = Vec::new();
+                if let Some((body, metadata)) = base {
+                    let mut old = ItemRow {body,..row.clone()};
+                    if let Some(raw) = metadata {
+                        (old.status,old.stage,old.reviewed,old.deleted_at) =
+                            serde_json::from_str(&raw).map_err(|e|e.to_string())?;
+                    } else {
+                        fields.push(("状态与阶段".into(),"旧版未记录".into(),format!("{} · {}",row.status,row.stage)));
+                    }
+                    fields.extend(preview_fields(&old,&row,false));
+                }
+                if let Some(labels) = kinds.get(id).filter(|labels| !labels.is_empty()) {
+                    fields.push(("关联数据".into(),"未记录明细".into(),
+                        format!("{}有变化", labels.iter().copied().collect::<Vec<_>>().join("、"))));
+                }
+                local.push(json!({"kind":if row.deleted_at.is_some(){"本地回收站"}else{"本地修改"},
+                    "title":title,"preview":preview,"fields":fields,"from_base":true}));
+            } else {
+                local.push(json!({"kind":"本地删除","title":id,"preview":""}));
+            }
+        }
+    }
+    let mut result = json!({"ok":true,"dirty":dirty,"count":count,"local":local,"initial":head.is_empty()});
+    if !matches!(outcome,BackupOutcome::Unchanged) {
+        let plan=analyze_merge(settings,cfg,None)?;
+        result["draft_key"]=json!(plan.draft_key(cfg)?);
+        result["plan"]=json!(plan);
+    }
+    Ok(result)
 }
 
 /// Dry-run 3-way conflict analysis before merging.
@@ -1992,7 +2077,7 @@ pub fn analyze_merge(
             remote_updated:plan.updated,
             remote_deleted:plan.deleted,
             local_kept:plan.kept,
-            conflicts:plan.conflicts,
+            changes:plan.changes, conflicts:plan.conflicts,
             ms: started.elapsed().as_millis() as u64,
         });
     }
@@ -2020,7 +2105,7 @@ pub fn analyze_merge(
         remote_updated:plan.updated,
         remote_deleted:plan.deleted,
         local_kept:plan.kept,
-        conflicts:plan.conflicts,
+        changes:plan.changes, conflicts:plan.conflicts,
         ms: started.elapsed().as_millis() as u64,
     })
 }
@@ -2051,6 +2136,8 @@ pub(super) fn clone_local_item_as_conflict_copy(
         format!("{prefix}{old_title}")
     };
     body_val["title"] = json!(new_title);
+    // A retained copy is a separate note, not another append target.
+    if let Some(obj) = body_val.as_object_mut() { obj.remove("journal_day"); }
     body_val["conflict_of"] = json!(original_id);
     body_val["conflict_at"] = json!(ts);
     let body_str = body_val.to_string();

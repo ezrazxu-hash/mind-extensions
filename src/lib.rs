@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod backup;
 mod discovery;
+pub mod journal;
 pub mod library;
 pub mod llm;
 pub mod merge;
@@ -106,7 +107,7 @@ fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
 }
 
 pub fn capture(db: &mut Connection, channel: &str, v: Value) -> Result<Value> {
-    save(db, channel, v, None)
+    save(db, channel, v, None, false)
 }
 
 pub fn capture_with_image(
@@ -115,11 +116,11 @@ pub fn capture_with_image(
     v: Value,
     png: Option<&[u8]>,
 ) -> Result<Value> {
-    save(db, channel, v, png)
+    save(db, channel, v, png, false)
 }
 
 pub fn flash(db: &mut Connection, v: Value, png: Option<&[u8]>) -> Result<Value> {
-    save(db, "flash", v, png)
+    save(db, "flash", v, png, false)
 }
 
 pub fn image_bytes(db: &Connection, id: &str) -> Result<Vec<u8>> {
@@ -127,7 +128,11 @@ pub fn image_bytes(db: &Connection, id: &str) -> Result<Vec<u8>> {
         .map_err(|_| "READ_FAILED")
 }
 
-fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) -> Result<Value> {
+pub fn quick_save(db: &mut Connection, v: Value, png: Option<&[u8]>, summarize: bool) -> Result<Value> {
+    save(db, "quick", v, png, summarize)
+}
+
+fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>, summarize: bool) -> Result<Value> {
     let local = matches!(channel, "manual" | "quick");
     let obj = v.as_object_mut().ok_or(INVALID)?;
     let plan = if local { obj.remove("plan") } else { None };
@@ -232,6 +237,10 @@ fn save(db: &mut Connection, channel: &str, mut v: Value, png: Option<&[u8]>) ->
             return Err("REQUEST_CONFLICT");
         }
         (id, time)
+    } else if channel == "quick" && v["type"] == "日记" {
+        let result = journal::append(&tx, v, &request, &hash, tags, png, summarize, chrono::Local::now())?;
+        tx.commit().map_err(db_error)?;
+        return Ok(result);
     } else {
         let (id, time) = (uuid(), now());
         if stage == "inbox" {
@@ -414,6 +423,7 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
         return Err("REVISION_CONFLICT");
     }
     drop(stmt);
+    if matches!(action, "restore" | "type") { journal::detach_if_duplicate(&tx, id)?; }
     if action == "restore" {
         tx.execute(
             "UPDATE reminder SET state='inactive' WHERE item_id=? AND state!='done' AND due<=?",
@@ -485,6 +495,7 @@ pub fn bulk_action(db: &mut Connection, data: &Value) -> Result<Value> {
                         params![id, time],
                     )
                     .map_err(db_error)?;
+                journal::detach_if_duplicate(&tx,id)?;
                 tx.execute(
                     "UPDATE reminder SET state='inactive' WHERE item_id=?1 AND state!='done' AND due<=?2",
                     params![id, time],
@@ -501,6 +512,7 @@ pub fn bulk_action(db: &mut Connection, data: &Value) -> Result<Value> {
                         params![id, time, val],
                     )
                     .map_err(db_error)?;
+                journal::detach_if_duplicate(&tx,id)?;
             }
         }
         "add_tags" => {
@@ -594,6 +606,41 @@ mod tests {
             .unwrap();
         let db = cfg.open().unwrap();
         (db, dir)
+    }
+
+    #[test]
+    fn quick_journal_keeps_entries_and_ignores_stale_summaries() {
+        let (mut db, dir) = temp_db();
+        let first = json!({"request_id":"a","type":"日记","content":"晨跑","tags":["跑步"],"note":"天气好"});
+        let second = json!({"request_id":"b","type":"日记","content":"晚餐","tags":["家人"],"plan":{"op":"star"}});
+        let a = quick_save(&mut db, first, Some(b"one"), true).unwrap();
+        let id = a["id"].as_str().unwrap();
+        let old = get(&db, id, false).unwrap();
+        assert_eq!(old["title"],chrono::Local::now().format("%F").to_string());
+        let b = quick_save(&mut db, second.clone(), Some(b"two"), true).unwrap();
+        assert_eq!(b["id"], id);
+        assert_eq!(quick_save(&mut db, second, Some(b"two"), true).unwrap()["id"],id);
+        assert!(!journal::apply_summary(&db,id,old["content"].as_str().unwrap(),"旧总结").unwrap());
+        let item = get(&db,id,false).unwrap();
+        let text = item["content"].as_str().unwrap();
+        assert_eq!(text.matches("晚餐").count(),1);
+        assert!(text.contains("晨跑"));
+        assert_eq!(item["starred"],true);
+        assert_eq!(item["assets"].as_array().unwrap().len(),2);
+        assert_eq!(item["tags"].as_array().unwrap().len(),2);
+        assert!(item["note"].as_str().unwrap().contains("天气好"));
+        assert_eq!(llm::queue_stats(&db).unwrap()["pending"],1);
+        assert!(llm::claim_enabled_job(&mut db,true,false).unwrap().is_none());
+        assert_eq!(llm::claim_enabled_job(&mut db,false,true).unwrap().unwrap().kind,"journal_summary");
+        assert!(journal::apply_summary(&db,id,text,"总结").unwrap());
+        assert_eq!(get(&db,id,false).unwrap()["summary"],"总结");
+        let next = journal::append(&db,json!({"type":"日记","content":"第二天"}),"next",b"next",None,None,false,
+            chrono::Local::now()+chrono::Duration::days(1)).unwrap();
+        assert_ne!(next["id"],id);
+        let plain = quick_save(&mut db,json!({"request_id":"c","type":"想法","content":"其它"}),None,false).unwrap();
+        assert_ne!(plain["id"],id);
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

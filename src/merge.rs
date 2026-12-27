@@ -482,6 +482,7 @@ pub fn undo_merge(db: &Connection, v: &Value) -> Result<Value> {
                  WHERE id = ?2 AND deleted_at IS NOT NULL",
                 params![ts, sid],
             );
+            crate::journal::detach_if_duplicate(&tx,sid)?;
         }
     }
 

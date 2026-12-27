@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Default)]
 pub(in crate::backup) struct Review {
+    pub changes: Vec<Value>,
     pub added: usize,
     pub updated: usize,
     pub deleted: usize,
@@ -46,6 +47,13 @@ fn deleted_conflict(row: &ItemRow, local_missing: bool, at: &str) -> ItemConflic
 }
 
 impl Review {
+    fn preview(&mut self, kind: &str, row: &ItemRow, local: Option<&ItemRow>, related: bool) {
+        if self.changes.len() >= 100 { return; }
+        let (title, preview) = item_title_and_preview(&row.body);
+        let fields = local.map(|l| preview_fields(l, row, related)).unwrap_or_default();
+        self.changes.push(json!({"kind":kind,"title":title,"preview":preview,"fields":fields}));
+    }
+
     fn compare(
         &mut self,
         db: &Connection,
@@ -62,12 +70,13 @@ impl Review {
             (None, Some(r)) if dirty && purged(db, id)? => {
                 self.conflicts.push(deleted_conflict(r, true, at))
             }
-            (None, Some(_)) => self.added += 1,
+            (None, Some(r)) => { self.added += 1; self.preview("云端新增",r,None,false); }
             (Some(l), None) => {
                 self.removals.insert(id.to_owned());
                 if dirty {
                     self.conflicts.push(deleted_conflict(&l, false, at))
                 } else {
+                    self.preview("云端删除",&l,None,false);
                     self.deleted += 1
                 }
             }
@@ -77,6 +86,7 @@ impl Review {
                 }
                 if !dirty {
                     self.incoming_updates.insert(id.to_owned());
+                    self.preview(if r.deleted_at.is_some() && l.deleted_at.is_none() { "云端移入回收站" } else { "云端更新" }, r, Some(&l), related);
                     if r.deleted_at.is_some() && l.deleted_at.is_none() {
                         self.deleted += 1
                     } else {
@@ -327,7 +337,7 @@ pub(super) fn advance_delta(
         db.execute("DELETE FROM text_base WHERE item=?", [id])
             .map_err(|e| e.to_string())?;
         if let Some(r) = row {
-            db.execute("INSERT INTO text_base SELECT ?1,?2,remote_fp,?3 FROM _backup_state WHERE EXISTS(SELECT 1 FROM _sync_changelog WHERE tbl='item' AND pk=?1 AND op='upsert')",params![id,head,r.body]).map_err(|e|e.to_string())?;
+            db.execute("INSERT INTO text_base(item,head,fp,body,metadata) SELECT ?1,?2,remote_fp,?3,json_array(?4,?5,?6,?7) FROM _backup_state WHERE EXISTS(SELECT 1 FROM _sync_changelog WHERE tbl='item' AND pk=?1 AND op='upsert')",params![id,head,r.body,r.status,r.stage,r.reviewed,r.deleted_at]).map_err(|e|e.to_string())?;
         }
     }
     Ok(())

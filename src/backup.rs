@@ -1066,7 +1066,7 @@ pub(super) fn load_manifest_cached(
 #[path = "backup_sync.rs"]
 mod sync;
 pub use sync::{
-    analyze_merge, apply_merge_with_resolutions, apply_reviewed_merge, pull_latest, pull_incremental, ConflictChoice, ItemConflict,
+    compare_latest, analyze_merge, apply_merge_with_resolutions, apply_reviewed_merge, pull_latest, pull_incremental, ConflictChoice, ItemConflict,
     MergeApplyResult, MergePlan, PullResult, PullSummary,
 };
 
@@ -1832,6 +1832,7 @@ pub(crate) fn run_backup_with_compact_limit(
                  PRAGMA synchronous=OFF;
                  PRAGMA temp_store=MEMORY;
                  DELETE FROM llm_job;
+                 DELETE FROM journal_receipt;
                  DELETE FROM _sync_changelog;
                  DELETE FROM _backup_known_blobs;
                  DROP TABLE IF EXISTS asset_source_path;
@@ -3072,9 +3073,9 @@ fn merge_snapshot_into_local(
             tx.execute("DELETE FROM main.text_base", []).map_err(|e|e.to_string())?;
         }
         if plan.is_some_and(|(_,_,_,_,historical)|!historical) {
-            tx.execute("INSERT INTO main.text_base(item,head,fp,body)
-                SELECT r.id,?1,s.remote_fp,r.body FROM remote.item r JOIN main.item l ON l.id=r.id CROSS JOIN main._backup_state s
-                WHERE l.body<>r.body",[snapshot_id]).map_err(|e|e.to_string())?;
+            tx.execute("INSERT INTO main.text_base(item,head,fp,body,metadata)
+                SELECT r.id,?1,s.remote_fp,r.body,json_array(r.status,r.stage,r.reviewed,r.deleted_at) FROM remote.item r JOIN main.item l ON l.id=r.id CROSS JOIN main._backup_state s
+                WHERE (l.body,l.status,l.stage,l.reviewed,l.deleted_at) IS NOT (r.body,r.status,r.stage,r.reviewed,r.deleted_at)",[snapshot_id]).map_err(|e|e.to_string())?;
         }
         // Update backup head to the merged snapshot and bump rev so merged state can be uploaded cleanly.
         tx.execute(

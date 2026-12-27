@@ -61,14 +61,9 @@ pub fn start(app: AppHandle) {
                     SIGNAL.wait(5);
                     continue;
                 };
-                let job = if c.llm_auto_title {
-                    match c.open() {
-                        Ok(mut db) => llm::claim_next_job(&mut db).ok().flatten(),
-                        Err(_) => None,
-                    }
-                } else {
-                    None
-                };
+                let job = c.open().ok().and_then(|mut db| {
+                    llm::claim_enabled_job(&mut db, c.llm_auto_title, c.llm_journal_summary).ok().flatten()
+                });
                 let Some(job) = job else {
                     if run_due_report(&app, &c, &endpoint, &mut report_cooldown) {
                         continue;
@@ -77,7 +72,27 @@ pub fn start(app: AppHandle) {
                     continue;
                 };
 
-                if job.kind == "auto_title" {
+                if job.kind == "journal_summary" {
+                    let result = (|| -> std::result::Result<bool, String> {
+                        let id = job.item_id.as_deref().ok_or(INVALID)?;
+                        let item = match get(&c.open()?, id, false) {
+                            Ok(item) => item,
+                            Err("NOT_FOUND") => return Ok(false),
+                            Err(err) => return Err(err.into()),
+                        };
+                        if item["type"] != "日记" || item["journal_day"].is_null() || !item["summary"].is_null() {
+                            return Ok(false);
+                        }
+                        let content = item["content"].as_str().ok_or(INVALID)?;
+                        let summary = llm::generate_journal_summary(&endpoint, content)?;
+                        Ok(journal::apply_summary(&c.open()?, id, content, &summary)?)
+                    })();
+                    finish_job(&c, &job, result.as_ref().err().map(String::as_str));
+                    if matches!(result, Ok(true)) {
+                        backup_worker::notify_local_write();
+                        let _ = app.emit_to("main", "refresh", ());
+                    }
+                } else if job.kind == "auto_title" {
                     let Some(item_id) = job.item_id.as_deref() else {
                         finish_job(&c, &job, None);
                         continue;

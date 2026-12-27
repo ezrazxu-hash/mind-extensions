@@ -1295,8 +1295,11 @@ const cloudStatus = ref<BackupStatus>()
 const compactWindow = window.matchMedia('(max-width: 640px)')
 const narrowWindow = ref(compactWindow.matches)
 compactWindow.addEventListener('change', e => { narrowWindow.value = e.matches })
+const syncOnly = ref(false)
+const journalEntries = computed(() => item.value?.journal_entries ?? [])
 async function openBackupSettings() {
   if (!await leave()) return
+  syncOnly.value = backupConfigured(info.value?.config)
   settingsTab.value = 'backup'
   panel.value = 'settings'
 }
@@ -1616,11 +1619,8 @@ onMounted(async () => {
         : `本地与云端均有新修改（来自 ${newer.device || '其他设备'}）`
       notify(
         msg,
-        () => {
-          settingsTab.value = 'backup'
-          void navigate('settings')
-        },
-        isAhead ? '去拉取更新' : '解决冲突',
+        openBackupSettings,
+        '查看差异',
       )
     }
   })
@@ -1825,7 +1825,7 @@ onMounted(async () => {
     <span class="headerDivider" aria-hidden="true"></span>
     <Teleport defer to="#sidebarBackup" :disabled="sidebarCollapsed || narrowWindow">
       <BackupActions :configured="backupConfigured(info?.config)" :ready="!!info?.ready"
-        :status="cloudStatus" :before="leave" :settings="openBackupSettings" @notify="notify" />
+        :status="cloudStatus" @click="openBackupSettings" />
     </Teleport>
     <button
       type="button"
@@ -2443,7 +2443,7 @@ onMounted(async () => {
         <div class="editMetaGrid">
           <div class="editField">
             <label>标题</label>
-            <input v-model="edit.title" placeholder="输入标题…" />
+            <input v-model="edit.title" :readonly="!!journalEntries.length" placeholder="输入标题…" />
           </div>
           <div class="editField">
             <label>标签（用逗号分隔）</label>
@@ -2591,7 +2591,7 @@ onMounted(async () => {
       </template>
       <div v-if="item.summary" class="aiSummary">
         <div class="row between aiSummaryHead">
-          <b class="row"><Sparkles />AI 总结</b>
+          <b class="row"><Sparkles />{{ journalEntries.length ? 'AI 日记总结' : 'AI 总结' }}</b>
           <div v-if="!trash" class="row aiSummaryActions">
             <button :disabled="!!aiBusy" @click="runAi(item, 'summary')">
               {{ isAiBusy(item.id, 'summary') ? '生成中…' : '重新生成' }}
@@ -2604,8 +2604,18 @@ onMounted(async () => {
       <Assets :key="item.id" :item="item" @notify="notify">
         <img v-if="item.png" :src="'data:image/png;base64,' + item.png" :alt="item.content" style="max-width: 100%" />
         <template v-if="item.content">
+          <section v-if="journalEntries.length && !rawView" class="journal">
+            <div class="row between">
+              <b>日记 · {{ journalEntries.length }} 条记录</b>
+              <button v-if="!trash && item.journal_day === localDay()" class="outline" @click="call('journal')"><Plus />再记一条</button>
+            </div>
+            <div v-for="(entry,index) in journalEntries" :key="index" class="journalEntry"
+              @dblclick="!trash && startEdit(item)" title="双击编辑日记">
+              <time>{{ entry.time }}</time>{{ entry.text }}
+            </div>
+          </section>
           <div
-            v-if="rawView"
+            v-else-if="rawView"
             :class="[reusable(item) ? 'reuseBody' : 'body', !trash && 'bodyEditable']"
             title="双击正文快速编辑"
             @dblclick="!trash && startEdit(item)"
@@ -2719,13 +2729,13 @@ onMounted(async () => {
             class="full"
             @click="menu?.close(); rawView = !rawView"
           >
-            <Eye v-if="rawView" /><Code2 v-else />{{ rawView ? '切换 Markdown 预览' : '查看纯文本原文' }}
+            <Eye v-if="rawView" /><Code2 v-else />{{ rawView ? (journalEntries.length ? '查看日记时间线' : '切换 Markdown 预览') : '查看纯文本原文' }}
           </button>
           <button v-if="target.id === item?.id" class="full" @click="menu?.close(); toggleWideReading()">
             <FoldHorizontal v-if="wideReading" /><UnfoldHorizontal v-else />{{ wideReading ? '切换居中阅读' : '切换全宽阅读' }}
           </button>
           <button
-            v-if="target.format !== 'image'"
+            v-if="target.format !== 'image' && !(target.type === '日记' && target.journal_day)"
             class="full"
             :disabled="!!aiBusy"
             @click="runAi(target, 'title')"
@@ -2887,12 +2897,21 @@ onMounted(async () => {
   <Settings
     v-if="panel"
     :retry="panel === 'retry'"
-    :initialTab="settingsTab"
+    :initialTab="settingsTab" :sync-only="syncOnly"
     @openExchange="panel = ''; exchange = true"
-    @close=";(settingsTab = undefined), init()"
+    @close=";(settingsTab = undefined), (syncOnly = false), init()"
   />
   <div id="toast" v-if="message">
     {{ message }}
     <button v-if="toastAction" @click="toastAction()">{{ toastLabel }}</button>
   </div>
 </template>
+
+<style scoped>
+.journal { margin: 18px 0; }
+.journal .row { font-size: 13px; margin-bottom: 16px; }
+.journalEntry { position:relative; margin-left:5px; padding:0 0 22px 20px; border-left:1px solid var(--line); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; }
+.journalEntry:last-child { border-color:transparent; padding-bottom:0 }
+.journalEntry time {display:block; color:var(--accent-ink);font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
+.journalEntry time::before {content:'';position:absolute;left:-4px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+</style>

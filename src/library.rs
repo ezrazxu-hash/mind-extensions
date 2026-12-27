@@ -1,4 +1,4 @@
-use crate::{atomic_replace, uuid, Result, INVALID};
+use crate::{atomic_replace, db_error, uuid, Result, INVALID};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -196,6 +196,7 @@ pub struct Settings {
     pub llm_model: String,
     pub llm_api_key: String,
     pub llm_auto_title: bool,
+    pub llm_journal_summary: bool,
     pub show_review_nav: bool,
     pub report_schedules: ReportSchedules,
     pub backup_enabled: bool,
@@ -241,6 +242,7 @@ impl Default for Settings {
             llm_model: String::new(),
             llm_api_key: String::new(),
             llm_auto_title: false,
+            llm_journal_summary: false,
             show_review_nav: false,
             report_schedules: ReportSchedules::default(),
             backup_enabled: false,
@@ -271,6 +273,9 @@ impl Settings {
             &self.llm_model,
             &self.llm_api_key,
         )
+    }
+    pub fn journal_summary_active(&self) -> bool {
+        self.llm_enabled && self.llm_journal_summary && self.llm_endpoint().is_ok()
     }
     pub fn llm_auto_title_active(&self) -> bool {
         self.llm_enabled && self.llm_auto_title && self.llm_endpoint().is_ok()
@@ -506,6 +511,7 @@ pub(crate) fn init_memory_db() -> Connection {
     for (_, sql) in MIGRATIONS {
         db.execute_batch(sql).unwrap();
     }
+    migrate_journal(&db).unwrap();
     db
 }
 
@@ -542,6 +548,18 @@ impl CachedDb {
     }
 }
 
+// Local queue and capture receipts do not change the synced item schema.
+fn migrate_journal(db: &Connection) -> Result<()> {
+    if db.table_exists(None, "journal_schema").map_err(db_error)? {
+        return Ok(());
+    }
+    let tx = crate::immediate_tx(db)?;
+    if !tx.table_exists(None, "journal_schema").map_err(db_error)? {
+        tx.execute_batch(include_str!("journal.sql")).map_err(db_error)?;
+    }
+    tx.commit().map_err(db_error)
+}
+
 pub(crate) fn migrate_connection(db: &Connection) -> Result<()> {
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -553,6 +571,7 @@ pub(crate) fn migrate_connection(db: &Connection) -> Result<()> {
             }
         }
     }
+    migrate_journal(db)?;
     let _ = db.execute_batch(PERF_INDEXES);
     crate::versions::migrate(db).map_err(|_|UNAVAILABLE)
 }
@@ -588,6 +607,7 @@ fn open(path: &Path) -> Result<(Connection, String)> {
         )
         .map_err(|_| UNAVAILABLE)?;
     if version == 9 {
+        migrate_journal(&db)?;
         let _ = db.execute_batch(PERF_INDEXES);
         crate::versions::migrate(&db).map_err(|_| UNAVAILABLE)?;
     }
@@ -597,6 +617,22 @@ fn open(path: &Path) -> Result<(Connection, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrade_preserves_queued_tasks_and_respects_opt_in() {
+        let mut db = Connection::open_in_memory().unwrap();
+        for (_,sql) in MIGRATIONS { db.execute_batch(sql).unwrap(); }
+        db.execute_batch("INSERT INTO llm_job(id,kind,payload,next_run_at,created_at,updated_at)
+            VALUES ('old','auto_title',json_object('task','journal_summary'),'0','0','0'),
+                   ('title','auto_title','{}','0','0','0')").unwrap();
+        migrate_journal(&db).unwrap();
+        migrate_journal(&db).unwrap();
+        let cfg:Settings=serde_json::from_str(r#"{"llm_enabled":true}"#).unwrap();
+        assert!(!cfg.llm_journal_summary);
+        assert_eq!(crate::llm::claim_enabled_job(&mut db,true,false).unwrap().unwrap().id,"title");
+        assert!(crate::llm::claim_enabled_job(&mut db,true,false).unwrap().is_none());
+        assert_eq!(crate::llm::claim_enabled_job(&mut db,false,true).unwrap().unwrap().kind,"journal_summary");
+    }
 
     #[test]
     fn merge_drafts_are_isolated_and_clearable() {

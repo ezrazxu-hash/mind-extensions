@@ -1,15 +1,26 @@
 use std::{thread::sleep, time::Duration};
 use tauri::{PhysicalPosition, WebviewWindow};
-use windows::Win32::{
-    System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
-        COINIT_MULTITHREADED,
-    },
-    UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
-        IUIAutomationTextPattern2, IUIAutomationValuePattern, UIA_ComboBoxControlTypeId,
-        UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_TextPattern2Id, UIA_TextPatternId,
-        UIA_ValuePatternId,
+use windows::{
+    core::BSTR,
+    Win32::{
+        Foundation::{HWND as WinHwnd, POINT as WinPoint, RECT as WinRect},
+        System::{
+            Com::{
+                CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+                COINIT_MULTITHREADED,
+            },
+            Variant::VARIANT,
+        },
+        UI::Accessibility::{
+            CUIAutomation, IUIAutomation, IUIAutomationCondition, IUIAutomationElement,
+            IUIAutomationInvokePattern, IUIAutomationTextPattern, IUIAutomationTextPattern2,
+            IUIAutomationTreeWalker, IUIAutomationValuePattern, PropertyConditionFlags_IgnoreCase,
+            TreeScope_Descendants, UIA_ButtonControlTypeId, UIA_ComboBoxControlTypeId,
+            UIA_ControlTypePropertyId, UIA_DocumentControlTypeId,
+            UIA_EditControlTypeId, UIA_HyperlinkControlTypeId,
+            UIA_InvokePatternId, UIA_MenuItemControlTypeId, UIA_NamePropertyId,
+            UIA_TextPattern2Id, UIA_TextPatternId, UIA_ValuePatternId,
+        },
     },
 };
 use windows_sys::Win32::{
@@ -70,7 +81,22 @@ pub struct Target {
     hwnd: isize,
     pid: u32,
     has_caret: bool,
+    cursor: Option<(i32, i32)>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AppKind {
+    PdfGear,
+    TerminalOrIde,
+    Browser,
+    OtherGui,
+}
+
+fn cursor_pos() -> Option<(i32, i32)> {
+    let mut pt = POINT::default();
+    (unsafe { GetCursorPos(&mut pt) } != 0).then_some((pt.x, pt.y))
+}
+
 fn window_class_lower(hwnd: isize) -> Option<String> {
     if hwnd == 0 {
         return None;
@@ -78,6 +104,160 @@ fn window_class_lower(hwnd: isize) -> Option<String> {
     let mut class = [0u16; 256];
     let len = unsafe { GetClassNameW(hwnd as _, class.as_mut_ptr(), class.len() as i32) };
     (len > 0).then(|| String::from_utf16_lossy(&class[..len as usize]).to_ascii_lowercase())
+}
+
+fn process_stem(pid: u32) -> Option<String> {
+    unsafe {
+        if pid == 0 || pid == std::process::id() {
+            return None;
+        }
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(process);
+        if ok == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        Some(std::path::Path::new(&path).file_stem()?.to_str()?.to_owned())
+    }
+}
+
+fn classify_app(class_lower: Option<&str>, focus_class_lower: Option<&str>, stem_lower: Option<&str>) -> AppKind {
+    if class_lower.is_some_and(|c| c.starts_with("hwndwrapper[pdfgear.exe;"))
+        || stem_lower == Some("pdfgear")
+    {
+        return AppKind::PdfGear;
+    }
+    let is_term_class = |c: &str| {
+        c == "consolewindowclass"
+            || c == "cascadia_hosting_window_class"
+            || c == "mintty"
+            || c == "putty"
+            || c == "virtualconsoleclass"
+            || c.contains("wezterm")
+            || c.contains("alacritty")
+            || c.contains("xterm")
+    };
+    if class_lower.is_some_and(is_term_class) || focus_class_lower.is_some_and(is_term_class) {
+        return AppKind::TerminalOrIde;
+    }
+    if let Some(s) = stem_lower {
+        if matches!(
+            s,
+            "cmd"
+                | "powershell"
+                | "pwsh"
+                | "conhost"
+                | "openconsole"
+                | "windowsterminal"
+                | "wt"
+                | "mintty"
+                | "wezterm-gui"
+                | "wezterm"
+                | "alacritty"
+                | "kitty"
+                | "kitty_portable"
+                | "tabby"
+                | "hyper"
+                | "warp"
+                | "rio"
+                | "ghostty"
+                | "putty"
+                | "xshell"
+                | "xterminal"
+                | "windterm"
+                | "mobaxterm"
+                | "securecrt"
+                | "finalshell"
+                | "electerm"
+                | "termius"
+                | "royalts"
+                | "mremoteng"
+                | "cmder"
+                | "conemu"
+                | "conemu64"
+                | "code"
+                | "code - insiders"
+                | "vscodium"
+                | "cursor"
+                | "windsurf"
+                | "antigravity"
+                | "trae"
+                | "zed"
+                | "positron"
+                | "lapce"
+                | "fleet"
+                | "devenv"
+                | "idea64"
+                | "idea"
+                | "pycharm64"
+                | "pycharm"
+                | "webstorm64"
+                | "webstorm"
+                | "goland64"
+                | "clion64"
+                | "rustrover64"
+                | "rider64"
+                | "phpstorm64"
+                | "rubymine64"
+                | "datagrip64"
+                | "studio64"
+                | "sublime_text"
+                | "nvim-qt"
+                | "neovide"
+                | "gvim"
+                | "emacs"
+        ) {
+            return AppKind::TerminalOrIde;
+        }
+        if matches!(
+            s,
+            "chrome"
+                | "msedge"
+                | "firefox"
+                | "brave"
+                | "vivaldi"
+                | "opera"
+                | "arc"
+                | "zen"
+                | "waterfox"
+                | "floorp"
+                | "librewolf"
+                | "thorium"
+                | "chromium"
+                | "centbrowser"
+                | "360chrome"
+                | "360se"
+                | "qqbrowser"
+                | "sogouexplorer"
+                | "quark"
+                | "ucbrowser"
+                | "maxthon"
+                | "theworld"
+                | "twinkstar"
+                | "liebao"
+                | "wechatappex"
+                | "msedgewebview2"
+                | "webviewhost"
+                | "feishu"
+                | "lark"
+                | "dingtalk"
+                | "notion"
+                | "yuque"
+        ) {
+            return AppKind::Browser;
+        }
+    }
+    if class_lower.is_some_and(|c| c.starts_with("chrome_widgetwin_") || c == "mozillawindowclass")
+    {
+        return AppKind::Browser;
+    }
+    AppKind::OtherGui
 }
 
 fn send_ctrl_combo(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> bool {
@@ -190,21 +370,58 @@ impl Target {
         }
         send_ctrl_combo(VK_V, 0)
     }
-    // PDFgear uses Ctrl+C. Keep Ctrl+Insert elsewhere to avoid interrupting terminals.
-    fn copy_key(self) -> (VIRTUAL_KEY, KEYBD_EVENT_FLAGS) {
-        if window_class_lower(self.hwnd)
-            .is_some_and(|name| name.starts_with("hwndwrapper[pdfgear.exe;"))
-        {
-            (VK_C, 0)
-        } else {
-            (VK_INSERT, KEYEVENTF_EXTENDEDKEY)
-        }
+    fn kind(self) -> AppKind {
+        let class_lower = window_class_lower(self.hwnd);
+        let focus_class_lower = gui_thread_info(self.hwnd as _)
+            .and_then(|(_, gui)| window_class_lower(gui.hwndFocus as isize));
+        let stem_lower = process_stem(self.pid).map(|s| s.to_ascii_lowercase());
+        classify_app(
+            class_lower.as_deref(),
+            focus_class_lower.as_deref(),
+            stem_lower.as_deref(),
+        )
     }
     fn same_window(self, other: Self) -> bool {
         self.hwnd != 0 && self.hwnd == other.hwnd && self.pid == other.pid
     }
+    fn wait_clipboard_change(self, seq: u32, ticks: usize, pause: Duration) -> Result<bool, &'static str> {
+        for _ in 0..ticks {
+            sleep(pause);
+            if !self.same_window(Self::current()) {
+                return Err("窗口已切换，未保存");
+            }
+            let current = unsafe { GetClipboardSequenceNumber() };
+            if current != 0 && current != seq {
+                // Allow multi-format clipboard writers to finish CloseClipboard.
+                sleep(Duration::from_millis(12));
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    fn try_ctrl_key(
+        self,
+        vk: VIRTUAL_KEY,
+        flags: KEYBD_EVENT_FLAGS,
+        ticks: usize,
+        pause: Duration,
+    ) -> Result<bool, &'static str> {
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        if !send_ctrl_combo(vk, flags) {
+            return Err("未保存：无法复制选区，请手动复制");
+        }
+        self.wait_clipboard_change(seq, ticks, pause)
+    }
+    fn try_page_copy_button(self, pause: Duration) -> Result<bool, &'static str> {
+        let Some(seq) = page_copy::invoke(self) else { return Ok(false) };
+        self.wait_clipboard_change(seq, 26, pause)
+    }
     pub fn copy_selection(self) -> shinian::Result<()> {
         let pause = Duration::from_millis(15);
+        let kind = self.kind();
+        if kind == AppKind::Browser {
+            uia_warm_web_target(self.hwnd, self.cursor.or_else(cursor_pos));
+        }
         let modifiers = [
             VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_INSERT, VK_C,
         ];
@@ -226,19 +443,36 @@ impl Target {
             if released < 3 {
                 continue;
             }
-            let (vk, flags) = self.copy_key();
-            let seq = unsafe { GetClipboardSequenceNumber() };
-            if !send_ctrl_combo(vk, flags) {
-                return Err("未保存：无法复制选区，请手动复制");
-            }
-            for _ in 0..80 {
-                sleep(pause);
-                if !self.same_window(Self::current()) {
-                    return Err("窗口已切换，未保存");
+            match kind {
+                AppKind::PdfGear => {
+                    if self.try_ctrl_key(VK_C, 0, 80, pause)? {
+                        return Ok(());
+                    }
                 }
-                let current = unsafe { GetClipboardSequenceNumber() };
-                if current != 0 && current != seq {
-                    return Ok(());
+                AppKind::TerminalOrIde => {
+                    // Keep Ctrl+Insert only so we never send SIGINT (^C) to terminals.
+                    if self.try_ctrl_key(VK_INSERT, KEYEVENTF_EXTENDEDKEY, 80, pause)? {
+                        return Ok(());
+                    }
+                }
+                AppKind::OtherGui => {
+                    if self.try_ctrl_key(VK_INSERT, KEYEVENTF_EXTENDEDKEY, 16, pause)? {
+                        return Ok(());
+                    }
+                    if self.try_ctrl_key(VK_C, 0, 50, pause)? {
+                        return Ok(());
+                    }
+                }
+                AppKind::Browser => {
+                    if self.try_ctrl_key(VK_INSERT, KEYEVENTF_EXTENDEDKEY, 10, pause)? {
+                        return Ok(());
+                    }
+                    if self.try_ctrl_key(VK_C, 0, 16, pause)? {
+                        return Ok(());
+                    }
+                    if self.try_page_copy_button(pause)? {
+                        return Ok(());
+                    }
                 }
             }
             return Err("未保存：未复制到选区，请检查选择");
@@ -267,37 +501,21 @@ impl Target {
             hwnd: hwnd as _,
             pid,
             has_caret,
+            cursor: cursor_pos(),
         }
     }
     pub fn name(self) -> Option<String> {
-        unsafe {
-            if self.pid == std::process::id() {
-                return None;
+        let name = process_stem(self.pid)?;
+        Some(
+            match name.as_str() {
+                "Code" => "VS Code",
+                "chrome" => "Chrome",
+                "msedge" => "Edge",
+                "explorer" => return None,
+                other => other,
             }
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, self.pid);
-            if process.is_null() {
-                return None;
-            }
-            let mut buf = [0; 1024];
-            let mut len = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len);
-            CloseHandle(process);
-            if ok == 0 {
-                return None;
-            }
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
-            let name = std::path::Path::new(&path).file_stem()?.to_str()?;
-            Some(
-                match name {
-                    "Code" => "VS Code",
-                    "chrome" => "Chrome",
-                    "msedge" => "Edge",
-                    "explorer" => return None,
-                    _ => name,
-                }
-                .to_owned(),
-            )
-        }
+            .to_owned(),
+        )
     }
     pub fn restore(self) {
         unsafe {
@@ -311,20 +529,41 @@ impl Target {
         }
     }
 }
-fn with_focused_uia<T>(f: impl FnOnce(IUIAutomationElement) -> windows::core::Result<T>) -> Option<T> {
-    unsafe {
-        let should_uninit = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let result = (|| -> windows::core::Result<T> {
-            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
-            f(uia.GetFocusedElement()?)
-        })()
-        .ok();
-        if should_uninit {
-            CoUninitialize();
-        }
-        result
+
+mod page_copy;
+
+struct ComApartment(bool);
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.0 { unsafe { CoUninitialize() }; }
     }
 }
+
+fn with_uia<T>(f: impl FnOnce(&IUIAutomation) -> windows::core::Result<T>) -> Option<T> {
+    unsafe {
+        let _apartment = ComApartment(CoInitializeEx(None, COINIT_MULTITHREADED).is_ok());
+        let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        f(&uia).ok()
+    }
+}
+
+fn with_focused_uia<T>(f: impl FnOnce(IUIAutomationElement) -> windows::core::Result<T>) -> Option<T> {
+    with_uia(|uia| unsafe { f(uia.GetFocusedElement()?) })
+}
+
+fn uia_warm_web_target(hwnd: isize, cursor: Option<(i32, i32)>) {
+    let _ = with_uia(|uia| unsafe {
+        if let Some((x, y)) = cursor {
+            let hwnd_at = WindowFromPoint(POINT { x, y });
+            if !hwnd_at.is_null() && GetAncestor(hwnd_at, GA_ROOT) as isize == hwnd {
+                let _ = uia.ElementFromPoint(WinPoint { x, y });
+            }
+        }
+        let _ = uia.GetFocusedElement();
+        Ok(())
+    });
+}
+
 fn uia_has_editable_focus() -> bool {
     with_focused_uia(|elem| unsafe {
         if !elem.CurrentIsEnabled()?.as_bool() {
@@ -457,4 +696,85 @@ pub fn position(w: &WebviewWindow, bottom: bool) -> tauri::Result<()> {
         ))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::page_copy::{is_copy_action_label,is_selection_toolbar_sibling_label};
+
+    #[test]
+    fn classify_app_separates_terminals_ides_browsers_and_pdfgear() {
+        assert_eq!(
+            classify_app(Some("hwndwrapper[pdfgear.exe;;123]"), None, Some("pdfgear")),
+            AppKind::PdfGear
+        );
+        assert_eq!(
+            classify_app(Some("chrome_widgetwin_1"), None, Some("chrome")),
+            AppKind::Browser
+        );
+        assert_eq!(
+            classify_app(Some("chrome_widgetwin_1"), None, Some("msedge")),
+            AppKind::Browser
+        );
+        // Electron IDEs also use Chrome_WidgetWin_1 but embed terminals, so they must stay TerminalOrIde.
+        assert_eq!(
+            classify_app(Some("chrome_widgetwin_1"), None, Some("code")),
+            AppKind::TerminalOrIde
+        );
+        assert_eq!(
+            classify_app(Some("chrome_widgetwin_1"), None, Some("cursor")),
+            AppKind::TerminalOrIde
+        );
+        assert_eq!(
+            classify_app(Some("cascadia_hosting_window_class"), None, Some("windowsterminal")),
+            AppKind::TerminalOrIde
+        );
+        assert_eq!(
+            classify_app(Some("consolewindowclass"), None, Some("powershell")),
+            AppKind::TerminalOrIde
+        );
+        assert_eq!(
+            classify_app(Some("opusapp"), None, Some("winword")),
+            AppKind::OtherGui
+        );
+    }
+
+    #[test]
+    fn copy_action_labels_match_selection_copy_and_reject_code_or_link_copy() {
+        for ok in ["复制", "  复制  ", "复制文本", "复制(C)", "复制（Ctrl+C）", "Copy", "Copy text"] {
+            assert!(is_copy_action_label(ok), "expected copy label: {ok}");
+        }
+        for bad in [
+            "",
+            "复制全文",
+            "复制代码",
+            "复制链接",
+            "复制网址",
+            "复制地址",
+            "复制书名",
+            "Copy code",
+            "Copy link",
+            "Copy URL",
+            "目录",
+        ] {
+            assert!(!is_copy_action_label(bad), "expected non-selection copy label: {bad}");
+        }
+    }
+
+    #[test]
+    fn selection_toolbar_siblings_recognize_weread_and_reject_chat_actions() {
+        for ok in ["马克笔", "波浪线", "写想法", "AI 问书", "Ai 问书", "删除划线", "高亮", "批注", "Highlight"] {
+            assert!(
+                is_selection_toolbar_sibling_label(ok),
+                "expected selection toolbar sibling: {ok}"
+            );
+        }
+        for bad in ["复制", "朗读", "重新生成", "分享", "查询", "搜索", "好回复"] {
+            assert!(
+                !is_selection_toolbar_sibling_label(bad),
+                "expected non-annotation sibling: {bad}"
+            );
+        }
+    }
 }

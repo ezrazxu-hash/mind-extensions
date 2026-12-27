@@ -480,6 +480,14 @@ body.managing #list,body.managing #detail,#manager[hidden]{display:none!importan
 @media(max-width:1180px){#retrieveBtn kbd,header #local{display:none}header{gap:5px;padding:0 12px}}
 @media(max-width:640px){#retrieveDialog{padding:12px;height:90dvh}.rqLayout{grid-template-columns:1fr;grid-template-rows:160px 1fr}#rqResults{border-right:0;border-bottom:1px solid var(--line)}#retrieveBtn{font-size:0;gap:0;width:34px;padding:0}#retrieveBtn svg{width:16px}#retrieveBtn kbd{display:none}.reuseHeading .filters{flex-wrap:wrap}}
 /* AI Summary & Markdown */
+.journalHint{margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--accent-soft);color:var(--accent-ink);font-size:13px;line-height:1.7}
+.journalHead{margin:20px 0 12px;color:var(--text-2);font-size:13px}
+.journalEntry{position:relative;margin-left:5px;padding:0 0 20px 20px;border-left:1px solid var(--accent-border);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}
+.journalEntry:last-child{border-color:transparent;padding-bottom:4px}
+.journalHead+.bodyEditable,.journalImage{margin-bottom:24px}
+.journalEntry time{display:block;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--accent-ink);margin-bottom:3px}
+.journalEntry time:before{content:'';position:absolute;left:-4px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.journalImage{max-width:100%;display:block;margin:10px 0;border-radius:10px}
 .aiSummary{margin:16px 0 8px;padding:15px 18px;border-radius:14px;background:var(--ai-bg);border:1px solid var(--accent-border);box-shadow:var(--shadow-sm)}
 .aiSummaryHead b{font-size:12.5px;color:var(--accent-ink);font-weight:650;letter-spacing:.2px;gap:6px}
 .aiSummaryHead svg{width:15px;height:15px;color:var(--accent)}
@@ -1279,7 +1287,7 @@ let shortcutPrefs={main:'Ctrl+Alt+M',flash:'Ctrl+Alt+C',quick:'Ctrl+Alt+I',retri
 let llmPrefs={enabled:true,autoTitle:true,autoClassify:true,provider:'deepseek',baseUrl:'',model:'',apiKey:'',withNotes:false}
 let llmQueue={pending:0,running:0,failed:0,lastError:''}
 let failedCaptures=[]
-const itemTypes=['想法','资料','Prompt','代码','模板']
+const itemTypes=['想法','日记','资料','Prompt','代码','模板']
 const reportPeriods={daily:'日报',weekly:'周报',monthly:'月报',custom:'自定义'}
 let reportSchedules={
  daily:{enabled:true,time:'18:30',types:['资料'],includeDoneTasks:true,autoSaveNote:false,pushBark:true},
@@ -1815,7 +1823,7 @@ function runAi(n,kind){
   }else{
    const clean=target.body.trim().replace(/\s+/g,' ')
    const lead=clean.slice(0,72)+(clean.length>72?'…':'')
-   target.summary='AI 要点提炼（原型模拟）：'+lead+(target.note?'；补充思考：'+target.note.trim().slice(0,40):'')
+   target.summary=isJournal(target)?journalSummary(target):'AI 要点提炼（原型模拟）：'+lead+(target.note?'；补充思考：'+target.note.trim().slice(0,40):'')
    save();say('已生成 AI 总结（原型模拟）')
   }
  },450)
@@ -2895,7 +2903,7 @@ return (!s&&view==='快捷复用'?'':head)+`<div class="entry card ${!s&&view===
  <button class="item ${x.id==id?'chosen':''}" onclick="pick(${x.id})">
  ${review?'<small class="reason">'+esc(reason(x))+'</small>':''}
  <b>${s?highlightText(title(x),words):esc(title(x))}</b>
- <span class="line">${s?highlightText(words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body,words):esc(x.body)}</span>${!isGroupView()&&groupsOfItem(x.id).length?`<div class="cardGroups">${groupsOfItem(x.id).map(g=>`<span class="cardGroupTag"><i style="background:${g.color}"></i>${esc(g.name)}</span>`).join('')}</div>`:''}
+ <span class="line">${s?highlightText(words[0]&&x.note.toLowerCase().includes(words[0])?x.note:x.body,words):esc(isJournal(x)?'日记 · '+journalEntries(x).length+' 条 · '+(x.summary||journalEntries(x).at(-1).text):x.body)}</span>${!isGroupView()&&groupsOfItem(x.id).length?`<div class="cardGroups">${groupsOfItem(x.id).map(g=>`<span class="cardGroupTag"><i style="background:${g.color}"></i>${esc(g.name)}</span>`).join('')}</div>`:''}
  <small class="row">${!s&&view==='快捷复用'?esc(assetType(x))+' · ':''}${esc(x.src)}${x.mergedFrom?.length?`<span class="cardMergeBadge" title="由 ${x.mergedFrom.length} 条记录合并而来">${icon('合并')}合·${x.mergedFrom.length}</span>`:''}${x.format==='image'?'<span class="pill">图片</span>':''}${x.arch?' · 已归档':''}${hasActiveAlarm(x)?icon('提醒'):''}${x.tasks.some(t=>taskState(t)==='active')?icon('待办'):''}
  <time class="right">${delta>1?date(+d).split(' ')[0]:d.toTimeString().slice(0,5)}</time></small></button>
  ${x.deletedAt?'':starButton(x)+(!s&&view==='快捷复用'?`<button class="copyFast" onclick="copyAsset(${x.id})" title="复制内容">${icon('复制')}复制</button>`:'<div class="quickActions">'+miniButtons(x,false)+'</div>')}
@@ -2909,7 +2917,7 @@ if(isGroupView()&&groupViewMode==='overview'){
  $('detail').innerHTML='<button class="mobile" onclick="document.body.classList.remove(\'read\')">‹ 返回列表</button>'+(g?renderGroupOverview(g,rows):'<div class="empty">项目不存在</div>')
  return
 }
-const detailMain=x?renderAssetsBlock(x,`${x.format==='markdown'?`<button type="button" class="outline" style="margin-top:14px" onclick="mdPreview=!mdPreview;draw()">${mdPreview?'查看源码':'预览 Markdown'}</button>`:''}${x.png?`<img src="data:image/png;base64,${x.png}" alt="${esc(title(x))}" style="max-width:100%;display:block;margin-top:14px;border-radius:10px;border:1px solid var(--line)">`:''}${mdPreview&&x.format==='markdown'?`<div class="markdown bodyEditable" ondblclick="edit()" title="双击正文快速编辑">${renderMarkdown(x.body)}</div>`:`<div class="${reusable(x)?'reuseBody':'body'} bodyEditable" ondblclick="edit()" title="双击正文快速编辑">${s?highlightText(x.body,words):esc(x.body)}</div>`}<div class="inlineEditHint">双击正文可快速编辑</div>`):''
+const detailMain=x?renderAssetsBlock(x,`${x.format==='markdown'?`<button type="button" class="outline" style="margin-top:14px" onclick="mdPreview=!mdPreview;draw()">${mdPreview?'查看源码':'预览 Markdown'}</button>`:''}${x.png?`<img src="data:image/png;base64,${x.png}" alt="${esc(title(x))}" style="max-width:100%;display:block;margin-top:14px;border-radius:10px;border:1px solid var(--line)">`:''}${isJournal(x)&&!s?journalDetail(x):mdPreview&&x.format==='markdown'?`<div class="markdown bodyEditable" ondblclick="edit()" title="双击正文快速编辑">${renderMarkdown(x.body)}</div>`:`<div class="${reusable(x)?'reuseBody':'body'} bodyEditable" ondblclick="edit()" title="双击正文快速编辑">${s?highlightText(x.body,words):esc(x.body)}</div>`}${(x.journalImages||[]).map(img=>`<img class="journalImage" src="data:image/png;base64,${esc(img)}" alt="日记截图">`).join('')}<div class="inlineEditHint">双击正文可快速编辑</div>`):''
 const contextRows=x?[['project','项目'],['session_ref','会话'],['location','位置'],['evidence','依据']].filter(([k])=>x.context?.[k]).map(([k,label])=>`<p class="contextMeta"><b>${label}</b>${esc(x.context[k])}</p>`).join(''):''
 const relatedList=x&&!x.deletedAt?relatedItemsOf(x):[]
 const relatedHtml=relatedList.length?`<div class="relatedSection"><div class="relatedHead">${icon('AI')}相关历史记录 · ${relatedList.length} 条</div><div class="relatedGrid">${relatedList.map(r=>`<button type="button" class="relatedCard" onclick="go('全部内容',${r.id})"><b>${esc(title(r))}</b><small>${esc(r.summary||r.body)}</small><span class="row" style="gap:5px;margin-top:2px"><span class="pill tag" style="font-size:10.5px;padding:1px 6px">${esc(assetType(r)||'未分类')}</span><small>${esc(r.src)}</small></span></button>`).join('')}</div></div>`:''
@@ -2924,7 +2932,7 @@ ${x.tasks.length||x.alarm?`<details class="links" ${tasks||alarms?'open':''}><su
 ${x.alarm?renderAgendaList(false,true,[x]):''}${x.tasks.length?renderTodoInline(x):''}</details>`:''}
 ${(review?later:planning&&!x.arch)?reviewPlan(x):''}
 ${reusable(x)?`<div class="row between reuseBanner"><div><b>${esc(assetType(x))} · 可复用内容</b><br><small>复制原文即可使用，不自动执行、不调用模型。</small></div><button class="outline" onclick="quickRetrieve(${x.id})">快速调用</button></div>`:''}
-${x.summary?`<div class="aiSummary"><div class="row between aiSummaryHead"><b class="row">${icon('AI')}AI 总结</b><div class="row aiSummaryActions"><button type="button" ${aiBusy?'disabled':''} onclick="runAi(${x.id},'summary')">${isAiBusy(x.id,'summary')?'生成中…':'重新生成'}</button><button type="button" ${aiBusy?'disabled':''} onclick="clearSummary(${x.id})">移除</button></div></div><div class="aiSummaryBody">${esc(x.summary)}</div></div>`:''}
+${x.summary?`<div class="aiSummary"><div class="row between aiSummaryHead"><b class="row">${icon('AI')}${isJournal(x)?'AI 日记总结（模拟）':'AI 总结'}</b><div class="row aiSummaryActions"><button type="button" ${aiBusy?'disabled':''} onclick="runAi(${x.id},'summary')">${isAiBusy(x.id,'summary')?'生成中…':'重新生成'}</button><button type="button" ${aiBusy?'disabled':''} onclick="clearSummary(${x.id})">移除</button></div></div><div class="aiSummaryBody">${esc(x.summary)}</div></div>`:''}
  ${detailMain}
  ${x.note?'<div class="note"><b class="row">'+icon('思考')+'我的思考</b>'+esc(x.note)+'</div>':''}
 ${review&&!later?reviewPlan(x):''}
@@ -3415,7 +3423,7 @@ function itemActions(anchor,n,kind,index){
   ['复制记录 ID',()=>copyText(String(n),'已复制 ID · '+n)]
  ]:[]
  if(kind==='record'&&x.format!=='image'&&x.body.trim()){
-  extra.push(['AI 重新生成标题',()=>runAi(n,'title')])
+  if(!isJournal(x))extra.push(['AI 重新生成标题',()=>runAi(n,'title')])
   extra.push(['AI 生成总结',()=>runAi(n,'summary')])
  }
  if(kind==='record'&&!x.arch&&assetType(x)!=='Prompt')extra.unshift(['标为 Prompt',()=>markPrompt(n)])
@@ -3529,6 +3537,7 @@ function extractHashTags(text){
 const demoPastePng='iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAW0lEQVR4nO3PsQ0AIAzAwI7/P40LRAQ27m4p9T6zZ8+8/f7+AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBgT8BD0sB/1v+2f8AAAAASUVORK5CYII='
 let quickImage=''
 function create(body,note,src,starred=false,type='',extraTags=[],projectId='',png=''){
+ if(type==='日记')return saveJournal(body,note,src,starred,projectId,png)
  const n=nextItemId()
  const parsedTags=canonical([...extraTags,...extractHashTags(body+' '+note)])
  let finalType=type
@@ -3556,8 +3565,63 @@ function create(body,note,src,starred=false,type='',extraTags=[],projectId='',pn
  clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',1800)
  return true
 }
-function clearDraft(){draft=why=original=quickImage=''}
-function quick(){
+const isJournal=x=>x.type==='日记'&&!!x.journalDay
+function journalFor(day){
+ return data.find(x=>isJournal(x)&&x.journalDay===day&&!x.deletedAt)
+}
+function journalEntries(x){
+ return x.body.split(/\n\n(?=【\d\d:\d\d】\n)/).map(part=>{
+  const stamp=part.match(/^【(\d\d:\d\d)】\n/)
+  return {time:stamp?.[1]||'',text:part.slice(stamp?.[0].length||0)}
+ })
+}
+function journalSummary(x){
+ const points=journalEntries(x).map(({text})=>{
+  const line=text.trim().split(/[。！？\n]/)[0].trim()||text.trim()
+  return line.length>40?line.slice(0,40)+'…':line
+ })
+ return [...new Set(points)].join('。')
+}
+function journalDetail(x){
+ const entries=journalEntries(x)
+ return `<div class="row between journalHead"><b>日记 · ${entries.length} 条记录</b>${x.journalDay===localDay()&&!x.deletedAt?'<button class="outline" onclick="quick(\'日记\')">＋ 再记一条</button>':''}</div>
+ <div class="bodyEditable" ondblclick="edit()">${entries.map(e=>`<div class="journalEntry"><time>${esc(e.time)}</time>${esc(e.text)}</div>`).join('')}</div>`
+}
+function saveJournal(body,note,src,starred,projectId,png){
+ const time=Date.now(),stamp=localInput(time),day=stamp.slice(0,10),clock=stamp.slice(11)
+ const existing=journalFor(day)
+ const x=existing||item(nextItemId(),day,'','',src,[],'日记',0)
+ const previous={...x},oldTags=tags
+ const append=(old,text)=>[old,'【'+clock+'】\n'+text].filter(Boolean).join('\n\n')
+ x.journalDay=x.title=day
+ x.time=time
+ x.body=append(x.body,body)
+ if(note.trim())x.note=append(x.note,note)
+ if(starred)x.star=true
+ if(png)x.journalImages=[...(x.journalImages||[]),png]
+ x.tags=canonical([...x.tags,...extractHashTags(body+' '+note)])
+ if(llmPrefs.enabled)x.summary=journalSummary(x)
+ else delete x.summary
+ if(!existing)data.unshift(x)
+ const group=groups.find(g=>g.id===projectId&&!g.itemIds.includes(x.id))
+ if(group)group.itemIds.push(x.id)
+ save()
+ if(memory){
+  if(group)group.itemIds.pop()
+  if(existing)data[data.indexOf(x)]=previous
+  else data.shift()
+  tags=oldTags
+  draw()
+  return false
+ }
+ if(!existing)for(const r of automation.rules)if(r.enabled&&r.event==='新增记录')executeRule(r,[x])
+ if(!demo())go(x.arch?'全部内容':'收件箱',x.id)
+ say((existing?'已追加到 ':'已创建 ')+day+' 日记 · 共 '+journalEntries(x).length+' 条')
+ return true
+}
+let draftType=''
+function clearDraft(){draft=why=original=quickImage=draftType=''}
+function quick(preset=''){
  if(m.open&&m.classList.contains('capture')){$('body').focus();return}
  const restored=!!(draft||why||quickImage)
  if(!restored){original=demo()?'VS Code':'浏览器';keepSource=source}
@@ -3576,6 +3640,7 @@ function quick(){
  <input id="why" aria-label="为什么记录" placeholder="为什么记录？（可选）" value="${esc(why)}">
  <div class="row between wrap" style="margin-top:12px"><div class="row wrap"><label><input type="checkbox" id="src" ${keepSource&&source?'checked':''}> 来源 · ${original}</label><label><input type="checkbox" id="quickStar"> 重点关注</label><select id="quickType" aria-label="分类" style="padding:4px 8px;font-size:12.5px"><option value="">自动/不指定分类</option>${itemTypes.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select><select id="quickProject" aria-label="加入项目" style="padding:4px 8px;font-size:12.5px"><option value="">不加入项目</option>${groups.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select></div>
  <small>${restored?'已恢复草稿 · ':''}Esc 收起并暂存</small></div>
+ <div id="journalHint" class="journalHint" hidden aria-live="polite"></div>
  <div id="warning" role="alert"></div>`,()=>{
    const text=$('body').value
    if(!text.trim()&&!quickImage)return false
@@ -3589,7 +3654,17 @@ function quick(){
  const cancel=m.querySelector('footer button')
  cancel.textContent='丢弃草稿';cancel.style.marginRight='auto'
  cancel.onclick=()=>{clearDraft();m.close();resume()}
- m.oncancel=()=>{draft=$('body').value;why=$('why').value;keepSource=$('src').checked;m.close();resume()}
+ $('quickType').value=restored?draftType:preset
+ const updateJournalHint=()=>{
+  const active=$('quickType').value==='日记',hint=$('journalHint')
+  hint.hidden=!active
+  const day=localDay(),entry=active&&journalFor(day)
+  hint.textContent=day+' · '+(entry?'已有 '+journalEntries(entry).length+' 条，将追加到同一篇日记':'当天多次记录会合并为一篇日记')+(llmPrefs.enabled?'，自动更新 AI 总结（模拟）':'，AI 总结已关闭')
+  $('submit').innerHTML=(active?(entry?'追加日记':'保存日记'):'保存')+' <kbd>Ctrl Enter</kbd>'
+ }
+ $('quickType').onchange=updateJournalHint
+ updateJournalHint()
+ m.oncancel=()=>{draftType=$('quickType').value;draft=$('body').value;why=$('why').value;keepSource=$('src').checked;m.close();resume()}
  const syncQuickSubmit=()=>{$('submit').disabled=!$('body').value.trim()&&!quickImage}
  $('body').oninput=syncQuickSubmit
  $('body').onpaste=e=>{
@@ -3757,7 +3832,7 @@ function tagPage(){
  refresh()
 }
 function edit(){let x=current()
-pop('编辑记录',`<label>标题<input id="title" value="${esc(x.title)}"></label><label>原文<textarea required id="body" rows="5">${esc(x.body)}</textarea></label><label>我的思考<textarea id="why">${esc(x.note)}</textarea></label><label>标签（用逗号分隔）<input id="labels" value="${esc(x.tags.join('，'))}"></label><label>类型 <select id="type"><option value="">未分类</option>${itemTypes.map(v=>`<option value="${esc(v)}" ${assetType(x)===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>整理状态 <select id="status" ${x.arch?'disabled':''}>${['未整理','已整理'].map(v=>'<option '+(v==(x.status==='未整理'?'未整理':'已整理')?'selected':'')+'>'+v+'</option>').join('')}</select>`,()=>{if(!$('body').value.trim()){alert('正文不能为空');return false}const labels=canonical($('labels').value.split(/[,，]/));if(labels.some(tagError)){alert('标签名称最多 32 个字符');return false}Object.assign(x,{title:$('title').value.trim(),body:$('body').value,note:$('why').value,type:$('type').value,status:$('status').value,tags:labels});save();say('已更新')})
+pop('编辑记录',`<label>标题<input id="title" ${isJournal(x)?'readonly':''} value="${esc(x.title)}" ></label><label>原文<textarea required id="body" rows="5">${esc(x.body)}</textarea></label><label>我的思考<textarea id="why">${esc(x.note)}</textarea></label><label>标签（用逗号分隔）<input id="labels" value="${esc(x.tags.join('，'))}"></label><label>类型 <select id="type"><option value="">未分类</option>${itemTypes.map(v=>`<option value="${esc(v)}" ${assetType(x)===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>整理状态 <select id="status" ${x.arch?'disabled':''}>${['未整理','已整理'].map(v=>'<option '+(v==(x.status==='未整理'?'未整理':'已整理')?'selected':'')+'>'+v+'</option>').join('')}</select>`,()=>{if(!$('body').value.trim()){alert('正文不能为空');return false}const labels=canonical($('labels').value.split(/[,，]/));if(labels.some(tagError)){alert('标签名称最多 32 个字符');return false}Object.assign(x,{title:$('title').value.trim(),body:$('body').value,note:$('why').value,type:$('type').value,status:$('status').value,tags:labels});if(isJournal(x)&&llmPrefs.enabled)x.summary=journalSummary(x);save();say('已更新')})
 m.oncancel=e=>{if(m.querySelector(':is(input,textarea,select)[data-dirty]')&&!confirm('放弃本次编辑？'))e.preventDefault()};m.querySelector('form').oninput=e=>e.target.dataset.dirty=1}
 function task(n=id){
  let x=data.find(x=>x.id===n)

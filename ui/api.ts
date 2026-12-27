@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 export const call = <T = void>(op: string, data: unknown = {}) => invoke<T>('call', { op, data })
 export type Summary = {
+  journal_day?: string
+  journal_entries?: {time?: string; text: string}[]
   uses?: number
   last_used?: number
   id: string
@@ -122,6 +124,7 @@ export type Info = {
     llm_model?: string
     llm_api_key?: string
     llm_auto_title?: boolean
+    llm_journal_summary?: boolean
     show_review_nav?: boolean
     backup_enabled?: boolean
     backup_auto_pull?: boolean
@@ -264,7 +267,7 @@ export function reason(r: Summary) {
 }
 
 export const reusableTypes = ['Prompt', '代码', '模板'] as const
-export const itemTypes = ['想法', '资料', 'Prompt', '代码', '模板'] as const
+export const itemTypes = ['想法', '日记', '资料', 'Prompt', '代码', '模板'] as const
 export function assetType(r?: { type?: string }) {
   const t = String(r?.type || '').trim()
   return t.toLowerCase() === 'prompt' ? 'Prompt' : t
@@ -527,7 +530,12 @@ export type BackupItemConflict = {
   remote_deleted: boolean
   conflict_kind: 'both_modified' | 'local_deleted_remote_modified' | 'remote_deleted_local_modified' | string
 }
+export type SyncChange = {from_base?:boolean; kind:string; title:string; preview:string; fields?:[string,string,string][]}
+export type SyncComparison = BackupAnalyzeMergeResult & {
+  dirty:boolean; initial:boolean; count:number; local:SyncChange[]
+}
 export type BackupMergePlan = {
+  changes: SyncChange[]
   local_rev: number
   target_id: string
   target_device: string

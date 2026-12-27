@@ -364,6 +364,13 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
             .or_else(|| content.lines().find(|s| !s.trim().is_empty()))
             .unwrap_or("");
         let mut summary = json!({"title":title.chars().take(120).collect::<String>(),"preview":content.chars().take(120).collect::<String>(),"snippet":hit});
+        if item["type"]=="日记" && item["journal_day"].is_string() {
+            summary["journal_day"] = item["journal_day"].clone();
+            let entries = crate::journal::entries(content);
+            let count = entries.len();
+            let brief = item["summary"].as_str().unwrap_or_else(|| entries.last().map_or(content, |e| e.text));
+            summary["preview"] = json!(format!("日记 · {count} 条 · {}", brief.chars().take(100).collect::<String>()));
+        }
         for k in [
             "id",
             "revision",

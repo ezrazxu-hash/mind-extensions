@@ -15,7 +15,7 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     let state = if db.table_exists(Some("main"), "text_schema")? {
         Some(
             db.query_row("SELECT version,tracked FROM main.text_schema", [], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?))
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
             })?,
         )
     } else {
@@ -24,7 +24,7 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     if state.is_some_and(|(v, _)| v != 1) {
         return Err(rusqlite::Error::InvalidQuery);
     }
-    if state == Some((1, true)) {
+    if state == Some((1, 2)) {
         return Ok(());
     }
     let tracked=db.table_exists(Some("main"),"_sync_changelog")? && db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('_backup_state') WHERE name='remote_fp')",[],|r|r.get::<_,bool>(0))?;
@@ -36,6 +36,11 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
             db.execute_batch(include_str!("text_versions.sql"))?;
         }
         if tracked {
+            if db.table_exists(None, "text_base")? && !db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('text_base') WHERE name='metadata')",
+                [], |r| r.get::<_,bool>(0))? {
+                db.execute_batch("ALTER TABLE text_base ADD COLUMN metadata TEXT")?;
+            }
             db.execute_batch(include_str!("text_tracking.sql"))?;
         }
         Ok(())

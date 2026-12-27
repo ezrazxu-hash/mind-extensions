@@ -26,6 +26,7 @@ import {
   ossPresets,
   type BackupAnalyzeMergeResult,
   type BackupConflictChoice,
+  type SyncComparison,
   type BackupListResult,
   type BackupMergeApplyResult,
   type BackupMergePlan,
@@ -40,7 +41,7 @@ import {
   type LlmTestResult,
 } from './api'
 const confirm = window.confirm.bind(window)
-const props = defineProps<{ retry: boolean; initialTab?: 'library' | 'backup' | 'reminder' | 'shortcuts' | 'llm' | 'agent' }>()
+const props = defineProps<{ syncOnly?:boolean; retry: boolean; initialTab?: 'library' | 'backup' | 'reminder' | 'shortcuts' | 'llm' | 'agent' }>()
 const emit = defineEmits<{ close: []; openExchange: [] }>()
 type ShortcutKey = 'main' | 'flash' | 'clip' | 'quick' | 'retrieve'
 type SettingsTab = 'library' | 'backup' | 'reminder' | 'shortcuts' | 'llm' | 'agent'
@@ -95,8 +96,14 @@ onMounted(async () => {
   statusTimer = window.setInterval(() => {
     if (tab.value === 'backup') void loadBackupStatus()
   }, 1200)
-  dialog.value!.showModal()
-  await reload()
+  if (props.syncOnly) mergeDialog.value!.showModal()
+  else dialog.value!.showModal()
+  try {
+    await reload()
+    if (props.syncOnly) await compareLatest()
+  } catch(e) {
+    backupFeedback.value = {ok:false,text:error(e)}
+  }
 })
 async function checkShortcuts() {
   if (!info.value || props.retry) return
@@ -331,7 +338,7 @@ const analyzing = ref(false)
 const analysisError = ref('')
 const conflictKey = computed(() => {
   const st = backupStatus.value
-  if (!info.value || tab.value !== 'backup' || st?.sync_state !== 'conflict') return ''
+  if (props.syncOnly || !info.value || tab.value !== 'backup' || st?.sync_state !== 'conflict') return ''
   return [st.remote_newer?.id, st.dirty_count, st.last_checked_at].join('/')
 })
 watch(conflictKey, async (key, _, onCleanup) => {
@@ -362,8 +369,25 @@ function enableSync() {
   void run('settings', config)
 }
 
-async function openMergeAnalyzerInternal(snapId: string | null) {
-  const res = await call<BackupAnalyzeMergeResult>(
+const comparison = ref<SyncComparison>()
+async function compareLatest() {
+  if (backupBusy.value || !await flushMergeDraft()) return
+  draftKey = ''
+  mergePlan.value = null
+  comparison.value = undefined
+  await runBackupAction('merge',async () => {
+    const result = await call<SyncComparison>('backup_compare')
+    if (!result.ok) throw result.error || '检查失败'
+    comparison.value = result
+    if (result.plan) await openMergeAnalyzerInternal(null, result)
+  })
+}
+async function uploadLocal() {
+  comparison.value = undefined
+  await runBackupNow()
+}
+async function openMergeAnalyzerInternal(snapId: string | null, compared?: SyncComparison) {
+  const res = compared || await call<BackupAnalyzeMergeResult>(
     'backup_analyze_merge',
     backupPayload(snapId ? { snapshot_id: snapId } : {}),
   )
@@ -391,8 +415,8 @@ async function openMergeAnalyzerInternal(snapId: string | null) {
   mergeResolutions.value = next
   draftMessage.value=previous?'已恢复上次的合并草稿':''
   draftKey=key
-  mergeAutoPush.value = !snapId
-  mergeDialog.value?.showModal()
+  mergeAutoPush.value = !snapId && (compared?.dirty ?? true)
+  if (!mergeDialog.value?.open) mergeDialog.value?.showModal()
 }
 function openMergeAnalyzer(snapId: string | null = null) {
   return runBackupAction('merge', () => openMergeAnalyzerInternal(snapId))
@@ -401,7 +425,10 @@ async function closeMergeDialog(applied=false) {
   const saved=await flushMergeDraft(applied)
   if(!saved&&!applied)return false
   draftKey=''
-  mergeDialog.value?.close()
+  if (props.syncOnly) {
+    comparison.value = undefined
+    if (!applied) emit('close')
+  } else mergeDialog.value?.close()
   mergePlan.value = null
   return saved
 }
@@ -1132,7 +1159,11 @@ async function copyMcpConfig() {
               <input type="checkbox" v-model="info.config.llm_auto_title" :disabled="!info.config.llm_enabled" />
               选区闪存 / 保存剪贴板时，异步队列自动补充标题
             </label>
-            <small>默认关闭。开启后，快捷保存文本会自动将正文与来源应用发往所选模型；关闭时仅在你手动生成标题/摘要时发送。</small>
+            <label>
+              <input type="checkbox" v-model="info.config.llm_journal_summary" :disabled="!info.config.llm_enabled" />
+              快速保存日记时自动总结
+            </label>
+            <small>两项默认关闭。自动标题会将闪存正文与来源应用发往所选模型。自动总结会在每次快速保存日记后将当天日记正文发往所选模型。</small>
             <div class="llm-fields">
               <div class="row">
                 <span class="field-label">提供商</span>
@@ -1275,8 +1306,43 @@ async function copyMcpConfig() {
     </template>
   </dialog>
   <dialog ref="mergeDialog" class="merge-dialog" @cancel.prevent="!backupBusy && closeMergeDialog()">
+    <div class="row between wrap">
+      <h2>同步与合并</h2>
+      <button v-if="syncOnly" :disabled="!!backupBusy || !info" @click="compareLatest">重新检查</button>
+    </div>
+    <small v-if="syncOnly && !mergePlan && (backupBusy || (!info && !backupFeedback))" role="status">
+      {{ backupBusy === 'backup' ? '正在上传本地修改…' : '正在比较本地和云端版本…' }}
+    </small>
+    <template v-if="syncOnly && comparison && !mergePlan && !backupBusy">
+      <p class="merge-clean-tip">{{ comparison.initial ? '云端还没有备份，可以创建第一份快照。' :
+        comparison.dirty ? '云端没有新版本，本地有 ' + comparison.count + ' 项变更待上传。' : '本地与云端已同步。' }}</p>
+    </template>
+    <div v-if="comparison?.local.length || mergePlan?.changes?.length" class="syncChanges">
+      <small>记录差异 · 本地和云端各预览最多 100 条，长字段展示首处差异附近的内容</small>
+      <details v-for="(change,i) in [...(comparison?.local || []), ...(mergePlan?.changes || [])]" :key="i">
+        <summary><span>{{ change.kind }}</span>{{ change.title }}</summary>
+        <template v-if="change.fields?.length">
+          <div v-for="([key,left,right],index) in change.fields" :key="index" class="field-diff">
+            <b>{{ key }}</b>
+            <div class="conflict-sides">
+              <div class="conflict-side"><small>{{ change.from_base ? '上次同步' : '本地' }}</small>{{ left || '（空）' }}</div>
+              <div class="conflict-side"><small>{{ change.from_base ? '本地' : '云端' }}</small>{{ right || '（空）' }}</div>
+            </div>
+          </div>
+        </template>
+        <p v-else>{{ change.preview || '无正文' }}</p>
+      </details>
+    </div>
+    <template v-if="syncOnly && !mergePlan">
+      <p v-if="backupFeedback" :role="backupFeedback.ok ? 'status' : 'alert'">{{backupFeedback.text}}</p>
+      <footer>
+        <button :disabled="!!backupBusy" @click="closeMergeDialog()">关闭</button>
+        <button v-if="comparison?.dirty || comparison?.initial" class="primary" :disabled="!!backupBusy" @click="uploadLocal">
+          {{ comparison.initial ? '创建云端备份' : '上传本地修改' }}
+        </button>
+      </footer>
+    </template>
     <template v-if="mergePlan">
-      <h2>冲突分析与合并</h2>
       <small v-if="draftMessage" role="status">{{draftMessage}}</small>
       <p class="restore-meta">
         云端目标：<b>{{ formatTime(mergePlan.target_created_at) }}</b>（{{ mergePlan.target_device || '其他设备' }} ·
@@ -1306,7 +1372,7 @@ async function copyMcpConfig() {
       </div>
 
       <div v-if="mergePlan.conflicts.length === 0" class="merge-clean-tip">
-        双方修改的是不同记录，<b>0 条同条冲突</b>，可直接无痛合并！
+        没有需要手动处理的冲突。确认后将合并云端变化。
       </div>
 
       <template v-else>
@@ -1706,6 +1772,11 @@ small.ok {
   overflow: auto;
 }
 .conflict-side { min-width: 0; }
+.syncChanges {margin:14px 0; max-height:32vh; overflow:auto; overflow-wrap:anywhere}
+.syncChanges details {border-bottom:1px solid var(--line); padding:9px 0}
+.syncChanges summary {cursor:pointer; font-size:13px}
+.syncChanges summary span {color:var(--accent-ink); margin-right:12px}
+.syncChanges p {white-space:pre-wrap; font-size:13px; color:var(--m)}
 .merge-dialog {
   width: min(990px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);

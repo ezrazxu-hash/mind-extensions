@@ -105,7 +105,27 @@ watch(
   { flush: 'sync' },
 )
 
-async function restore(source: string) {
+type JournalInfo = { day: string; exists: boolean; ai: boolean }
+const journal = ref<JournalInfo>()
+watch([itemType, draftState], ([type, state], _, cleanup) => {
+  journal.value = undefined
+  if (type !== '日记' || state !== 'ready') return
+  let active = true
+  let midnight: ReturnType<typeof setTimeout>
+  async function refresh() {
+    const day = new Date()
+    day.setHours(24, 0, 0, 0)
+    midnight = setTimeout(refresh, Math.max(1, day.getTime() - Date.now()))
+    const info = await call<JournalInfo>('journal_info').catch(() => undefined)
+    if (active) journal.value = info
+  }
+  cleanup(() => {
+    active = false
+    clearTimeout(midnight)
+  })
+  void refresh()
+})
+async function restore(source: string, diary = false) {
   if (busy.value) return
   busy.value = true
   try {
@@ -125,6 +145,7 @@ async function restore(source: string) {
         app.value = saved.app || ''
       }
     }
+    if (diary && !content.value && !note.value && !pngBase64.value) itemType.value = '日记'
     draftState.value = 'ready'
     message.value = content.value || note.value || pngBase64.value ? '已恢复草稿' : ''
   } catch (e) {
@@ -137,7 +158,7 @@ async function restore(source: string) {
     input.value?.focus()
   }
 }
-win.listen<string>('opened', (e) => restore(e.payload))
+win.listen<{source:string | null; journal:boolean}>('opened', ({payload}) => restore(payload.source || '', payload.journal))
 win.listen<string>('flush_exit', async ({ payload: token }) => {
   if (busy.value) {
     await call('exit_ready', { token, ok: false })
@@ -218,7 +239,7 @@ window.onkeydown = (e) => {
 <template>
   <main class="quickWin">
     <div class="row between">
-      <h2>快速记录</h2>
+      <h2>{{ itemType === '日记' ? '日记 · ' + (journal?.day || '今天') : '快速记录' }}</h2>
       <label class="quickStar"><input type="checkbox" v-model="starred" :disabled="busy" /> 重点关注</label>
       <small>Esc 暂存草稿</small>
     </div>
@@ -251,7 +272,7 @@ window.onkeydown = (e) => {
       </div>
       <input v-model="note" :disabled="busy" placeholder="为什么想记住它？（选填）" class="quickNote" />
       <div class="row wrap quickFoot">
-        <label v-if="app" class="line quickKeep">
+        <label v-if="app && !(itemType === '日记' && journal?.exists)" class="line quickKeep">
           <input type="checkbox" v-model="keep" :disabled="busy" />
           保留 {{ app }}
         </label>
@@ -275,10 +296,14 @@ window.onkeydown = (e) => {
           :disabled="busy || (!content.trim() && !pngBase64)"
           @click="finish('save')"
         >
-          保存 <kbd>Ctrl + Enter</kbd>
+          {{ itemType === '日记' && journal?.exists ? '追加' : '保存' }} <kbd>Ctrl + Enter</kbd>
         </button>
       </div>
       <small v-if="message" class="quickMsg">{{ message }}</small>
+      <small v-else-if="itemType === '日记'" class="quickMsg" style="color:var(--accent-ink)">
+        {{ journal?.exists ? '追加到今天的日记，沿用首次来源' : '每天一篇，按时间追加' }} ·
+        {{ journal?.ai ? '保存后自动总结日记正文' : '可在设置中开启日记自动总结' }}
+      </small>
     </template>
   </main>
 </template>
