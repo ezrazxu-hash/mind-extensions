@@ -215,25 +215,40 @@ pub fn related_items(db: &Connection, id: &str, limit: usize) -> Result<Value> {
     Ok(json!(items))
 }
 
-const FIELDS: &str = "id,revision,created_at,
-    substr(coalesce(nullif(trim(body->>'$.title'),''),body->>'$.content'),1,80),
-    substr(body->>'$.content',1,240),body->>'$.type',status";
+const FIELDS: &str = "i.id,i.revision,i.created_at,
+    substr(coalesce(nullif(trim(i.body->>'$.title'),''),i.body->>'$.content'),1,80),
+    substr(coalesce(nullif(trim(i.body->>'$.summary'),''),i.body->>'$.content'),1,240),
+    i.body->>'$.type',i.status,i.stage,
+    coalesce(i.body->>'$.starred',0)=1,
+    i.body->>'$.source.app',
+    CASE WHEN json_type(i.body,'$.thoughts')='array' THEN json_array_length(i.body,'$.thoughts') ELSE 0 END,
+    (SELECT json_group_array(t.name) FROM item_tag it JOIN tag t ON it.tag_id=t.id WHERE it.item_id=i.id)";
 
 fn entry(r: &rusqlite::Row) -> rusqlite::Result<Value> {
-    Ok(
-        json!({"id":r.get::<_,String>(0)?,"revision":r.get::<_,i64>(1)?,
-        "created_at":r.get::<_,String>(2)?,"title":r.get::<_,String>(3)?,
-        "preview":r.get::<_,String>(4)?,"type":r.get::<_,Option<String>>(5)?,
-        "archived":r.get::<_,String>(6)?=="archived"}),
-    )
+    let tags_raw: String = r.get(11)?;
+    let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+    Ok(json!({
+        "id": r.get::<_, String>(0)?,
+        "revision": r.get::<_, i64>(1)?,
+        "created_at": r.get::<_, String>(2)?,
+        "title": r.get::<_, String>(3)?,
+        "preview": r.get::<_, String>(4)?,
+        "type": r.get::<_, Option<String>>(5)?,
+        "archived": r.get::<_, String>(6)? == "archived",
+        "stage": r.get::<_, String>(7)?,
+        "starred": r.get::<_, bool>(8)?,
+        "source": r.get::<_, Option<String>>(9)?,
+        "thoughts": r.get::<_, i64>(10)?,
+        "tags": tags,
+    }))
 }
 
 pub fn today(db: &Connection) -> Result<Value> {
     let recent = query_rows(
         db,
         &format!(
-            "SELECT {FIELDS} FROM item
-        WHERE deleted_at IS NULL AND status!='archived' ORDER BY created_at DESC,id DESC LIMIT 5"
+            "SELECT {FIELDS} FROM item i
+        WHERE i.deleted_at IS NULL AND i.status!='archived' ORDER BY i.created_at DESC,i.id DESC LIMIT 6"
         ),
         entry,
     )?;
@@ -250,15 +265,15 @@ pub fn today(db: &Connection) -> Result<Value> {
     let mut seen = std::collections::HashSet::new();
     // Two bounded index walks wrap around a daily starting point in UUID order.
     for (condition,why) in [
-        ("body->>'$.next_review' IS NOT NULL AND body->>'$.next_review'<=date('now','localtime')","回顾到期"),
-        ("body->>'$.question'='open'","待解答"),
-        ("body->>'$.starred'=1","重点关注"),
+        ("i.body->>'$.next_review' IS NOT NULL AND i.body->>'$.next_review'<=date('now','localtime')","回顾到期"),
+        ("i.body->>'$.question'='open'","待解答"),
+        ("i.body->>'$.starred'=1","重点关注"),
         ("1","重温记录")
     ] {
         for cmp in [">=","<"] {
             if picks.len()==30 {break}
-            let sql=format!("SELECT {FIELDS} FROM item WHERE deleted_at IS NULL AND status!='archived'
-                AND {condition} AND id {cmp} ?1 ORDER BY id LIMIT 30");
+            let sql=format!("SELECT {FIELDS} FROM item i WHERE i.deleted_at IS NULL AND i.status!='archived'
+                AND {condition} AND i.id {cmp} ?1 ORDER BY i.id LIMIT 30");
             let mut stmt=db.prepare(&sql).map_err(db_error)?;
             let rows=stmt.query_map([&pivot],entry).map_err(db_error)?;
             for r in rows {
@@ -275,20 +290,20 @@ pub fn today(db: &Connection) -> Result<Value> {
 
 pub fn discovery_page(db: &Connection, kind: &str, offset: u32) -> Result<Value> {
     let sql=match kind {
-        "questions"=>format!("SELECT {FIELDS} FROM item WHERE deleted_at IS NULL AND body->>'$.question'='open'
-            ORDER BY created_at DESC,id DESC LIMIT 11 OFFSET ?1"),
+        "questions"=>format!("SELECT {FIELDS} FROM item i WHERE i.deleted_at IS NULL AND i.body->>'$.question'='open'
+            ORDER BY i.created_at DESC,i.id DESC LIMIT 11 OFFSET ?1"),
         "suggestions"=>format!("WITH candidates AS (
             SELECT {FIELDS},
-              CASE WHEN body->>'$.format'!='image' AND length(trim(body->>'$.content'))>0 THEN
+              CASE WHEN i.body->>'$.format'!='image' AND length(trim(i.body->>'$.content'))>0 THEN
                 (SELECT p.id FROM item p WHERE p.deleted_at IS NULL AND p.status!='archived'
                  AND substr(trim(p.body->>'$.content'),1,96)=substr(trim(i.body->>'$.content'),1,96)
                  AND (p.created_at,p.id)<(i.created_at,i.id) AND p.body->>'$.format'!='image'
                  AND trim(p.body->>'$.content')=trim(i.body->>'$.content')
                  ORDER BY p.created_at,p.id LIMIT 1) END AS duplicate,
-              body->>'$.question' IS NULL AS untracked,
-              stage='inbox' AND coalesce(body->>'$.type','')='' AS untyped,
-              substr(body->>'$.content',1,240) AS sample
-            FROM item i WHERE deleted_at IS NULL AND status!='archived'),
+              i.body->>'$.question' IS NULL AS untracked,
+              i.stage='inbox' AND coalesce(i.body->>'$.type','')='' AS untyped,
+              substr(i.body->>'$.content',1,240) AS sample
+            FROM item i WHERE i.deleted_at IS NULL AND i.status!='archived'),
           suggestions AS (
             SELECT *, untracked AND (instr(sample,'？') OR instr(sample,'?') OR sample LIKE '如何%') AS ask,
               CASE WHEN untyped THEN CASE
