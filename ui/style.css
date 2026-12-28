@@ -108,10 +108,17 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
+  background: transparent;
   border-radius: 999px;
 }
-::-webkit-scrollbar-thumb:hover {
+.is-scrolling {
+  --sb-scrolling: 1;
+}
+.is-scrolling::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+}
+.is-scrolling::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
   background: var(--m);
 }
 

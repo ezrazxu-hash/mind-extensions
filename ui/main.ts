@@ -11,6 +11,32 @@ if (win.label === 'flash_badge') {
 }
 initTheme(win.label === 'main')
 
+const scrollTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
+window.addEventListener(
+  'scroll',
+  (event) => {
+    const raw = event.target
+    const el =
+      raw === document
+        ? document.scrollingElement || document.documentElement
+        : raw instanceof Element
+          ? raw
+          : null
+    if (!el) return
+    el.classList.add('is-scrolling')
+    const prev = scrollTimers.get(el)
+    if (prev !== undefined) clearTimeout(prev)
+    scrollTimers.set(
+      el,
+      setTimeout(() => {
+        el.classList.remove('is-scrolling')
+        scrollTimers.delete(el)
+      }, 800),
+    )
+  },
+  { capture: true, passive: true },
+)
+
 if (['main', 'quick', 'retrieve'].includes(win.label)) {
   let nextActivity = 0
   const reportActivity = (event: Event) => {
