@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
-import { call, changeItem, cleanTag, tagKey, error, type Tag, type Detail } from './api'
+import { call, changeItem, cleanTag, tagKey, titleOf, error, type Tag, type Detail } from './api'
+
 const props = defineProps<{ tags: Tag[]; item?: Detail }>()
 const emit = defineEmits<{ close: []; changed: []; browse: [id: string] }>()
 const dialog = ref<HTMLDialogElement>()
+const queryInput = ref<HTMLInputElement>()
 const name = ref(''),
   editing = ref(''),
   message = ref('')
@@ -11,27 +13,69 @@ const filter = ref('')
 const visible = computed(() => props.tags.filter((t) => tagKey(t.name).includes(tagKey(filter.value))))
 const choices = ref(props.tags.map((t) => t.name)),
   selected = ref([...(props.item?.tags || [])])
-const matches = computed(() => choices.value.filter((n) => tagKey(n).includes(tagKey(name.value))))
+const allChoices = computed(() => [...new Set([...props.tags.map((t) => t.name), ...choices.value, ...selected.value])])
+const matches = computed(() => allChoices.value.filter((n) => tagKey(n).includes(tagKey(name.value))))
+const itemLabel = computed(() => (props.item ? titleOf(props.item).slice(0, 36) : ''))
+
 onMounted(() => dialog.value?.showModal())
+
+function validateTag(raw: string): string {
+  if (!raw) return '请输入标签名称'
+  if (/[,，]/.test(raw)) return '单个标签不能包含逗号'
+  if ([...raw].length > 32) return '标签名称最多 32 个字符'
+  return ''
+}
+
 function rename(tag: Tag) {
   editing.value = tag.id
   name.value = tag.name
+  message.value = ''
   document.querySelector<HTMLInputElement>('.tagPage form input')?.select()
 }
+
+function cancelRename() {
+  editing.value = ''
+  name.value = ''
+  message.value = ''
+}
+
 function toggle(n: string) {
   selected.value = selected.value.includes(n) ? selected.value.filter((t) => t !== n) : [...selected.value, n]
+  name.value = ''
+  message.value = ''
+  queryInput.value?.focus()
 }
+
 function enter() {
-  const n = choices.value.find((t) => tagKey(t) === tagKey(name.value)) || cleanTag(name.value)
-  if (!n || [...n].length > 32 || /[,，]/.test(n)) {
-    message.value = error('INVALID_TAG')
+  const cleaned = cleanTag(name.value)
+  const err = validateTag(cleaned)
+  if (err) {
+    message.value = err
     return
   }
-  if (!choices.value.includes(n)) choices.value.push(n)
-  if (!selected.value.includes(n)) selected.value.push(n)
-  name.value = message.value = ''
+  const canonicalName = allChoices.value.find((t) => tagKey(t) === tagKey(cleaned)) || cleaned
+  if (!choices.value.includes(canonicalName)) choices.value.push(canonicalName)
+  if (!selected.value.includes(canonicalName)) selected.value.push(canonicalName)
+  name.value = ''
+  message.value = ''
+  queryInput.value?.focus()
 }
+
 async function save(remove?: Tag) {
+  if (props.item && name.value.trim()) {
+    message.value = '请先点击添加，或清空搜索词后应用'
+    return
+  }
+  if (!props.item && !remove) {
+    const cleaned = cleanTag(name.value)
+    const err =
+      validateTag(cleaned) ||
+      (props.tags.some((t) => t.id !== editing.value && tagKey(t.name) === tagKey(cleaned)) ? '同名标签已存在' : '')
+    if (err) {
+      message.value = err
+      return
+    }
+  }
   if (remove && !window.confirm('删除标签「' + remove.name + '」？将移除 ' + remove.total + ' 条关联，原文保留。'))
     return
   try {
@@ -39,7 +83,7 @@ async function save(remove?: Tag) {
       await changeItem(props.item, 'tags', { tags: selected.value })
       emit('close')
     } else if (remove) await call('tag_delete', { id: remove.id })
-    else await call('tag_save', { id: editing.value, name: name.value })
+    else await call('tag_save', { id: editing.value, name: cleanTag(name.value) })
     editing.value = name.value = message.value = ''
     filter.value = ''
     emit('changed')
@@ -58,11 +102,17 @@ async function save(remove?: Tag) {
     </div>
     <p class="meta">改名会同步所有关联记录。点击标签名查看未归档记录。</p>
     <form class="row" @submit.prevent="save()">
-      <input v-model="name" aria-label="标签名称" :placeholder="editing ? '输入新名称' : '新标签名称'" required />
+      <input
+        v-model="name"
+        aria-label="标签名称"
+        :placeholder="editing ? '输入新名称' : '新标签名称'"
+        required
+        @input="message = ''"
+      />
       <button class="primary">{{ editing ? '保存改名' : '新建标签' }}</button>
-      <button v-if="editing" type="button" @click="editing = name = ''">取消</button>
+      <button v-if="editing" type="button" @click="cancelRename">取消</button>
     </form>
-    <p role="alert" class="danger">{{ message }}</p>
+    <p v-if="message" id="tagError" role="alert" class="danger">{{ message }}</p>
     <div class="tagLine muted"><span>标签名称</span><span>未归档</span><span>全部关联</span><span>操作</span></div>
     <div class="tagLine" v-for="t in visible" :key="t.id">
       <button @click="emit('browse', t.id)"># {{ t.name }}</button><span>{{ t.visible }}</span
@@ -71,29 +121,64 @@ async function save(remove?: Tag) {
     </div>
     <p class="empty" v-if="!visible.length">{{ filter ? '没有匹配的标签' : '输入名称，创建第一个标签' }}</p>
   </main>
-  <dialog v-else ref="dialog" @cancel="emit('close')">
-    <h2>添加标签</h2>
-    <form class="row" @submit.prevent="enter">
-      <input autofocus v-model="name" placeholder="搜索标签，按 Enter 新建并选中" />
-      <button class="primary">选中</button>
+  <dialog v-else ref="dialog" @cancel="emit('close')" @click.self="emit('close')">
+    <h2>添加或移除标签</h2>
+    <small>仅修改当前记录 · {{ itemLabel }}</small>
+    <label for="tagQuery">搜索或新建标签</label>
+    <form class="row tagQueryRow" @submit.prevent="enter">
+      <input
+        id="tagQuery"
+        ref="queryInput"
+        autofocus
+        v-model="name"
+        placeholder="输入名称，按 Enter 添加"
+        @input="message = ''"
+      />
+      <button type="submit" class="outline" :disabled="!name.trim()">添加</button>
     </form>
-    <p v-if="message" class="danger">{{ message }}</p>
-    <div class="row wrap">
-      <button v-for="n in matches" :key="n" :class="{ active: selected.includes(n) }" @click="toggle(n)">
-        # {{ n }}
+    <div v-if="message" id="tagError" role="alert" class="danger">{{ message }}</div>
+    <div id="options" class="row wrap">
+      <button
+        v-for="n in matches"
+        :key="n"
+        type="button"
+        :class="selected.includes(n) ? 'active' : 'outline'"
+        :aria-pressed="selected.includes(n)"
+        @click="toggle(n)"
+      >
+        {{ (selected.includes(n) ? '✓ ' : '# ') + n }}
       </button>
+      <span v-if="!matches.length" class="muted">
+        {{ name.trim() ? '没有匹配标签，可直接新建' : '暂无标签，输入名称即可新建' }}
+      </span>
     </div>
+    <small id="chosenCount">已选 {{ selected.length }} 个 · 再次点击取消选中，应用后生效</small>
     <footer>
-      <button @click="emit('close')">取消</button>
-      <button class="primary" @click="save()">应用</button>
+      <button type="button" @click="emit('close')">取消</button>
+      <button type="button" class="primary" @click="save()">应用</button>
     </footer>
   </dialog>
 </template>
 <style scoped>
-.row {
-  margin-top: 12px;
+.tagQueryRow {
+  margin-top: 0;
 }
-button {
+#tagError {
+  color: var(--danger);
+  margin-top: 6px;
+}
+#options {
+  margin: 14px 0;
+  max-height: 42vh;
+  overflow: auto;
+  padding: 3px;
+}
+#options button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+dialog button {
   flex: none;
 }
 </style>

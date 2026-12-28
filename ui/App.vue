@@ -42,6 +42,7 @@ import {
   UnfoldHorizontal,
   FoldHorizontal,
   GitMerge,
+  Tag as TagIcon,
 } from 'lucide-vue-next'
 import { useThoughtDrafts } from './useThoughtDrafts'
 import { buildTypeOptions } from './typeOptions'
@@ -571,6 +572,7 @@ function toggleTags() {
   }
 }
 const tags = ref<Tag[]>([]),
+  tagDotColors = ['#519889', '#8785c7', '#dca057', '#628eb7'],
   tagPanel = ref(false),
   exchange = ref(false)
 const plan = ref<{ item?: Summary; kind: PlanKind }>()
@@ -1753,9 +1755,15 @@ onMounted(async () => {
         </button>
       </div>
       <div id="tags" v-show="tagsExpanded">
-        <button v-for="t in tags" :key="t.id" :class="{ active: !searching && view === t.id }" @click="navigate(t.id)">
-          <span class="line"># {{ t.name }}</span
-          ><small class="right">{{ t.visible }}</small>
+        <button
+          v-for="(t, i) in tags"
+          :key="t.id"
+          :class="{ active: !searching && view === t.id }"
+          @click="navigate(t.id)"
+        >
+          <i class="dot" :style="{ background: tagDotColors[i % tagDotColors.length] }"></i>
+          <span class="line">{{ t.name }}</span>
+          <small class="right">{{ t.visible }}</small>
         </button>
       </div>
     </div>
@@ -2807,6 +2815,9 @@ onMounted(async () => {
             @click="markPrompt(target)"
           >
             <List />标为 Prompt
+          </button>
+          <button v-if="target.id === item?.id" class="full" @click="menu?.close(); tagPanel = true">
+            <TagIcon />添加或移除标签
           </button>
           <button class="full" @click="change(target, 'star')">
             <Star />{{ target.starred ? '取消重点关注' : '加入重点关注' }}
