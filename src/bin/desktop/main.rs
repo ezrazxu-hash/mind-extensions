@@ -1477,7 +1477,11 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                 let saved = with_db(app, &cfg, |db| {
                     let res = quick_save(db, data, png_bytes.as_deref(), summarize)?;
                     if let (Some(pid), Some(iid)) = (project_id.as_deref(), res["id"].as_str()) {
-                        let _ = projects::add_items(db, &json!({ "project_id": pid, "item_ids": [iid] }));
+                        let _ = projects::add_items(
+                            db,
+                            &json!({ "project_id": pid, "item_ids": [iid] }),
+                            cfg.auto_organize_on_project,
+                        );
                     }
                     Ok(res)
                 })?;
@@ -1676,14 +1680,18 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         "project_create" => {
             let cfg = c.clone();
             drop(s);
-            let res = with_db(app, &cfg, |db| projects::create_project(db, &data))?;
+            let res = with_db(app, &cfg, |db| {
+                projects::create_project(db, &data, cfg.auto_organize_on_project)
+            })?;
             let _ = app.emit_to("main", "refresh", ());
             return Ok(res);
         }
         "project_update" => {
             let cfg = c.clone();
             drop(s);
-            let res = with_db(app, &cfg, |db| projects::update_project(db, &data))?;
+            let res = with_db(app, &cfg, |db| {
+                projects::update_project(db, &data, cfg.auto_organize_on_project)
+            })?;
             let _ = app.emit_to("main", "refresh", ());
             return Ok(res);
         }
@@ -1698,7 +1706,9 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         "project_add_items" => {
             let cfg = c.clone();
             drop(s);
-            let res = with_db(app, &cfg, |db| projects::add_items(db, &data))?;
+            let res = with_db(app, &cfg, |db| {
+                projects::add_items(db, &data, cfg.auto_organize_on_project)
+            })?;
             let _ = app.emit_to("main", "refresh", ());
             return Ok(res);
         }
@@ -1712,7 +1722,9 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         "project_set_item" => {
             let cfg = c.clone();
             drop(s);
-            let res = with_db(app, &cfg, |db| projects::set_item_projects(db, &data))?;
+            let res = with_db(app, &cfg, |db| {
+                projects::set_item_projects(db, &data, cfg.auto_organize_on_project)
+            })?;
             let _ = app.emit_to("main", "refresh", ());
             return Ok(res);
         }
@@ -1965,6 +1977,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     Ok(saved)
                 }
                 "bulk_action" => bulk_action(db, &data),
+                "clear_inbox" => clear_inbox(db),
                 "change" => {
                     let edited = data["action"] == "edit" && cfg.llm_organize_active()
                         && get(db, data["id"].as_str().ok_or(INVALID)?, false)?["content"] != data["content"];

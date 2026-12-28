@@ -132,7 +132,28 @@ pub fn get_project(db: &Connection, project_id: &str) -> Result<Value> {
     }))
 }
 
-pub fn create_project(db: &Connection, v: &Value) -> Result<Value> {
+fn auto_organize_items(
+    tx: &rusqlite::Transaction<'_>,
+    ids: &[String],
+    ts: &str,
+) -> Result<Vec<String>> {
+    let mut moved = Vec::new();
+    for iid in ids {
+        let n = tx
+            .execute(
+                "UPDATE item SET revision = revision + 1, updated_at = ?2, stage = 'organized'
+                 WHERE id = ?1 AND deleted_at IS NULL AND status = 'inbox' AND stage = 'inbox'",
+                params![iid, ts],
+            )
+            .map_err(db_error)?;
+        if n > 0 {
+            moved.push(iid.clone());
+        }
+    }
+    Ok(moved)
+}
+
+pub fn create_project(db: &Connection, v: &Value, auto_organize: bool) -> Result<Value> {
     let name = clean_name(v["name"].as_str().unwrap_or(""))?;
     let desc = v["description"].as_str().unwrap_or("").trim().to_owned();
     let color = clean_color(v["color"].as_str());
@@ -146,19 +167,29 @@ pub fn create_project(db: &Connection, v: &Value) -> Result<Value> {
         params![id, name, desc, color, ts],
     )
     .map_err(db_error)?;
+    let mut added_ids = Vec::new();
     for (idx, iid) in item_ids.iter().enumerate() {
-        tx.execute(
-            "INSERT OR IGNORE INTO project_item(project_id, item_id, position, added_at)
-             SELECT ?1, id, ?3, ?4 FROM item WHERE id = ?2 AND deleted_at IS NULL",
-            params![id, iid, idx as i64, ts],
-        )
-        .map_err(db_error)?;
+        let n = tx
+            .execute(
+                "INSERT OR IGNORE INTO project_item(project_id, item_id, position, added_at)
+                 SELECT ?1, id, ?3, ?4 FROM item WHERE id = ?2 AND deleted_at IS NULL",
+                params![id, iid, idx as i64, ts],
+            )
+            .map_err(db_error)?;
+        if n > 0 {
+            added_ids.push(iid.clone());
+        }
     }
+    let auto_organized_ids = if auto_organize {
+        auto_organize_items(&tx, &added_ids, &ts)?
+    } else {
+        Vec::new()
+    };
     tx.commit().map_err(db_error)?;
-    Ok(json!({ "id": id }))
+    Ok(json!({ "id": id, "auto_organized_ids": auto_organized_ids }))
 }
 
-pub fn update_project(db: &Connection, v: &Value) -> Result<Value> {
+pub fn update_project(db: &Connection, v: &Value, auto_organize: bool) -> Result<Value> {
     let id = v["id"].as_str().ok_or(INVALID)?;
     let name = clean_name(v["name"].as_str().unwrap_or(""))?;
     let desc = v["description"].as_str().unwrap_or("").trim().to_owned();
@@ -174,13 +205,15 @@ pub fn update_project(db: &Connection, v: &Value) -> Result<Value> {
     if n == 0 {
         return Err("NOT_FOUND");
     }
+    let mut newly_added = Vec::new();
     if v.get("item_ids").and_then(|x| x.as_array()).is_some() {
         let existing = project_item_ids(&tx, id)?;
         let wanted = str_ids(&v["item_ids"]);
         // Preserve relative order of existing items, append new ones at the end.
         let mut ordered: Vec<String> = existing
-            .into_iter()
+            .iter()
             .filter(|eid| wanted.contains(eid))
+            .cloned()
             .collect();
         for wid in wanted {
             if !ordered.contains(&wid) {
@@ -190,16 +223,25 @@ pub fn update_project(db: &Connection, v: &Value) -> Result<Value> {
         tx.execute("DELETE FROM project_item WHERE project_id = ?1", [id])
             .map_err(db_error)?;
         for (idx, iid) in ordered.iter().enumerate() {
-            tx.execute(
-                "INSERT OR IGNORE INTO project_item(project_id, item_id, position, added_at)
-                 SELECT ?1, id, ?3, ?4 FROM item WHERE id = ?2 AND deleted_at IS NULL",
-                params![id, iid, idx as i64, ts],
-            )
-            .map_err(db_error)?;
+            let n = tx
+                .execute(
+                    "INSERT OR IGNORE INTO project_item(project_id, item_id, position, added_at)
+                     SELECT ?1, id, ?3, ?4 FROM item WHERE id = ?2 AND deleted_at IS NULL",
+                    params![id, iid, idx as i64, ts],
+                )
+                .map_err(db_error)?;
+            if n > 0 && !existing.contains(iid) {
+                newly_added.push(iid.clone());
+            }
         }
     }
+    let auto_organized_ids = if auto_organize && !newly_added.is_empty() {
+        auto_organize_items(&tx, &newly_added, &ts)?
+    } else {
+        Vec::new()
+    };
     tx.commit().map_err(db_error)?;
-    Ok(json!({ "id": id }))
+    Ok(json!({ "id": id, "auto_organized_ids": auto_organized_ids }))
 }
 
 pub fn delete_project(db: &Connection, id: &str) -> Result<Value> {
@@ -214,11 +256,11 @@ pub fn delete_project(db: &Connection, id: &str) -> Result<Value> {
     Ok(Value::Null)
 }
 
-pub fn add_items(db: &Connection, v: &Value) -> Result<Value> {
+pub fn add_items(db: &Connection, v: &Value, auto_organize: bool) -> Result<Value> {
     let project_id = v["project_id"].as_str().ok_or(INVALID)?;
     let item_ids = str_ids(&v["item_ids"]);
     if item_ids.is_empty() {
-        return Ok(json!({ "added": 0 }));
+        return Ok(json!({ "added": 0, "auto_organized_ids": [] }));
     }
     let ts = now();
     let tx = immediate_tx(db)?;
@@ -239,7 +281,7 @@ pub fn add_items(db: &Connection, v: &Value) -> Result<Value> {
             |r| r.get(0),
         )
         .map_err(|_| "READ_FAILED")?;
-    let mut added = 0usize;
+    let mut added_ids = Vec::new();
     for iid in &item_ids {
         let n = tx
             .execute(
@@ -250,7 +292,7 @@ pub fn add_items(db: &Connection, v: &Value) -> Result<Value> {
             .map_err(db_error)?;
         if n > 0 {
             pos += 1;
-            added += 1;
+            added_ids.push(iid.clone());
         }
     }
     tx.execute(
@@ -258,8 +300,13 @@ pub fn add_items(db: &Connection, v: &Value) -> Result<Value> {
         params![ts, project_id],
     )
     .map_err(db_error)?;
+    let auto_organized_ids = if auto_organize && !added_ids.is_empty() {
+        auto_organize_items(&tx, &added_ids, &ts)?
+    } else {
+        Vec::new()
+    };
     tx.commit().map_err(db_error)?;
-    Ok(json!({ "added": added }))
+    Ok(json!({ "added": added_ids.len(), "auto_organized_ids": auto_organized_ids }))
 }
 
 pub fn remove_item(db: &Connection, v: &Value) -> Result<Value> {
@@ -281,7 +328,7 @@ pub fn remove_item(db: &Connection, v: &Value) -> Result<Value> {
     Ok(Value::Null)
 }
 
-pub fn set_item_projects(db: &Connection, v: &Value) -> Result<Value> {
+pub fn set_item_projects(db: &Connection, v: &Value, auto_organize: bool) -> Result<Value> {
     let item_id = v["item_id"].as_str().ok_or(INVALID)?;
     let project_ids = str_ids(&v["project_ids"]);
     let ts = now();
@@ -320,6 +367,7 @@ pub fn set_item_projects(db: &Connection, v: &Value) -> Result<Value> {
             .map_err(db_error)?;
         }
     }
+    let mut added_any = false;
     for pid in &project_ids {
         if !current.contains(pid) {
             let next_pos: i64 = tx
@@ -337,6 +385,7 @@ pub fn set_item_projects(db: &Connection, v: &Value) -> Result<Value> {
                 )
                 .map_err(db_error)?;
             if n > 0 {
+                added_any = true;
                 tx.execute(
                     "UPDATE project SET updated_at = ?1 WHERE id = ?2",
                     params![ts, pid],
@@ -345,8 +394,13 @@ pub fn set_item_projects(db: &Connection, v: &Value) -> Result<Value> {
             }
         }
     }
+    let auto_organized_ids = if auto_organize && added_any {
+        auto_organize_items(&tx, &[item_id.to_owned()], &ts)?
+    } else {
+        Vec::new()
+    };
     tx.commit().map_err(db_error)?;
-    Ok(Value::Null)
+    Ok(json!({ "auto_organized_ids": auto_organized_ids }))
 }
 
 pub fn reorder_item(db: &Connection, v: &Value) -> Result<Value> {

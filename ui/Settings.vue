@@ -1155,6 +1155,10 @@ async function copyMcpConfig() {
               <input v-model="info.config.bark_url" placeholder="https://api.day.app/你的Key" />
             </div>
             <label>
+              <input type="checkbox" v-model="info.config.auto_organize_on_project" />
+              加入项目后自动移出收件箱（仅移出收件箱，记录仍可在全部内容、项目与标签中找到）
+            </label>
+            <label>
               <input type="checkbox" v-model="info.config.show_review_nav" />
               在侧边栏显示「周期回顾」入口（默认隐藏，减少复盘压迫感）
             </label>

@@ -12,7 +12,7 @@ fn source_counts(db: &Connection, extra_where: &str) -> Result<Vec<(String, u64)
     )
 }
 pub fn inbox_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
-    source_counts(db, "AND status='inbox'")
+    source_counts(db, "AND status='inbox' AND stage='inbox'")
 }
 pub fn all_sources(db: &Connection) -> Result<Vec<(String, u64)>> {
     source_counts(db, "")
@@ -169,7 +169,7 @@ pub fn list(db: &Connection, view: &str, v: &Value) -> Result<Value> {
         .map(str::to_ascii_lowercase)
         .collect();
     let (condition, key) = match view {
-        "inbox" => ("deleted_at IS NULL AND status='inbox'", "created_at"),
+        "inbox" => ("deleted_at IS NULL AND status='inbox' AND stage='inbox'", "created_at"),
         "archived" => ("deleted_at IS NULL AND status='archived'", "created_at"),
         "unstarred" => (
             "deleted_at IS NULL AND status!='archived' AND NOT coalesce(body->>'$.starred',0)",

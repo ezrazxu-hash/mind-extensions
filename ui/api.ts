@@ -128,6 +128,7 @@ export type Info = {
     llm_auto_tags?: boolean
     llm_journal_summary?: boolean
     show_review_nav?: boolean
+    auto_organize_on_project?: boolean
     backup_enabled?: boolean
     backup_auto_pull?: boolean
     backup_on_exit?: boolean

@@ -3,6 +3,7 @@ import { ref, computed, nextTick, onMounted, watch, defineAsyncComponent } from 
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   Inbox,
+  ChevronUp,
   ChevronDown,
   ChevronRight,
   Star,
@@ -327,7 +328,7 @@ async function openRelatedItem(rid: string) {
   if (item.value?.id === rid) document.body.classList.add('read')
 }
 
-async function runBulkAction(action: 'archive' | 'trash' | 'type' | 'add_tags', extra: Record<string, unknown> = {}) {
+async function runBulkAction(action: 'archive' | 'trash' | 'type' | 'add_tags' | 'stage', extra: Record<string, unknown> = {}) {
   const ids = [...bulkIds.value]
   if (!ids.length) return
   if (action === 'trash' && !confirm(`将选中的 ${ids.length} 条记录移入回收站？之后可在回收站还原。`)) return
@@ -344,6 +345,12 @@ async function runBulkAction(action: 'archive' | 'trash' | 'type' | 'add_tags', 
         await load()
         notify('已撤销批量归档')
       })
+    } else if (action === 'stage' && extra.value === 'organized') {
+      notify(
+        `已将 ${ids.length} 条记录移出收件箱`,
+        () => void restoreItemsToInbox(ids),
+        '放回收件箱',
+      )
     } else if (action === 'trash') {
       notify(`已将 ${ids.length} 条记录移入回收站`, async () => {
         await call('bulk_action', { action: 'restore', ids })
@@ -492,18 +499,50 @@ async function onProjectTaskToggle(targetItem: Detail, taskId: string, done: boo
     notify(error(e))
   }
 }
-async function onProjectModalSaved(pid?: string) {
+async function restoreItemsToInbox(ids: string[]) {
+  if (!ids.length) return
+  try {
+    await call('bulk_action', { action: 'stage', value: 'inbox', ids })
+    await load(false, item.value?.id)
+    notify('已放回收件箱')
+  } catch (e) {
+    notify(error(e))
+  }
+}
+async function clearAllInbox() {
+  if (!rows.value.length || edit.value) return
+  if (!confirm('将收件箱中所有未整理记录标为「已整理」并移出收件箱？（记录不会删除，可在全部内容、项目或标签中找到）')) return
+  try {
+    const res = await call<{ count: number; ids: string[] }>('clear_inbox')
+    await load()
+    if (res?.count) {
+      notify(
+        `已将 ${res.count} 条记录标为已整理并移出收件箱`,
+        () => void restoreItemsToInbox(res.ids || []),
+        '撤销',
+      )
+    }
+  } catch (e) {
+    notify(error(e))
+  }
+}
+async function onProjectModalSaved(pid?: string, autoOrganizedIds: string[] = []) {
   const mode = projectModal.value?.mode
   projectModal.value = null
   bulkMode.value = false
   bulkIds.value = new Set()
   await refreshProjects()
+  const moved = autoOrganizedIds.length
+  const undo = moved ? () => void restoreItemsToInbox(autoOrganizedIds) : undefined
+  const label = moved ? '放回收件箱' : '撤销'
   if ((mode === 'create' || mode === 'bulk') && pid) {
     await openProject(pid, 'overview')
-    notify(mode === 'create' ? '已创建项目' : '已加入项目')
+    const base = mode === 'create' ? '已创建项目' : '已加入项目'
+    notify(moved ? `${base}，并将 ${moved} 条记录移出收件箱` : base, undo, label)
   } else {
     await load(false, item.value?.id)
-    notify(mode === 'edit' ? '已更新项目' : '已更新所属项目')
+    const base = mode === 'edit' ? '已更新项目' : '已更新所属项目'
+    notify(moved ? `${base}，并将 ${moved} 条记录移出收件箱` : base, undo, label)
   }
 }
 async function onProjectModalDeleted(pid: string) {
@@ -643,8 +682,10 @@ async function refreshAfter(request: Promise<void>) {
   try {
     await request
     await load()
+    return true
   } catch (e) {
     notify(error(e))
+    return false
   }
 }
 function openRetrieve(id?: string) {
@@ -727,8 +768,22 @@ async function markPrompt(r: Summary) {
   }
 }
 const run = (op: string, data: unknown) => refreshAfter(call(op, data))
-function setField(action: string, value: string | number) {
-  refreshAfter(changeItem(item.value!, action, { value: String(value) }))
+async function setField(action: string, value: string | number) {
+  const target = item.value
+  if (!target) return
+  const prevStatus = target.status
+  const nextVal = String(value)
+  const ok = await refreshAfter(changeItem(target, action, { value: nextVal }))
+  if (!ok) return
+  if (action === 'stage' && prevStatus === 'inbox' && nextVal !== 'inbox') {
+    notify(
+      `已标为「${stages[nextVal] || nextVal}」并移出收件箱`,
+      () => void restoreItemsToInbox([target.id]),
+      '放回收件箱',
+    )
+  } else if (action === 'stage' && prevStatus !== 'inbox' && nextVal === 'inbox') {
+    notify('已放回收件箱')
+  }
 }
 const stageOptions = computed<SelectOption[]>(() => {
   const opts: SelectOption[] = [
@@ -2020,6 +2075,16 @@ onMounted(async () => {
           </div>
         </div>
         <button
+          v-if="inbox && !program && rows.length && !bulkMode"
+          type="button"
+          class="bulkToggleBtn"
+          :disabled="!!edit"
+          title="将收件箱中全部记录标为已整理并移出收件箱（不删除、不归档）"
+          @click="clearAllInbox"
+        >
+          全部已整理
+        </button>
+        <button
           v-if="canBulk"
           type="button"
           class="bulkToggleBtn"
@@ -2137,7 +2202,7 @@ onMounted(async () => {
         </button>
       </template>
       <p v-else-if="!reviewing">
-        {{ loading ? '读取中…' : searching ? '没有符合条件的记录' : trash ? '回收站为空' : '暂无记录' }}
+        {{ loading ? '读取中…' : searching ? '没有符合条件的记录' : trash ? '回收站为空' : inbox ? '收件箱已清空' : '暂无记录' }}
       </p>
       <button v-if="searching" class="outline" @click="exitSearch(false)">清空搜索</button>
       <p v-else-if="planPage && !loading">点击上方「{{ planButtonNames[planPage] }}」直接新建，或从已有记录中选择。</p>
@@ -2147,9 +2212,10 @@ onMounted(async () => {
         <button v-if="!later" @click="reviewTab(true)">查看已安排</button>
       </template>
       <template v-else-if="inbox && !loading">
+        <p>已整理的记录可在「全部内容」、项目或标签中查看</p>
         <button class="outline" @click="call('quick')">新建　{{ info.config.quick }}</button>
         <p>选区闪存　{{ info.config.flash }}</p>
-        <button @click="navigate('archived')">查看归档</button>
+        <button @click="navigate('all')">查看全部内容</button>
       </template>
     </div>
     <Agenda
@@ -2171,41 +2237,50 @@ onMounted(async () => {
           :class="{ chosen: projectViewMode === 'item' && r.id === item?.id }"
           @click="choose(r)"
         >
-          <b class="row" style="gap: 0">
-            <span class="projItemOrder">{{ i + 1 }}</span>
-            <span class="line" style="margin: 0; color: inherit">{{ titleOf(r) }}</span>
-          </b>
-          <span class="line" v-if="r.preview !== r.title">{{ r.preview }}</span>
-          <span class="row">
-            <small>{{ r.type || '未分类' }} · {{ source(r) }}</small>
-            <Bell v-if="hasReminder(r)" aria-label="有提醒" />
-            <ListChecks v-if="r.tasks.some((t) => t.state !== 'done')" aria-label="有待办" />
+          <span class="projItemOrder">{{ i + 1 }}</span>
+          <span class="projItemMain">
+            <b class="projItemTitle">{{ titleOf(r) }}</b>
+            <span class="line projItemPreview" v-if="r.preview !== r.title">{{ r.preview }}</span>
+            <span class="row projItemMeta">
+              <span class="projItemType">{{ r.type || '未分类' }}</span>
+              <small class="projItemSource">{{ source(r) }}</small>
+              <span
+                v-if="hasReminder(r) || r.tasks.some((t) => t.state !== 'done')"
+                class="projItemFlags"
+              >
+                <Bell v-if="hasReminder(r)" aria-label="有提醒" />
+                <ListChecks v-if="r.tasks.some((t) => t.state !== 'done')" aria-label="有待办" />
+              </span>
+            </span>
           </span>
         </button>
         <div class="projSortBtns" :inert="!!edit">
           <button
             type="button"
             title="上移"
+            aria-label="上移"
             :disabled="i === 0"
             @click="moveProjectItem(activeProject.id, r.id, -1)"
           >
-            ↑
+            <ChevronUp />
           </button>
           <button
             type="button"
             title="下移"
+            aria-label="下移"
             :disabled="i === rows.length - 1"
             @click="moveProjectItem(activeProject.id, r.id, 1)"
           >
-            ↓
+            <ChevronDown />
           </button>
           <button
             type="button"
             class="danger"
             title="移出项目"
+            aria-label="移出项目"
             @click="removeProjectItem(activeProject.id, r.id)"
           >
-            ×
+            <X />
           </button>
         </div>
       </div>
@@ -2289,6 +2364,15 @@ onMounted(async () => {
       <div v-if="canBulk && bulkMode" class="bulkBar">
         <small>已选 {{ bulkIds.size }} 条</small>
         <div class="row wrap" style="gap: 5px">
+          <button
+            v-if="inbox"
+            type="button"
+            class="outline"
+            :disabled="!bulkIds.size"
+            @click="runBulkAction('stage', { value: 'organized' })"
+          >
+            移出收件箱
+          </button>
           <button
             type="button"
             class="outline"

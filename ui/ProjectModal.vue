@@ -12,7 +12,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
-  saved: [projectId?: string]
+  saved: [projectId?: string, autoOrganizedIds?: string[]]
   deleted: [projectId: string]
   switchToCreate: [presetIds: string[]]
   notify: [text: string]
@@ -321,13 +321,13 @@ async function submit() {
         busy.value = false
         return
       }
-      const res = await call<{ id: string }>('project_create', {
+      const res = await call<{ id: string; auto_organized_ids?: string[] }>('project_create', {
         name: clean,
         description: description.value.trim(),
         color: color.value,
         item_ids: [...pickedItemIds.value],
       })
-      emit('saved', res.id)
+      emit('saved', res.id, res.auto_organized_ids || [])
     } else if (props.mode === 'edit' && props.project) {
       const clean = name.value.trim()
       if (!clean) {
@@ -335,20 +335,20 @@ async function submit() {
         busy.value = false
         return
       }
-      await call('project_update', {
+      const res = await call<{ id: string; auto_organized_ids?: string[] }>('project_update', {
         id: props.project.id,
         name: clean,
         description: description.value.trim(),
         color: color.value,
         item_ids: [...pickedItemIds.value],
       })
-      emit('saved', props.project.id)
+      emit('saved', props.project.id, res.auto_organized_ids || [])
     } else if (props.mode === 'item' && props.item) {
-      await call('project_set_item', {
+      const res = await call<{ auto_organized_ids?: string[] }>('project_set_item', {
         item_id: props.item.id,
         project_ids: [...pickedProjectIds.value],
       })
-      emit('saved')
+      emit('saved', undefined, res?.auto_organized_ids || [])
     } else if (props.mode === 'bulk') {
       const targets = [...pickedProjectIds.value]
       if (!targets.length) {
@@ -357,10 +357,15 @@ async function submit() {
         return
       }
       const ids = props.presetIds || []
+      const moved = new Set<string>()
       for (const pid of targets) {
-        await call('project_add_items', { project_id: pid, item_ids: ids })
+        const res = await call<{ auto_organized_ids?: string[] }>('project_add_items', {
+          project_id: pid,
+          item_ids: ids,
+        })
+        for (const id of res?.auto_organized_ids || []) moved.add(id)
       }
-      emit('saved', targets[0])
+      emit('saved', targets[0], [...moved])
     }
   } catch (e) {
     err.value = error(e)

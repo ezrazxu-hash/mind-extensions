@@ -555,10 +555,47 @@ pub fn bulk_action(db: &mut Connection, data: &Value) -> Result<Value> {
                 affected += 1;
             }
         }
+        "stage" => {
+            let val = data["value"].as_str().ok_or(INVALID)?;
+            if !matches!(val, "inbox" | "organized" | "incubating") {
+                return Err(INVALID);
+            }
+            for id in &ids {
+                affected += tx
+                    .execute(
+                        "UPDATE item SET revision=revision+1, updated_at=?2, stage=?3 WHERE id=?1 AND deleted_at IS NULL AND status='inbox' AND stage!=?3",
+                        params![id, time, val],
+                    )
+                    .map_err(db_error)?;
+            }
+        }
         _ => return Err(INVALID),
     }
     tx.commit().map_err(db_error)?;
     Ok(json!({ "ok": true, "affected": affected }))
+}
+
+pub fn clear_inbox(db: &mut Connection) -> Result<Value> {
+    let tx = immediate_tx(db)?;
+    let ids: Vec<String> = {
+        let mut st = tx
+            .prepare("SELECT id FROM item WHERE deleted_at IS NULL AND status='inbox' AND stage='inbox'")
+            .map_err(db_error)?;
+        let rows = st
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(db_error)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(db_error)?
+    };
+    if !ids.is_empty() {
+        let time = now();
+        tx.execute(
+            "UPDATE item SET revision=revision+1, updated_at=?1, stage='organized' WHERE deleted_at IS NULL AND status='inbox' AND stage='inbox'",
+            params![time],
+        )
+        .map_err(db_error)?;
+    }
+    tx.commit().map_err(db_error)?;
+    Ok(json!({ "ok": true, "count": ids.len(), "ids": ids }))
 }
 
 pub fn agent(settings: &library::Settings, cmd: &str, input: Value) -> Result<Value> {
@@ -784,6 +821,63 @@ mod tests {
         let res_untyped = list(&db, "all", &json!({"filters":{"type":"__none__"}})).unwrap();
         assert_eq!(res_untyped["items"].as_array().unwrap().len(), 1);
         assert_eq!(res_untyped["items"][0]["id"], id_untyped);
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn inbox_stage_filter_project_auto_organize_and_clear_inbox() {
+        let (mut db, dir) = temp_db();
+        let a = capture(&mut db, "manual", json!({"request_id":"in1","content":"alpha"}))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let b = capture(&mut db, "manual", json!({"request_id":"in2","content":"beta"}))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let c = capture(&mut db, "manual", json!({"request_id":"in3","content":"gamma"}))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // Adding to project with auto_organize=false keeps item in inbox
+        let p1 = projects::create_project(
+            &db,
+            &json!({"name":"P1","item_ids":[a]}),
+            false,
+        )
+        .unwrap();
+        assert!(p1["auto_organized_ids"].as_array().unwrap().is_empty());
+        assert_eq!(list(&db, "inbox", &json!({})).unwrap()["items"].as_array().unwrap().len(), 3);
+
+        // Adding b with auto_organize=true moves b out of inbox, while keeping it in "all"
+        let added = projects::add_items(
+            &db,
+            &json!({"project_id": p1["id"], "item_ids":[b]}),
+            true,
+        )
+        .unwrap();
+        assert_eq!(added["auto_organized_ids"], json!([b]));
+        assert_eq!(list(&db, "inbox", &json!({})).unwrap()["items"].as_array().unwrap().len(), 2);
+        assert_eq!(list(&db, "all", &json!({})).unwrap()["items"].as_array().unwrap().len(), 3);
+
+        // Undo via bulk_action("stage", "inbox") restores b into inbox
+        bulk_action(&mut db, &json!({"action":"stage","value":"inbox","ids":[b]})).unwrap();
+        assert_eq!(list(&db, "inbox", &json!({})).unwrap()["items"].as_array().unwrap().len(), 3);
+
+        // clear_inbox moves all remaining inbox items to organized and returns their ids
+        let cleared = clear_inbox(&mut db).unwrap();
+        assert_eq!(cleared["count"], 3);
+        let cleared_ids = cleared["ids"].as_array().unwrap();
+        assert_eq!(cleared_ids.len(), 3);
+        assert!(cleared_ids.contains(&json!(c)));
+        assert_eq!(list(&db, "inbox", &json!({})).unwrap()["items"].as_array().unwrap().len(), 0);
+        assert_eq!(list(&db, "all", &json!({})).unwrap()["items"].as_array().unwrap().len(), 3);
 
         drop(db);
         let _ = std::fs::remove_dir_all(dir);
