@@ -44,6 +44,29 @@
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
   --shadow-lg: 0 22px 60px rgba(15, 23, 42, 0.16);
+  --md-syn-punct: #94a3b8;
+  --md-syn-heading-mark: #3b82f6;
+  --md-syn-heading: #1d4ed8;
+  --md-syn-bold: #0f172a;
+  --md-syn-italic: #6d28d9;
+  --md-syn-strike: #64748b;
+  --md-syn-mark-bg: rgba(250, 204, 21, 0.36);
+  --md-syn-mark-fg: #713f12;
+  --md-syn-mark-delim: #ca8a04;
+  --md-syn-code-bg: rgba(15, 23, 42, 0.065);
+  --md-syn-code-fg: #be123c;
+  --md-syn-fence: #64748b;
+  --md-syn-lang: #0284c7;
+  --md-syn-codeblock-fg: #0f766e;
+  --md-syn-codeblock-bg: rgba(15, 23, 42, 0.04);
+  --md-syn-quote-mark: #3b82f6;
+  --md-syn-quote: #475569;
+  --md-syn-list: #2563eb;
+  --md-syn-task: #d97706;
+  --md-syn-task-done: #10b981;
+  --md-syn-link: #1d4ed8;
+  --md-syn-url: #0284c7;
+  --md-syn-selection: rgba(37, 99, 235, 0.2);
   color-scheme: light;
 }
 
@@ -93,6 +116,29 @@
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
   --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.42);
   --shadow-lg: 0 24px 68px rgba(0, 0, 0, 0.58);
+  --md-syn-punct: #64748b;
+  --md-syn-heading-mark: #60a5fa;
+  --md-syn-heading: #93c5fd;
+  --md-syn-bold: #ffffff;
+  --md-syn-italic: #c4b5fd;
+  --md-syn-strike: #94a3b8;
+  --md-syn-mark-bg: rgba(250, 204, 21, 0.25);
+  --md-syn-mark-fg: #fef08a;
+  --md-syn-mark-delim: #eab308;
+  --md-syn-code-bg: rgba(255, 255, 255, 0.085);
+  --md-syn-code-fg: #fda4af;
+  --md-syn-fence: #94a3b8;
+  --md-syn-lang: #38bdf8;
+  --md-syn-codeblock-fg: #5eead4;
+  --md-syn-codeblock-bg: rgba(255, 255, 255, 0.045);
+  --md-syn-quote-mark: #60a5fa;
+  --md-syn-quote: #94a3b8;
+  --md-syn-list: #60a5fa;
+  --md-syn-task: #fbbf24;
+  --md-syn-task-done: #34d399;
+  --md-syn-link: #93c5fd;
+  --md-syn-url: #38bdf8;
+  --md-syn-selection: rgba(96, 165, 250, 0.28);
   color-scheme: dark;
 }
 
@@ -1850,8 +1896,22 @@ article.editExpanded {
   border-top: 1px solid var(--line);
   margin: 20px 0;
 }
-.markdown del {
+.markdown del,
+.markdown s {
   color: var(--m);
+}
+.markdown mark {
+  background: rgba(250, 204, 21, 0.36);
+  color: inherit;
+  padding: 1px 4px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+[data-theme='dark'] .markdown mark {
+  background: rgba(250, 204, 21, 0.24);
+  color: #fef08a;
+  box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.24);
 }
 .markdown code {
   background: var(--bg-subtle);

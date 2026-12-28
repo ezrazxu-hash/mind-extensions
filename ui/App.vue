@@ -1101,13 +1101,7 @@ async function startEdit(targetItem: Detail) {
   editMode.value = 'edit'
 }
 function toggleEditExpanded() {
-  const next = !editExpanded.value
-  editExpanded.value = next
-  if (next && window.innerWidth >= 900) {
-    editMode.value = 'split'
-  } else if (!next && editMode.value === 'split' && window.innerWidth < 1280) {
-    editMode.value = 'edit'
-  }
+  editExpanded.value = !editExpanded.value
 }
 function toggleWideReading() {
   wideReading.value = !wideReading.value
@@ -2579,13 +2573,13 @@ onMounted(async () => {
           <MarkdownEditor
             v-model="edit.content"
             v-model:mode="editMode"
-            :placeholder="edit.png ? '输入图片说明（支持 Markdown）…' : '输入正文内容，支持 Markdown 标题、列表、待办、代码块与表格…'"
+            :placeholder="edit.png ? '输入图片说明（支持 Markdown 快捷语法）…' : '直接输入内容，或敲 # 标题、**加粗**、==高亮==、- [ ] 待办实时呈现效果…'"
             @save="save()"
             @notify="notify"
           />
         </div>
         <div class="editField editNoteField">
-          <label>备注 <small class="editShortcutHint">（选填 · Ctrl+S 保存 · Ctrl+B 加粗 · Ctrl+I 斜体）</small></label>
+          <label>备注 <small class="editShortcutHint">（选填 · Ctrl+S 保存 · Ctrl+B 加粗 · Ctrl+I 斜体 · Ctrl+Shift+H 高亮）</small></label>
           <textarea class="editNote" rows="3" v-model="edit.note" placeholder="补充备注信息…" />
         </div>
         <div v-if="conflict" class="editConflict">

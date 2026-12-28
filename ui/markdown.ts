@@ -1,13 +1,99 @@
 import MarkdownIt from 'markdown-it'
+import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs'
+import type { Delimiter } from 'markdown-it/lib/rules_inline/state_inline.mjs'
 import { call, error } from './api'
 
 const ALLOWED_PROTOCOLS = /^(https?:|mailto:)/i
+const MARK_CHAR = 0x3d // '='
 
 const md = new MarkdownIt({
   html: false,
   breaks: true,
   linkify: true,
 }).disable(['image'])
+
+function tokenizeMark(state: StateInline, silent: boolean): boolean {
+  const start = state.pos
+  const marker = state.src.charCodeAt(start)
+  if (silent || marker !== MARK_CHAR) return false
+
+  const scanned = state.scanDelims(start, true)
+  let len = scanned.length
+  if (len < 2) return false
+
+  if (len % 2) {
+    const single = state.push('text', '', 0)
+    single.content = '='
+    len--
+  }
+
+  for (let i = 0; i < len; i += 2) {
+    const token = state.push('text', '', 0)
+    token.content = '=='
+    state.delimiters.push({
+      marker,
+      length: 0,
+      token: state.tokens.length - 1,
+      end: -1,
+      open: scanned.can_open,
+      close: scanned.can_close,
+    })
+  }
+
+  state.pos += scanned.length
+  return true
+}
+
+function applyMarkDelimiters(state: StateInline, delimiters: Delimiter[]) {
+  const loneMarkers: number[] = []
+  for (let i = 0; i < delimiters.length; i++) {
+    const startDelim = delimiters[i]
+    if (startDelim.marker !== MARK_CHAR || startDelim.end === -1) continue
+
+    const endDelim = delimiters[startDelim.end]
+    const openTok = state.tokens[startDelim.token]
+    openTok.type = 'mark_open'
+    openTok.tag = 'mark'
+    openTok.nesting = 1
+    openTok.markup = '=='
+    openTok.content = ''
+
+    const closeTok = state.tokens[endDelim.token]
+    closeTok.type = 'mark_close'
+    closeTok.tag = 'mark'
+    closeTok.nesting = -1
+    closeTok.markup = '=='
+    closeTok.content = ''
+
+    const prev = state.tokens[endDelim.token - 1]
+    if (prev && prev.type === 'text' && prev.content === '=') {
+      loneMarkers.push(endDelim.token - 1)
+    }
+  }
+
+  while (loneMarkers.length) {
+    const i = loneMarkers.pop()!
+    let j = i + 1
+    while (j < state.tokens.length && state.tokens[j].type === 'mark_close') {
+      j++
+    }
+    j--
+    if (i !== j) {
+      const tmp = state.tokens[j]
+      state.tokens[j] = state.tokens[i]
+      state.tokens[i] = tmp
+    }
+  }
+}
+
+md.inline.ruler.before('emphasis', 'mark', tokenizeMark)
+md.inline.ruler2.before('emphasis', 'mark', (state) => {
+  applyMarkDelimiters(state, state.delimiters)
+  for (const meta of state.tokens_meta) {
+    if (meta?.delimiters) applyMarkDelimiters(state, meta.delimiters)
+  }
+  return true
+})
 
 md.validateLink = (url: string) => ALLOWED_PROTOCOLS.test(url.trim())
 
