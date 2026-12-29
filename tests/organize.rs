@@ -670,6 +670,7 @@ fn projects_aggregation_and_ordering() {
     let pid = projects::create_project(
         &db,
         &json!({"name":"游戏设计","description":"核心机制推演","color":"#0ea5e9","item_ids":[a, b]}),
+        false,
     )
     .unwrap()["id"]
     .as_str()
@@ -677,7 +678,7 @@ fn projects_aggregation_and_ordering() {
     .to_owned();
 
     // Add third item
-    projects::add_items(&db, &json!({"project_id": pid, "item_ids": [c]})).unwrap();
+    projects::add_items(&db, &json!({"project_id": pid, "item_ids": [c]}), false).unwrap();
     let detail = projects::get_project(&db, &pid).unwrap();
     let ids: Vec<&str> = detail["items"]
         .as_array()
@@ -702,6 +703,7 @@ fn projects_aggregation_and_ordering() {
     projects::update_project(
         &db,
         &json!({"id": pid, "name": "游戏设计 V2", "description": "更新简介", "color": "#6366f1"}),
+        false,
     )
     .unwrap();
     projects::save_summary(&db, &pid, "项目综述内容").unwrap();

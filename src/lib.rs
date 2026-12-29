@@ -4,6 +4,7 @@ mod discovery;
 pub mod journal;
 pub mod library;
 pub mod llm;
+pub mod log;
 pub mod merge;
 pub mod organize;
 pub mod projects;
@@ -33,10 +34,10 @@ fn query_rows<T>(
     sql: &str,
     read: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>,
 ) -> Result<Vec<T>> {
-    let mut stmt = db.prepare(sql).map_err(|_| "READ_FAILED")?;
-    let rows = stmt.query_map([], read).map_err(|_| "READ_FAILED")?;
+    let mut stmt = db.prepare(sql).map_err(read_error)?;
+    let rows = stmt.query_map([], read).map_err(read_error)?;
     rows.collect::<rusqlite::Result<_>>()
-        .map_err(|_| "READ_FAILED")
+        .map_err(read_error)
 }
 pub fn uuid() -> String {
     Uuid::new_v4().to_string()
@@ -70,10 +71,28 @@ pub fn atomic_replace(tmp: &std::path::Path, dest: &std::path::Path) -> std::io:
         std::fs::rename(tmp, dest)
     }
 }
-fn db_error(e: rusqlite::Error) -> &'static str {
+pub(crate) fn db_error(e: rusqlite::Error) -> &'static str {
     match e.sqlite_error_code() {
-        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => "BUSY",
-        _ => "WRITE_FAILED",
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+            crate::log::warn("db", &format!("sqlite busy/locked: {e}"));
+            "BUSY"
+        }
+        _ => {
+            crate::log::error("db", &format!("sqlite write error: {e}"));
+            "WRITE_FAILED"
+        }
+    }
+}
+pub(crate) fn read_error(e: rusqlite::Error) -> &'static str {
+    match e.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+            crate::log::warn("db", &format!("sqlite read busy/locked: {e}"));
+            "BUSY"
+        }
+        _ => {
+            crate::log::error("db", &format!("sqlite read error: {e}"));
+            "READ_FAILED"
+        }
     }
 }
 pub(crate) fn immediate_tx(db: &Connection) -> Result<rusqlite::Transaction<'_>> {
@@ -439,7 +458,9 @@ pub fn change(db: &Connection, v: &Value) -> Result<()> {
     }
     tx.commit().map_err(db_error)
 }
-pub use search::{all_sources, all_types, inbox_sources, list, record_use, sources};
+pub use search::{
+    all_sources, all_types, inbox_sources, list, record_use, sources, sync_search_bigrams,
+};
 
 pub fn bulk_action(db: &mut Connection, data: &Value) -> Result<Value> {
     let action = required(data, "action")?;

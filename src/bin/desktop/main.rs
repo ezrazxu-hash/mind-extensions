@@ -64,6 +64,7 @@ struct State {
 }
 type Shared = Mutex<State>;
 type DbPool = Mutex<shinian::library::CachedDb>;
+struct ReadDbPool(Mutex<shinian::library::CachedDb>);
 static MAIN_SHOWN: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn with_db<T>(
@@ -77,6 +78,9 @@ pub(crate) fn with_db<T>(
     let before = db.total_changes();
     let res = f(db);
     let wrote = res.is_ok() && db.total_changes() != before;
+    if wrote {
+        let _ = sync_search_bigrams(db);
+    }
     if matches!(res, Err("READ_FAILED" | "WRITE_FAILED" | "LIBRARY_UNAVAILABLE")) {
         guard.invalidate();
     }
@@ -87,8 +91,28 @@ pub(crate) fn with_db<T>(
     res
 }
 
+pub(crate) fn with_db_read<T>(
+    app: &AppHandle,
+    c: &Settings,
+    f: impl FnOnce(&rusqlite::Connection) -> Result<T>,
+) -> Result<T> {
+    let pool = app.state::<ReadDbPool>();
+    let mut guard = pool.0.lock().unwrap_or_else(|e| e.into_inner());
+    let db = guard.open_reader(c)?;
+    let res = f(db);
+    if matches!(res, Err("READ_FAILED" | "WRITE_FAILED" | "LIBRARY_UNAVAILABLE")) {
+        guard.invalidate();
+    }
+    res
+}
+
 pub(crate) fn invalidate_db(app: &AppHandle) {
     app.state::<DbPool>()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .invalidate();
+    app.state::<ReadDbPool>()
+        .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .invalidate();
@@ -1546,11 +1570,11 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
                     Some("all") => "all",
                     _ => "reuse",
                 };
-                return with_db(app, &cfg, |db| list(db, view, &data["params"]));
+                return with_db_read(app, &cfg, |db| list(db, view, &data["params"]));
             }
             "get" => {
                 let id = data["id"].as_str().ok_or(INVALID)?;
-                return with_db(app, &cfg, |db| get(db, id, false));
+                return with_db_read(app, &cfg, |db| get(db, id, false));
             }
             "change" => {
                 if data["action"].as_str() != Some("star") {
@@ -1576,7 +1600,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         "llm_status" => {
             let cfg = c.clone();
             drop(s);
-            return with_db(app, &cfg, |db| llm::queue_stats(db));
+            return with_db_read(app, &cfg, |db| llm::queue_stats(db));
         }
         "llm_backfill" => {
             if !c.llm_enabled || !c.llm_auto_classify { return Err("LLM_DISABLED"); }
@@ -1607,7 +1631,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             let cfg = c.clone();
             drop(s);
             let period = data["period"].as_str();
-            let list = with_db(app, &cfg, |db| reports::list_reports(db, period))?;
+            let list = with_db_read(app, &cfg, |db| reports::list_reports(db, period))?;
             return Ok(json!({
                 "reports": list,
                 "schedules": cfg.report_schedules
@@ -1617,7 +1641,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             let cfg = c.clone();
             drop(s);
             let ids = str_array(&data["ids"], false);
-            return Ok(json!(with_db(app, &cfg, |db| reports::source_summaries(
+            return Ok(json!(with_db_read(app, &cfg, |db| reports::source_summaries(
                 db, &ids
             ))?));
         }
@@ -1629,7 +1653,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             let types = str_array(&data["types"], false);
             let tag = data["tag"].as_str().unwrap_or("");
             let include_done_tasks = data["include_done_tasks"].as_bool().unwrap_or(true);
-            let ctx = with_db(app, &cfg, |db| {
+            let ctx = with_db_read(app, &cfg, |db| {
                 reports::collect_sources(db, date_from, date_to, &types, tag, include_done_tasks)
             })?;
             return Ok(json!({
@@ -1669,13 +1693,13 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
         "project_list" => {
             let cfg = c.clone();
             drop(s);
-            return with_db(app, &cfg, |db| projects::list_projects(db));
+            return with_db_read(app, &cfg, |db| projects::list_projects(db));
         }
         "project_detail" => {
             let id = data["id"].as_str().ok_or(INVALID)?;
             let cfg = c.clone();
             drop(s);
-            return with_db(app, &cfg, |db| projects::get_project(db, id));
+            return with_db_read(app, &cfg, |db| projects::get_project(db, id));
         }
         "project_create" => {
             let cfg = c.clone();
@@ -1932,39 +1956,64 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             drop(s);
             let _ = window.hide();
         }
+        "latest" => {
+            let cfg = c.clone();
+            drop(s);
+            return with_db_read(app, &cfg, |db| {
+                db.query_row("SELECT max(rowid) FROM item", [], |r| {
+                    r.get::<_, Option<i64>>(0)
+                })
+                .map(|id| json!(id))
+                .map_err(|_| "READ_FAILED")
+            });
+        }
+        "list" => {
+            let cfg = c.clone();
+            drop(s);
+            return with_db_read(app, &cfg, |db| {
+                let view = data["view"].as_str().ok_or(INVALID)?;
+                let params = &data["params"];
+                let mut page = list(db, view, params)?;
+                if params["cursor"].is_null()
+                    && params["query"].as_str().unwrap_or("").is_empty()
+                {
+                    if view == "inbox" {
+                        page["programs"] = json!(inbox_sources(db)?);
+                    } else if view == "all" {
+                        page["programs"] = json!(all_sources(db)?);
+                        page["types"] = json!(all_types(db)?);
+                    }
+                }
+                Ok(page)
+            });
+        }
+        "types" => {
+            let cfg = c.clone();
+            drop(s);
+            return with_db_read(app, &cfg, |db| Ok(json!(all_types(db)?)));
+        }
+        "text_history" => {
+            let cfg = c.clone();
+            drop(s);
+            return with_db_read(app, &cfg, |db| versions::history_page(db, &data));
+        }
+        "sources" => {
+            let cfg = c.clone();
+            drop(s);
+            return with_db_read(app, &cfg, |db| Ok(json!(sources(db)?)));
+        }
+        "get" => {
+            let cfg = c.clone();
+            drop(s);
+            return with_db_read(app, &cfg, |db| {
+                let id = data["id"].as_str().ok_or(INVALID)?;
+                get_item_with_image(db, id, data["trash"] == true)
+            });
+        }
         _ => {
             let cfg = c.clone();
             drop(s);
             return with_db(app, &cfg, |db| match op.as_str() {
-                "latest" => db
-                    .query_row("SELECT max(rowid) FROM item", [], |r| {
-                        r.get::<_, Option<i64>>(0)
-                    })
-                    .map(|id| json!(id))
-                    .map_err(|_| "READ_FAILED"),
-                "list" => {
-                    let view = data["view"].as_str().ok_or(INVALID)?;
-                    let params = &data["params"];
-                    let mut page = list(db, view, params)?;
-                    if params["cursor"].is_null()
-                        && params["query"].as_str().unwrap_or("").is_empty()
-                    {
-                        if view == "inbox" {
-                            page["programs"] = json!(inbox_sources(db)?);
-                        } else if view == "all" {
-                            page["programs"] = json!(all_sources(db)?);
-                            page["types"] = json!(all_types(db)?);
-                        }
-                    }
-                    Ok(page)
-                }
-                "types" => Ok(json!(all_types(db)?)),
-                "text_history" => versions::history_page(db,&data),
-                "sources" => Ok(json!(sources(db)?)),
-                "get" => {
-                    let id = data["id"].as_str().ok_or(INVALID)?;
-                    get_item_with_image(db, id, data["trash"] == true)
-                }
                 "copy_item" => {
                     copy_reusable_item(db, &data)?;
                     Ok(Value::Null)
@@ -1995,6 +2044,7 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
 }
 
 fn main() {
+    shinian::log::info("app", "desktop starting");
     let config = Settings::load().unwrap_or_default();
     tauri::Builder::default()
         .manage(Mutex::new(State {
@@ -2002,6 +2052,7 @@ fn main() {
             ..Default::default()
         }))
         .manage(DbPool::default())
+        .manage(ReadDbPool(Mutex::new(shinian::library::CachedDb::default())))
         .invoke_handler(tauri::generate_handler![call])
         .plugin(tauri_plugin_single_instance::init(|a, _, _| {
             show(&window(a, "main"))

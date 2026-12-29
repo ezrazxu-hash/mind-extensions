@@ -548,6 +548,20 @@ impl CachedDb {
         self.conn.as_mut().ok_or(UNAVAILABLE)
     }
 
+    pub fn open_reader(&mut self, settings: &Settings) -> Result<&Connection> {
+        if settings.library_id.is_empty() {
+            self.invalidate();
+            return Err(UNAVAILABLE);
+        }
+        let want = (settings.path.clone(), settings.library_id.clone());
+        if self.key.as_ref() != Some(&want) || self.conn.is_none() {
+            let conn = settings.open_reader()?;
+            self.conn = Some(conn);
+            self.key = Some(want);
+        }
+        self.conn.as_ref().ok_or(UNAVAILABLE)
+    }
+
     pub fn invalidate(&mut self) {
         self.conn = None;
         self.key = None;
@@ -584,25 +598,44 @@ pub(crate) fn migrate_connection(db: &Connection) -> Result<()> {
 
 fn open(path: &Path) -> Result<(Connection, String)> {
     let db = Connection::open_with_flags(path.join("items.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(|e| {
+            crate::log::error("library", &format!("open items.db failed: {e}"));
+            UNAVAILABLE
+        })?;
     db.busy_timeout(Duration::from_millis(5000))
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(|e| {
+            crate::log::error("library", &format!("set busy_timeout failed: {e}"));
+            UNAVAILABLE
+        })?;
     db.pragma_update(None, "foreign_keys", true)
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(|e| {
+            crate::log::error("library", &format!("enable foreign_keys failed: {e}"));
+            UNAVAILABLE
+        })?;
     let _ = db.pragma_update(None, "synchronous", "NORMAL");
-    if db.is_readonly("main").map_err(|_| UNAVAILABLE)? {
+    if db.is_readonly("main").map_err(|e| {
+        crate::log::error("library", &format!("check readonly failed: {e}"));
+        UNAVAILABLE
+    })? {
+        crate::log::error("library", "items.db is read-only");
         return Err(UNAVAILABLE);
     }
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(|e| {
+            crate::log::error("library", &format!("read user_version failed: {e}"));
+            UNAVAILABLE
+        })?;
     if (1..=8).contains(&version) {
         db.backup(
             "main",
             path.join(format!("backup-v{version}-{}.db", uuid())),
             None,
         )
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(|e| {
+            crate::log::error("library", &format!("pre-migration backup failed: {e}"));
+            UNAVAILABLE
+        })?;
         migrate_connection(&db)?;
     }
     let id = db
@@ -611,7 +644,10 @@ fn open(path: &Path) -> Result<(Connection, String)> {
             [],
             |r| r.get(0),
         )
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(|e| {
+            crate::log::error("library", &format!("verify library id/version failed: {e}"));
+            UNAVAILABLE
+        })?;
     if version == 9 {
         migrate_journal(&db)?;
         let _ = db.execute_batch(PERF_INDEXES);

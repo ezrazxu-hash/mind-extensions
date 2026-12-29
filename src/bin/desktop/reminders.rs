@@ -91,7 +91,14 @@ pub fn bark(url: &str, group: &str, title: &str, body: &str) -> Result<()> {
         .send_string(&payload.to_string())
     {
         Ok(resp) if (200..300).contains(&resp.status()) => Ok(()),
-        _ => Err("BARK_FAILED"),
+        Ok(resp) => {
+            shinian::log::warn("bark", &format!("push failed with HTTP {}", resp.status()));
+            Err("BARK_FAILED")
+        }
+        Err(err) => {
+            shinian::log::warn("bark", &format!("push request error: {err}"));
+            Err("BARK_FAILED")
+        }
     }
 }
 
