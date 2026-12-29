@@ -534,7 +534,19 @@ export type BackupItemConflict = {
   remote_deleted: boolean
   conflict_kind: 'both_modified' | 'local_deleted_remote_modified' | 'remote_deleted_local_modified' | string
 }
-export type SyncChange = {from_base?:boolean; kind:string; title:string; preview:string; fields?:[string,string,string][]}
+export type SyncChange = {
+  id?: string
+  from_base?: boolean
+  kind: string
+  title: string
+  preview: string
+  content?: string
+  note?: string
+  item_type?: string
+  status?: string
+  updated_at?: string
+  fields?: [string, string, string][]
+}
 export type SyncComparison = BackupAnalyzeMergeResult & {
   recent?: BackupListResult['recent']
   dirty:boolean; initial:boolean; count:number; local:SyncChange[]

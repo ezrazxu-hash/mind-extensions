@@ -49,9 +49,8 @@ fn deleted_conflict(row: &ItemRow, local_missing: bool, at: &str) -> ItemConflic
 impl Review {
     fn preview(&mut self, kind: &str, row: &ItemRow, local: Option<&ItemRow>, related: bool) {
         if self.changes.len() >= 100 { return; }
-        let (title, preview) = item_title_and_preview(&row.body);
         let fields = local.map(|l| preview_fields(l, row, related)).unwrap_or_default();
-        self.changes.push(json!({"kind":kind,"title":title,"preview":preview,"fields":fields}));
+        self.changes.push(sync_change_json(kind, row, fields, false));
     }
 
     fn compare(

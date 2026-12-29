@@ -16,7 +16,7 @@ import {
 } from 'lucide-vue-next'
 import SecretInput from './SecretInput.vue'
 import SyncLog from './SyncLog.vue'
-import TextConflict from './TextConflict.vue'
+import SyncMergeView from './SyncMergeView.vue'
 import {
   call,
   backupConfigured,
@@ -1396,160 +1396,37 @@ async function copyMcpConfig() {
     </template>
   </dialog>
   <dialog ref="mergeDialog" class="merge-dialog" @cancel.prevent="!backupBusy && closeMergeDialog()">
-    <div class="row between wrap">
-      <h2>同步与合并</h2>
-      <button v-if="syncOnly" :disabled="!!backupBusy || !info" @click="compareLatest">重新检查</button>
-    </div>
-    <small v-if="syncOnly && !mergePlan && (backupBusy || (!info && !backupFeedback))" role="status">
-      {{ backupBusy === 'backup' ? '正在上传本地修改…' : '正在比较本地和云端版本…' }}
-    </small>
-    <template v-if="syncOnly && comparison && !mergePlan && !backupBusy">
-      <p class="merge-clean-tip">{{ comparison.initial ? '云端还没有备份，可以创建第一份快照。' :
-        comparison.dirty ? '云端没有新版本，本地有 ' + comparison.count + ' 项变更待上传。' : '本地与云端已同步。' }}</p>
-    </template>
-    <div v-if="comparison?.local.length || mergePlan?.changes?.length" class="syncChanges">
-      <small>记录差异 · 本地和云端各预览最多 100 条，长字段展示首处差异附近的内容</small>
-      <details v-for="(change,i) in [...(comparison?.local || []), ...(mergePlan?.changes || [])]" :key="i">
-        <summary><span>{{ change.kind }}</span>{{ change.title }}</summary>
-        <template v-if="change.fields?.length">
-          <div v-for="([key,left,right],index) in change.fields" :key="index" class="field-diff">
-            <b>{{ key }}</b>
-            <div class="conflict-sides">
-              <div class="conflict-side"><small>{{ change.from_base ? '上次同步' : '本地' }}</small>{{ left || '（空）' }}</div>
-              <div class="conflict-side"><small>{{ change.from_base ? '本地' : '云端' }}</small>{{ right || '（空）' }}</div>
-            </div>
-          </div>
-        </template>
-        <p v-else>{{ change.preview || '无正文' }}</p>
-      </details>
-    </div>
-    <label v-if="mergePlan ? !mergeTargetSnapId && mergeAutoPush : syncOnly && (comparison?.dirty || comparison?.initial)" class="syncTitle">
-      本次同步标题（选填）
-      <input v-model="syncTitle" maxlength="50" :disabled="!!backupBusy" placeholder="留空按本次变更自动命名" />
-    </label>
-    <SyncLog v-if="syncOnly && !mergePlan" :recent="recent" />
-    <details v-else-if="syncOnly && recent"><summary>查看最近云端同步记录</summary><SyncLog :recent="recent" /></details>
-    <template v-if="syncOnly && !mergePlan">
-      <p v-if="backupFeedback" :role="backupFeedback.ok ? 'status' : 'alert'">{{backupFeedback.text}}</p>
-      <footer>
-        <button :disabled="!!backupBusy" @click="closeMergeDialog()">关闭</button>
-        <button v-if="comparison?.dirty || comparison?.initial" class="primary" :disabled="!!backupBusy" @click="uploadLocal">
-          {{ comparison.initial ? '创建云端备份' : '上传本地修改' }}
-        </button>
-      </footer>
-    </template>
-    <template v-if="mergePlan">
-      <small v-if="draftMessage" role="status">{{draftMessage}}</small>
-      <p class="restore-meta">
-        云端目标：<b>{{ formatTime(mergePlan.target_created_at) }}</b>（{{ mergePlan.target_device || '其他设备' }} ·
-        {{ mergePlan.incremental ? `增量分析 ${mergePlan.delta_count} 个变更包` : '全量对比' }} · {{ mergePlan.ms }}ms）
-      </p>
-      <div class="merge-summary-grid">
-        <div class="merge-stat">
-          <b>+{{ mergePlan.remote_added }}</b>
-          <small>云端新增</small>
-        </div>
-        <div class="merge-stat">
-          <b>{{ mergePlan.remote_updated }}</b>
-          <small>无冲突更新</small>
-        </div>
-        <div class="merge-stat">
-          <b>{{ mergePlan.remote_deleted }}</b>
-          <small>云端删除</small>
-        </div>
-        <div class="merge-stat">
-          <b>{{ mergePlan.local_kept }}</b>
-          <small>保留本地改动</small>
-        </div>
-        <div class="merge-stat" :class="{ warn: mergePlan.conflicts.length > 0 }">
-          <b>{{ mergePlan.conflicts.length }}</b>
-          <small>同条冲突</small>
-        </div>
-      </div>
-
-      <div v-if="mergePlan.conflicts.length === 0" class="merge-clean-tip">
-        没有需要手动处理的冲突。确认后将合并云端变化。
-      </div>
-
-      <template v-else>
-        <div class="row between wrap" style="margin: 10px 0 8px; gap: 6px">
-          <small>以下 {{ mergePlan.conflicts.length }} 条记录在双端均有修改，请选择处理方式：</small>
-          <div class="row" style="gap: 6px">
-            <button type="button" class="btn-secondary btn-sm" @click="setAllConflictChoices('keep_both')">
-              全部保留双方
-            </button>
-            <button type="button" class="btn-secondary btn-sm" @click="setAllConflictChoices('keep_local')">
-              全部保留本地
-            </button>
-            <button type="button" class="btn-secondary btn-sm" @click="setAllConflictChoices('keep_remote')">
-              全部采用云端
-            </button>
-          </div>
-        </div>
-        <div class="conflict-list">
-          <div v-for="c in mergePlan.conflicts" :key="c.id" class="conflict-card">
-            <div class="row between" style="gap: 8px; margin-bottom: 6px">
-              <b class="conflict-title">{{ c.title }}</b>
-              <span class="conflict-badge">{{ conflictKindLabel(c.conflict_kind) }}</span>
-            </div>
-            <TextConflict v-if="c.text_plan && mergeResolutions[c.id]==='text'"
-              :plan="c.text_plan" :item-id="c.id" v-model="answers[c.id]"
-              v-model:drafts="drafts[c.id]" v-model:editing="editing[c.id]" />
-            <div v-else class="conflict-sides">
-              <div class="conflict-side">
-                <small>本地（{{ formatTime(c.local_updated_at) }}）</small>
-                <p>{{ c.local_deleted && c.conflict_kind !== 'local_purged_remote_present' ? '（已移入回收站）' : (c.local_preview || '无正文') }}</p>
-              </div>
-              <div class="conflict-side">
-                <small>云端（{{ formatTime(c.remote_updated_at) }}）</small>
-                <p>{{ c.remote_deleted ? '（已移入回收站）' : (c.remote_preview || '无正文') }}</p>
-              </div>
-            </div>
-            <details v-for="([label, local, remote], index) in c.differences" :key="index" class="field-diff">
-              <summary>{{ label }}差异</summary>
-              <div class="conflict-sides">
-                <div class="conflict-side"><small>本地</small>{{ local || '（空）' }}</div>
-                <div class="conflict-side"><small>云端</small>{{ remote || '（空）' }}</div>
-              </div>
-            </details>
-            <div class="conflict-choices">
-              <label v-if="c.text_plan" :class="{active: mergeResolutions[c.id]==='text'}">
-                <input type="radio" :name="'cf-' + c.id" value="text" v-model="mergeResolutions[c.id]" />
-                按段合并
-              </label>
-              <label :class="{ active: mergeResolutions[c.id] === 'keep_both' }">
-                <input type="radio" :name="'cf-' + c.id" value="keep_both" v-model="mergeResolutions[c.id]" />
-                {{ c.local_deleted ? '恢复云端记录' : c.remote_deleted ? '保留本机副本并接受删除' : '保留两份原稿' }}
-              </label>
-              <label :class="{ active: mergeResolutions[c.id] === 'keep_local' }">
-                <input type="radio" :name="'cf-' + c.id" value="keep_local" v-model="mergeResolutions[c.id]" />
-                {{ c.local_deleted ? '维持本机删除' : '保留本地' }}
-              </label>
-              <label :class="{ active: mergeResolutions[c.id] === 'keep_remote' }">
-                <input type="radio" :name="'cf-' + c.id" value="keep_remote" v-model="mergeResolutions[c.id]" />
-                {{ c.remote_deleted ? '采用云端删除' : '采用云端' }}
-              </label>
-            </div>
-          </div>
-        </div>
-      </template>
-
-      <label v-if="!mergeTargetSnapId" class="merge-autopush">
-        <input type="checkbox" v-model="mergeAutoPush" />
-        合并后立即增量推送到云端（使双端恢复同步）
-      </label>
-      <small class="restore-tip">
-        合并前会自动保存本地安全副本。按段合并会保留双方文字历史。选择「保留两份原稿」时，未删除的本机记录将另存为冲突副本。
-      </small>
-      <p v-if="backupFeedback && !backupFeedback.ok" role="alert">{{backupFeedback.text}}</p>
-      <footer>
-        <small v-if="unresolved">还有 {{unresolved}} 处需要确认</small>
-        <button type="button" class="btn-secondary" :disabled="!!backupBusy" @click="closeMergeDialog()">稍后处理</button>
-        <button type="button" class="primary" :disabled="!!backupBusy||unresolved>0" @click="confirmMergeResolve">
-          {{ mergeAutoPush && !mergeTargetSnapId ? '开始合并并推送' : '开始合并' }}
-        </button>
-      </footer>
-    </template>
+    <SyncMergeView
+      :sync-only="syncOnly"
+      :backup-busy="backupBusy"
+      :has-info="!!info"
+      :comparison="comparison"
+      :merge-plan="mergePlan"
+      :merge-target-snap-id="mergeTargetSnapId"
+      :recent="recent"
+      :backup-feedback="backupFeedback"
+      :draft-message="draftMessage"
+      :unresolved="unresolved"
+      :merge-resolutions="mergeResolutions"
+      :answers="answers"
+      :drafts="drafts"
+      :editing="editing"
+      :sync-title="syncTitle"
+      :merge-auto-push="mergeAutoPush"
+      :format-time="formatTime"
+      :conflict-kind-label="conflictKindLabel"
+      @update:sync-title="syncTitle = $event"
+      @update:merge-auto-push="mergeAutoPush = $event"
+      @compare-latest="compareLatest"
+      @upload-local="uploadLocal"
+      @close="closeMergeDialog()"
+      @confirm-merge="confirmMergeResolve"
+      @set-all-conflict-choices="setAllConflictChoices"
+      @set-conflict-choice="(id, choice) => (mergeResolutions[id] = choice)"
+      @update-answers="(id, val) => (answers[id] = val)"
+      @update-drafts="(id, val) => (drafts[id] = val)"
+      @update-editing="(id, val) => (editing[id] = val)"
+    />
   </dialog>
 </template>
 <style scoped>
@@ -1850,7 +1727,7 @@ small.ok {
   font-size: 13px;
 }
 .sync-report > small { display: block; margin: 6px 0; line-height: 1.6; }
-.sync-report summary, .field-diff summary { cursor: pointer; font-weight: 600; }
+.sync-report summary { cursor: pointer; font-weight: 600; }
 .sync-lines { max-height: 200px; overflow: auto; }
 .sync-lines > div {
   display: grid;
@@ -1861,146 +1738,11 @@ small.ok {
   border-top: 1px solid var(--border);
 }
 .sync-lines > div > small:last-child { max-width: 150px; }
-.field-diff { margin: 8px 0; font-size: 12px; }
-.field-diff .conflict-side {
-  margin-top: 6px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 240px;
-  overflow: auto;
-}
-.conflict-side { min-width: 0; }
-.syncChanges {margin:14px 0; max-height:32vh; overflow:auto; overflow-wrap:anywhere}
-.syncChanges details {border-bottom:1px solid var(--line); padding:9px 0}
-.syncChanges summary {cursor:pointer; font-size:13px}
-.syncChanges summary span {color:var(--accent-ink); margin-right:12px}
-.syncChanges p {white-space:pre-wrap; font-size:13px; color:var(--m)}
 .merge-dialog {
-  width: min(990px, calc(100vw - 32px));
+  width: min(1060px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
-  padding: 20px 22px;
-  overflow-y: auto;
-}
-.merge-dialog h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-.merge-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-  margin: 12px 0;
-}
-.merge-stat {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 6px;
-  text-align: center;
-  background: var(--bg);
-}
-.merge-stat b {
-  display: block;
-  font-size: 16px;
-}
-.merge-stat small {
-  font-size: 11px;
-  color: var(--m);
-}
-.merge-stat.warn {
-  border-color: var(--danger-border);
-  background: var(--danger-soft);
-}
-.merge-stat.warn b {
-  color: var(--danger);
-}
-.merge-clean-tip {
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  font-size: 13px;
-  margin-bottom: 10px;
-}
-.conflict-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: 52vh;
-  overflow-y: auto;
-  padding-right: 4px;
-  margin-bottom: 10px;
-}
-.conflict-card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
-}
-.conflict-title {
-  font-size: 13.5px;
+  padding: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.conflict-badge {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 99px;
-  background: var(--danger-soft);
-  color: var(--danger);
-  white-space: nowrap;
-}
-.conflict-sides {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.conflict-side {
-  background: var(--bg);
-  border-radius: 6px;
-  padding: 6px 8px;
-}
-.conflict-side small {
-  display: block;
-  font-size: 11px;
-  color: var(--m);
-  margin-bottom: 3px;
-}
-.conflict-side p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-word;
-}
-.conflict-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.conflict-choices label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  cursor: pointer;
-}
-.conflict-choices label.active {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-}
-.merge-autopush {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 10px 0 4px;
-  font-size: 13px;
+  border-radius: 16px;
 }
 </style>

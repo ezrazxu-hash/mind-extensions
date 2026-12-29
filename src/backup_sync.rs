@@ -1831,6 +1831,42 @@ pub(super) fn item_title_and_preview(body_str: &str) -> (String, String) {
     (display_title, preview)
 }
 
+fn clip_chars(s: &str, max: usize) -> String {
+    let mut chars = s.chars();
+    let head: String = chars.by_ref().take(max).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
+fn sync_change_json(
+    kind: &str,
+    row: &ItemRow,
+    fields: Vec<(String, String, String)>,
+    from_base: bool,
+) -> Value {
+    let (title, preview) = item_title_and_preview(&row.body);
+    let v: Value = serde_json::from_str(&row.body).unwrap_or(Value::Null);
+    let content = clip_chars(v["content"].as_str().unwrap_or("").trim(), 6000);
+    let note = clip_chars(v["note"].as_str().unwrap_or("").trim(), 2000);
+    let item_type = v["type"].as_str().unwrap_or("").trim();
+    json!({
+        "id": row.id,
+        "kind": kind,
+        "title": title,
+        "preview": preview,
+        "content": content,
+        "note": note,
+        "item_type": item_type,
+        "status": row.status,
+        "updated_at": row.updated_at,
+        "fields": fields,
+        "from_base": from_base,
+    })
+}
+
 fn conflict_fields(a: &ItemRow, b: &ItemRow, related: bool) -> Vec<(String, String, String)> {
     let mut fields = Vec::new();
     let left: Value = serde_json::from_str(&a.body).unwrap_or(Value::Null);
@@ -1874,10 +1910,10 @@ fn preview_fields(before: &ItemRow, after: &ItemRow, related: bool) -> Vec<(Stri
     conflict_fields(before, after, related).into_iter().map(|(key,a,b)| {
         let shared = a.chars().zip(b.chars()).take_while(|(x,y)| x == y).count();
         let clip = |s: String| {
-            if s.chars().take(1201).count() <= 1200 { return s; }
-            let skip = shared.saturating_sub(400);
+            if s.chars().take(6001).count() <= 6000 { return s; }
+            let skip = shared.saturating_sub(600);
             let mut chars = s.chars().skip(skip);
-            let part: String = chars.by_ref().take(1200).collect();
+            let part: String = chars.by_ref().take(6000).collect();
             format!("{}{}{}", if skip > 0 {"…"} else {""}, part, if chars.next().is_some() {"…"} else {""})
         };
         (key,clip(a),clip(b))
@@ -2001,12 +2037,12 @@ pub fn compare_latest(settings: &Settings, cfg: &BackupConfig) -> Result<Value,S
         }
         for id in ids.iter().take(100) {
             if let Some(row) = read_item_row(&db,id)? {
-                let (title,preview) = item_title_and_preview(&row.body);
                 let base = db.query_row(
                     "SELECT b.body,b.metadata FROM text_base b JOIN _backup_state s
                      ON b.fp=s.remote_fp AND b.head=s.head WHERE b.item=?",
                     [id], |r| Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?))
                 ).optional().map_err(|e|e.to_string())?;
+                let base_missing = base.is_none();
                 let mut fields = Vec::new();
                 if let Some((body, metadata)) = base {
                     let mut old = ItemRow {body,..row.clone()};
@@ -2022,10 +2058,16 @@ pub fn compare_latest(settings: &Settings, cfg: &BackupConfig) -> Result<Value,S
                     fields.push(("关联数据".into(),"未记录明细".into(),
                         format!("{}有变化", labels.iter().copied().collect::<Vec<_>>().join("、"))));
                 }
-                local.push(json!({"kind":if row.deleted_at.is_some(){"本地回收站"}else{"本地修改"},
-                    "title":title,"preview":preview,"fields":fields,"from_base":true}));
+                let kind = if row.deleted_at.is_some() {
+                    "本地回收站"
+                } else if head.is_empty() || (base_missing && row.revision <= 1) {
+                    "本地新增"
+                } else {
+                    "本地修改"
+                };
+                local.push(sync_change_json(kind, &row, fields, true));
             } else {
-                local.push(json!({"kind":"本地删除","title":id,"preview":""}));
+                local.push(json!({"id":id,"kind":"本地删除","title":id,"preview":"","content":"","note":"","item_type":"","status":"","updated_at":"","fields":[],"from_base":true}));
             }
         }
     }
