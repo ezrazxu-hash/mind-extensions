@@ -4,21 +4,39 @@ version = "0.1.0"
 edition = "2021"
 default-run = "desktop"
 
+[features]
+default = ["desktop"]
+desktop = [
+    "dep:tauri-build",
+    "dep:tauri",
+    "dep:tauri-plugin-global-shortcut",
+    "dep:tauri-plugin-single-instance",
+    "dep:arboard",
+    "dep:rfd",
+]
+
+[[bin]]
+name = "desktop"
+path = "src/bin/desktop/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "shinian"
+path = "src/bin/shinian.rs"
+
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", optional = true }
 
 [dependencies]
 kuchikiki = "=0.8.8-speedreader"
 pdf-extract = "0.12"
-winreg = "0.56"
-windows = { version = "0.61", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_Foundation", "Win32_System_Com", "Win32_System_Variant", "Win32_UI_Accessibility"] }
-tauri = { version = "2.10", features = ["tray-icon","custom-protocol"] }
-tauri-plugin-global-shortcut = "2"
-tauri-plugin-single-instance = "2"
-rusqlite = { version = "0.37", features = ["bundled","backup"] }
+tauri = { version = "2.10", features = ["tray-icon", "custom-protocol"], optional = true }
+tauri-plugin-global-shortcut = { version = "2", optional = true }
+tauri-plugin-single-instance = { version = "2", optional = true }
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-chrono = "0.4"
+chrono = { version = "0.4" }
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 hmac = "0.12"
@@ -28,11 +46,15 @@ rand = "0.8"
 flate2 = "1"
 ureq = { version = "2", default-features = false, features = ["native-tls"] }
 native-tls = "0.2"
-arboard = "3"
-image = {version="0.25",default-features=false,features=["png","jpeg","bmp","webp"]}
+arboard = { version = "3", optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp"] }
 base64 = "0.22"
-rfd = "0.15"
-windows-sys = {version="0.61",features=["Win32_UI_WindowsAndMessaging","Win32_System_Threading","Win32_System_DataExchange","Win32_UI_Input_KeyboardAndMouse","Win32_Security_Cryptography","Win32_Foundation","Win32_Storage_FileSystem"]}
+rfd = { version = "0.15", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows = { version = "0.61", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_Foundation", "Win32_System_Com", "Win32_System_Variant", "Win32_UI_Accessibility"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_UI_Input_KeyboardAndMouse", "Win32_Security_Cryptography", "Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [profile.dev]
 debug = 0

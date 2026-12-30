@@ -12,9 +12,14 @@ const MAX_BACKUPS: usize = 3;
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn log_dir() -> PathBuf {
-    env::var_os("LOCALAPPDATA")
-        .map(|base| PathBuf::from(base).join("Shinian").join("logs"))
-        .unwrap_or_else(|| env::temp_dir().join("shinian").join("logs"))
+    if env::var_os("LOCALAPPDATA").is_some()
+        || env::var_os("SHINIAN_HOME").is_some()
+        || cfg!(target_vendor = "apple")
+    {
+        crate::library::home_dir().join("logs")
+    } else {
+        env::temp_dir().join("shinian").join("logs")
+    }
 }
 
 pub fn log_path() -> PathBuf {

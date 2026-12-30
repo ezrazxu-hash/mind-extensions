@@ -14,3 +14,10 @@
    ```powershell
    Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '"D:\Projects\mind-extensions\release\拾念.exe"'; CurrentDirectory = 'D:\Projects\mind-extensions\release' }
    ```
+
+# 远程 Mac 编译与验证环境
+
+当用户提到“连接该 Mac”、“在 Mac 上编译/配置/验证”或涉及 macOS / iOS / iPadOS 构建任务时：
+
+1. **读取本地凭证**：直接读取项目根目录下的未入库文件 `.local/mac-remote.json`，其中保存了远程 Mac 的 IP、SSH 别名（`mac-shinian`）、用户名、SSH 免密私钥路径、sudo 密码及远程工作目录。
+2. **Git 安全红线**：`.local/` 目录已通过 `.gitignore` 和 `.git/info/exclude` 双重排除。**绝对禁止**将 `.local/` 内的密码、IP 或凭证复制到任何受 Git 追踪的文件中，严禁将其提交（commit）或推送（push）到任何代码仓库。

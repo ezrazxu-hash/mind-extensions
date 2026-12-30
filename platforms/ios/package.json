@@ -1,0 +1,25 @@
+{
+  "name": "shinian-ios",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host --port 5175",
+    "build": "vue-tsc --noEmit && vite build",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "diff": "^8.0.4",
+    "lucide-vue-next": "^0.560",
+    "markdown-it": "^14",
+    "vue": "^3"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14",
+    "@vitejs/plugin-vue": "^6",
+    "typescript": "^5",
+    "vite": "^7",
+    "vue-tsc": "^3"
+  }
+}

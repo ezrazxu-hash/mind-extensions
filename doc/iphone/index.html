@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>拾念 · iPhone 版 UI 交互原型</title>
+  <link rel="stylesheet" href="iphone.css">
+</head>
+<body>
+  <div class="workbench" id="workbench">
+    <!-- 左侧桌面端预览控制台（手机端窄屏访问自动隐藏，直接全屏） -->
+    <aside class="showcase-panel" aria-label="原型演示控制台">
+      <div class="showcase-brand">
+        <img id="showcaseLogo" src="../../icons/icon-light.svg" alt="拾念">
+        <div>
+          <h1>拾念 · iPhone 原型</h1>
+          <p>iOS 触控适配 · 独立隔离设计稿</p>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-section-title">一键体验核心场景</div>
+        <div class="preset-list">
+          <button type="button" class="preset-btn active" data-preset="today">
+            <span>1. 今日拾念 & 剪贴板闪存</span>
+            <small>首页</small>
+          </button>
+          <button type="button" class="preset-btn" data-preset="capture">
+            <span>2. 快速记录抽屉 (#标签/日记)</span>
+            <small>中央 +</small>
+          </button>
+          <button type="button" class="preset-btn" data-preset="prompt">
+            <span>3. Prompt {{变量}} 填词调用</span>
+            <small>替代热键</small>
+          </button>
+          <button type="button" class="preset-btn" data-preset="thoughts">
+            <span>4. 问题追踪 & 继续思考时间线</span>
+            <small>二级详情</small>
+          </button>
+          <button type="button" class="preset-btn" data-preset="review">
+            <span>5. 单卡沉浸式周期回顾</span>
+            <small>行动页</small>
+          </button>
+          <button type="button" class="preset-btn" data-preset="conflict">
+            <span>6. 双端同步分歧合并器</span>
+            <small>云同步</small>
+          </button>
+          <button type="button" class="preset-btn" data-preset="settings">
+            <span>7. 完整设置 (OSS/LLM/Bark/库)</span>
+            <small>设置页</small>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-section-title">外观与样机边框</div>
+        <div class="panel-controls">
+          <button type="button" class="ctrl-btn" id="btnToggleTheme">
+            <span id="btnThemeLabel">🌙 深色模式</span>
+          </button>
+          <button type="button" class="ctrl-btn" id="btnToggleFrame">
+            <span id="btnFrameLabel">🔲 紧凑无框</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="mapping-notes">
+        <b>桌面端 → iPhone 交互映射：</b><br>
+        • <code>Ctrl+Alt+I</code> 浮窗 → 底栏中央悬浮 <b>「+」抽屉</b><br>
+        • <code>Ctrl+Alt+C</code> 选区闪存 → <b>剪贴板智能横幅</b> + 系统分享菜单<br>
+        • <code>Ctrl+Alt+K</code> 快速调用 → 详情内嵌 <b>{{变量}} 填词复制卡</b><br>
+        • 三栏工作台 → <b>4-Tab 毛玻璃底栏 + 右滑详情栈</b>
+      </div>
+    </aside>
+
+    <!-- iPhone 17 Pro 393×852 交互画布 -->
+    <div class="iphone-shell">
+      <main class="iphone-screen">
+        <!-- iOS 状态栏 + 灵动岛实时反馈 -->
+        <header class="ios-statusbar">
+          <span>21:05</span>
+          <div class="dynamic-island" id="dynamicIsland" role="status" aria-live="polite">
+            <span class="island-dot"></span>
+            <span id="islandText"></span>
+          </div>
+          <div class="status-icons" aria-hidden="true">
+            <svg width="16" height="11" viewBox="0 0 16 11" fill="currentColor">
+              <rect x="0" y="7" width="2.6" height="4" rx="0.8"/>
+              <rect x="4.2" y="5" width="2.6" height="6" rx="0.8"/>
+              <rect x="8.4" y="2.5" width="2.6" height="8.5" rx="0.8"/>
+              <rect x="12.6" y="0" width="2.6" height="11" rx="0.8"/>
+            </svg>
+            <svg width="23" height="11" viewBox="0 0 25 12" fill="none">
+              <rect x="0.6" y="0.6" width="21" height="10.8" rx="3" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"/>
+              <rect x="2.2" y="2.2" width="16.5" height="7.6" rx="1.6" fill="currentColor"/>
+              <path d="M23 4V8C23.8 7.6 24.3 6.9 24.3 6C24.3 5.1 23.8 4.4 23 4Z" fill="currentColor" fill-opacity="0.45"/>
+            </svg>
+          </div>
+        </header>
+
+        <!-- 一级 Tab 主内容滚动视口 -->
+        <section class="tab-viewport" id="tabViewport"></section>
+
+        <!-- 二级记录详情页 (Push Stack) -->
+        <section class="detail-page" id="detailPage" aria-label="记录详情">
+          <div id="detailContainer" style="display:flex;flex-direction:column;height:100%"></div>
+        </section>
+
+        <!-- 底部毛玻璃导航栏 (4 Tabs + 中央快速记录按钮) -->
+        <nav class="ios-tabbar" aria-label="主导航">
+          <button type="button" class="tab-item active" data-tab="today">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.93 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <span>今日</span>
+          </button>
+
+          <button type="button" class="tab-item" data-tab="library">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m12 2 10 5-10 5L2 7l10-5Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/>
+            </svg>
+            <span>文库</span>
+          </button>
+
+          <button type="button" class="fab-capture" id="btnFabCapture" aria-label="快速记录">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+
+          <button type="button" class="tab-item" data-tab="action">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+            <span>行动</span>
+          </button>
+
+          <button type="button" class="tab-item" data-tab="profile">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+            </svg>
+            <span>设置</span>
+          </button>
+        </nav>
+
+        <!-- 半屏模态遮罩 & 快速捕获抽屉 & 冲突合并抽屉 -->
+        <div class="sheet-backdrop" id="sheetBackdrop"></div>
+        <section class="bottom-sheet" id="captureSheet" aria-label="快速记录抽屉">
+          <div id="captureBody"></div>
+        </section>
+        <section class="bottom-sheet" id="conflictSheet" aria-label="同步冲突合并">
+          <div id="conflictBody"></div>
+        </section>
+
+        <div class="home-indicator"></div>
+      </main>
+    </div>
+  </div>
+
+  <script defer src="data.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>

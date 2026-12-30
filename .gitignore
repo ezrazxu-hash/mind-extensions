@@ -6,3 +6,7 @@
 /.cargo-home
 /.npm-cache
 /doc/icon-options/
+/.local/
+/platforms/*/node_modules
+/platforms/*/dist
+/platforms/*/src-tauri/target

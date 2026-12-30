@@ -113,8 +113,39 @@ fn dpapi_unprotect(stored: &str) -> std::result::Result<String, ()> {
 }
 
 const UNAVAILABLE: &str = "LIBRARY_UNAVAILABLE";
+static CUSTOM_HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_home_dir(path: PathBuf) {
+    let _ = CUSTOM_HOME.set(path);
+}
+
+pub fn home_dir() -> PathBuf {
+    if let Some(custom) = CUSTOM_HOME.get() {
+        return custom.clone();
+    }
+    if let Some(override_dir) = env::var_os("SHINIAN_HOME") {
+        return PathBuf::from(override_dir);
+    }
+    if let Some(local_appdata) = env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local_appdata).join("Shinian");
+    }
+    if let Some(user_home) = env::var_os("HOME") {
+        #[cfg(target_vendor = "apple")]
+        return PathBuf::from(user_home)
+            .join("Library")
+            .join("Application Support")
+            .join("Shinian");
+        #[cfg(not(target_vendor = "apple"))]
+        return PathBuf::from(user_home)
+            .join(".local")
+            .join("share")
+            .join("Shinian");
+    }
+    env::temp_dir().join("Shinian")
+}
+
 fn home() -> PathBuf {
-    PathBuf::from(env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA")).join("Shinian")
+    home_dir()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -316,7 +347,10 @@ impl Settings {
                     Err(()) => field.clear(),
                 }
             } else {
-                has_legacy_plaintext = true;
+                #[cfg(windows)]
+                {
+                    has_legacy_plaintext = true;
+                }
             }
         }
         if has_legacy_plaintext {

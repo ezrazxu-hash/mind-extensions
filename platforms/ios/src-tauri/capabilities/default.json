@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "Default capabilities for Shinian iOS",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}
