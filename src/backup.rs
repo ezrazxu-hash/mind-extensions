@@ -205,6 +205,23 @@ impl Manifest {
         }
     }
 
+    pub fn pending_change_count(&self, head: &str) -> usize {
+        if let Some(slice) = self.deltas_after(head) {
+            let sum: usize = slice.iter().map(|d| d.change_count).sum();
+            if sum > 0 { sum } else { slice.len() }
+        } else if self.current_head_id().is_some_and(|h| h != head) {
+            let delta_sum: usize = self.deltas.iter().map(|d| d.change_count).sum();
+            if head.is_empty() {
+                let base = self.snapshots.first().map(|s| s.item_count.max(0) as usize).unwrap_or(0);
+                (base + delta_sum).max(1)
+            } else {
+                delta_sum.max(self.deltas.len()).max(1)
+            }
+        } else {
+            0
+        }
+    }
+
     pub fn active_blob_keys(&self) -> HashSet<String> {
         self.snapshots
             .iter()
@@ -229,6 +246,7 @@ impl Manifest {
                 encrypted: d.encrypted,
                 sha256: d.sha256.clone(),
                 blob_keys: d.blob_keys.clone(),
+                pending_changes: 0,
             });
         }
         self.snapshots.first().cloned()
@@ -268,6 +286,8 @@ pub struct SnapshotMeta {
     pub sha256: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blob_keys: Vec<String>,
+    #[serde(skip)]
+    pub pending_changes: usize,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1167,11 +1187,15 @@ fn probe_with_manifest(
     let (head, dirty, dirty_count, _, rev, _) = read_local_sync_state(&db)?;
 
     let outcome = match manifest.as_ref().and_then(Manifest::latest_head_meta) {
-        Some(remote) if remote.id != head => {
+        Some(mut remote) if remote.id != head => {
             let pending = manifest
                 .as_ref()
                 .map(|m| m.pending_delta_count(&head))
                 .unwrap_or(1);
+            remote.pending_changes = manifest
+                .as_ref()
+                .map(|m| m.pending_change_count(&head))
+                .unwrap_or(pending);
             if dirty {
                 BackupOutcome::Conflict(remote, pending)
             } else {
@@ -1757,10 +1781,11 @@ pub(crate) fn run_backup_with_compact_limit(
         manifest.library_id = settings.library_id.clone();
     }
 
-    if let Some(latest_meta) = manifest.latest_head_meta() {
+    if let Some(mut latest_meta) = manifest.latest_head_meta() {
         let remote_head = latest_meta.id.as_str();
         if remote_head != head && !(manual && confirmed_head == Some(remote_head)) {
             let pending = manifest.pending_delta_count(&head);
+            latest_meta.pending_changes = manifest.pending_change_count(&head);
             if !local_dirty {
                 return Ok(BackupOutcome::RemoteAhead(latest_meta, pending));
             }
@@ -1956,6 +1981,7 @@ pub(crate) fn run_backup_with_compact_limit(
         encrypted,
         sha256: plain_sha256,
         blob_keys: blob_keys.clone(),
+        pending_changes: 0,
     };
 
     manifest.version = 2;
@@ -4675,5 +4701,40 @@ mod tests {
         }
 
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn manifest_pending_change_count_covers_incremental_and_fallback_paths() {
+        let m = Manifest {
+            version: 2,
+            base_snapshot_id: Some("snap-1".into()),
+            snapshots: vec![SnapshotMeta {
+                id: "snap-1".into(),
+                item_count: 10,
+                ..Default::default()
+            }],
+            deltas: vec![
+                DeltaMeta { id: "d-1".into(), change_count: 2, ..Default::default() },
+                DeltaMeta { id: "d-2".into(), change_count: 5, ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(m.pending_change_count("d-2"), 0);
+        assert_eq!(m.pending_change_count("d-1"), 5);
+        assert_eq!(m.pending_change_count("snap-1"), 7);
+        assert_eq!(m.pending_change_count(""), 17);
+        assert_eq!(m.pending_change_count("other-base"), 7);
+
+        let legacy = Manifest {
+            version: 2,
+            base_snapshot_id: Some("snap-1".into()),
+            snapshots: vec![SnapshotMeta { id: "snap-1".into(), ..Default::default() }],
+            deltas: vec![
+                DeltaMeta { id: "d-1".into(), change_count: 0, ..Default::default() },
+                DeltaMeta { id: "d-2".into(), change_count: 0, ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(legacy.pending_change_count("snap-1"), 2);
     }
 }

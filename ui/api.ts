@@ -459,6 +459,7 @@ export type BackupStatus = {
   sync_state?: 'idle' | 'synced' | 'dirty' | 'remote_ahead' | 'conflict' | 'error' | string
   dirty_count?: number
   pending_deltas?: number
+  pending_changes?: number
   last_checked_at?: string | null
   last_backup_at?: string | null
   last_snapshot_id?: string | null

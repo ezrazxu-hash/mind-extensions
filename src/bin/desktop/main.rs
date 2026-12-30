@@ -865,6 +865,22 @@ async fn call(window: WebviewWindow, op: String, mut data: Value) -> Result<Valu
             }
             "backup_compare" => {
                 let result = run_blocking("BACKUP_FAILED", move || backup::compare_latest(&settings_copy, &cfg)).await?;
+                if let Ok(ref val) = result {
+                    let dirty = val["dirty"].as_bool().unwrap_or(false);
+                    let local_count = val["count"].as_u64().unwrap_or(0) as usize;
+                    let (remote_changes, remote_deltas) = if let Some(plan) = val.get("plan").filter(|v| v.is_object()) {
+                        let deltas = plan["delta_count"].as_u64().unwrap_or(0) as usize;
+                        let added = plan["remote_added"].as_u64().unwrap_or(0) as usize;
+                        let updated = plan["remote_updated"].as_u64().unwrap_or(0) as usize;
+                        let deleted = plan["remote_deleted"].as_u64().unwrap_or(0) as usize;
+                        let conflicts = plan["conflicts"].as_array().map(|a| a.len()).unwrap_or(0);
+                        let total = (added + updated + deleted + conflicts).max(deltas);
+                        (total, deltas.max(usize::from(total > 0)))
+                    } else {
+                        (0, 0)
+                    };
+                    backup_worker::apply_compare_result(app, dirty, local_count, remote_changes, remote_deltas);
+                }
                 return Ok(result.unwrap_or_else(|err| json!({"ok":false,"error":err})));
             }
             "backup_analyze_merge" => {

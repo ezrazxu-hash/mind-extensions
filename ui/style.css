@@ -449,14 +449,17 @@ footer {
 .sideFoot {
   flex: none;
   display: grid;
-  grid-template-columns: clamp(73px, 35%, 88px) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  column-gap: 10px;
+  column-gap: 4px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
 #sidebarBackup {container-type:inline-size; min-width:0}
 .sideFoot > button {
+  width: auto;
+  padding: 7px 8px;
+  gap: 6px;
   white-space: nowrap;
 }
 

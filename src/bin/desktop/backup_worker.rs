@@ -26,6 +26,7 @@ pub struct BackupStatus {
     pub sync_state: String, // "idle" | "synced" | "dirty" | "remote_ahead" | "conflict" | "error"
     pub dirty_count: usize,
     pub pending_deltas: usize,
+    pub pending_changes: usize,
     pub last_checked_at: Option<String>,
     pub last_backup_at: Option<String>,
     pub last_snapshot_id: Option<String>,
@@ -204,6 +205,7 @@ pub fn mark_backed_up(app: &AppHandle, res: &BackupResult) {
         st.sync_state = "synced".into();
         st.dirty_count = 0;
         st.pending_deltas = 0;
+        st.pending_changes = 0;
         st.last_checked_at = Some(ts);
         st.last_backup_at = Some(res.snapshot.created_at.clone());
         let mode = if res.incremental { "增量备份" } else { "全量备份" };
@@ -215,18 +217,23 @@ pub fn mark_backed_up(app: &AppHandle, res: &BackupResult) {
     });
 }
 
-pub fn mark_unchanged(app: &AppHandle) {
+fn finish_clean_remote(app: &AppHandle, dirty_count: usize) {
     STATE_EPOCH.fetch_add(1, Ordering::Relaxed);
     let ts = now_iso();
     update_status(app, |st| {
         st.running = false;
-        st.sync_state = "synced".into();
-        st.dirty_count = 0;
+        st.sync_state = if dirty_count > 0 { "dirty" } else { "synced" }.into();
+        st.dirty_count = dirty_count;
         st.pending_deltas = 0;
+        st.pending_changes = 0;
         st.last_checked_at = Some(ts);
         st.last_error = None;
         st.remote_newer = None;
     });
+}
+
+pub fn mark_unchanged(app: &AppHandle) {
+    finish_clean_remote(app, 0);
 }
 
 pub fn mark_remote_ahead(app: &AppHandle, remote: SnapshotMeta, pending_deltas: usize) {
@@ -235,7 +242,9 @@ pub fn mark_remote_ahead(app: &AppHandle, remote: SnapshotMeta, pending_deltas: 
     update_status(app, |st| {
         st.running = false;
         st.sync_state = "remote_ahead".into();
+        st.dirty_count = 0;
         st.pending_deltas = pending_deltas;
+        st.pending_changes = remote.pending_changes.max(pending_deltas);
         st.last_checked_at = Some(ts);
         st.remote_newer = Some(remote);
     });
@@ -247,7 +256,9 @@ pub fn mark_conflict(app: &AppHandle, remote: SnapshotMeta, pending_deltas: usiz
     update_status(app, |st| {
         st.running = false;
         st.sync_state = "conflict".into();
+        st.dirty_count = st.dirty_count.max(1);
         st.pending_deltas = pending_deltas;
+        st.pending_changes = remote.pending_changes.max(pending_deltas);
         st.last_checked_at = Some(ts);
         st.remote_newer = Some(remote);
     });
@@ -263,6 +274,43 @@ pub fn mark_error(app: &AppHandle, err: String) {
     });
 }
 
+pub fn mark_dirty(app: &AppHandle, dirty_count: usize) {
+    finish_clean_remote(app, dirty_count.max(1));
+}
+
+pub fn apply_compare_result(
+    app: &AppHandle,
+    dirty: bool,
+    dirty_count: usize,
+    remote_changes: usize,
+    remote_deltas: usize,
+) {
+    let ts = now_iso();
+    let st = {
+        let mut guard = status_lock().lock().unwrap_or_else(|e| e.into_inner());
+        if guard.running {
+            return;
+        }
+        STATE_EPOCH.fetch_add(1, Ordering::Relaxed);
+        guard.dirty_count = if dirty { dirty_count.max(1) } else { 0 };
+        guard.pending_deltas = remote_deltas;
+        guard.pending_changes = remote_changes;
+        guard.last_checked_at = Some(ts);
+        guard.last_error = None;
+        if remote_changes > 0 || remote_deltas > 0 {
+            guard.sync_state = if dirty { "conflict" } else { "remote_ahead" }.into();
+        } else if dirty {
+            guard.sync_state = "dirty".into();
+            guard.remote_newer = None;
+        } else {
+            guard.sync_state = "synced".into();
+            guard.remote_newer = None;
+        }
+        guard.clone()
+    };
+    let _ = app.emit_to("main", "backup_status", st);
+}
+
 pub fn mark_pending(app: &AppHandle) {
     update_status(app, |st| {
         st.running = false;
@@ -270,6 +318,7 @@ pub fn mark_pending(app: &AppHandle) {
         st.dirty_count = st.dirty_count.max(1);
         st.remote_newer = None;
         st.pending_deltas = 0;
+        st.pending_changes = 0;
         st.last_error = None;
     });
     wake();
@@ -293,6 +342,7 @@ fn finish_restore(app: &AppHandle, snapshot_id: &str, report: Option<PullReport>
         st.sync_state = "synced".into();
         st.dirty_count = 0;
         st.pending_deltas = 0;
+        st.pending_changes = 0;
         st.last_checked_at = Some(ts);
         if let Some(report) = report {
             let s = &report.summary;
@@ -324,8 +374,14 @@ fn update_dirty_hint(app: &AppHandle, dirty: bool, dirty_count: usize) {
         if dirty && matches!(guard.sync_state.as_str(), "idle" | "synced") {
             guard.sync_state = "dirty".into();
             changed = true;
+        } else if dirty && guard.sync_state == "remote_ahead" {
+            guard.sync_state = "conflict".into();
+            changed = true;
         } else if !dirty && guard.sync_state == "dirty" {
             guard.sync_state = "synced".into();
+            changed = true;
+        } else if !dirty && guard.sync_state == "conflict" && guard.pending_deltas > 0 {
+            guard.sync_state = "remote_ahead".into();
             changed = true;
         }
         guard.clone()
@@ -340,7 +396,7 @@ pub fn start(app: AppHandle) {
     START.call_once(|| {
         std::thread::spawn(move || {
             // Delay initial remote check slightly so startup remains instant
-            std::thread::sleep(Duration::from_secs(5));
+            std::thread::sleep(Duration::from_secs(2));
             let mut last_remote_probe: Option<Instant> = None;
             let mut last_schedule = None;
             let mut last_revision = None;
@@ -372,7 +428,7 @@ pub fn start(app: AppHandle) {
                     observed_db_stamp = None;
                     last_schedule = Some(schedule);
                 }
-                if !cfg.enabled || !cfg.is_configured() || c.library_id.is_empty() {
+                if !cfg.is_configured() || c.library_id.is_empty() {
                     dirty_first_since = None;
                     dirty_last_edit = None;
                     last_revision = None;
@@ -433,22 +489,20 @@ pub fn start(app: AppHandle) {
                 let activity = ACTIVITY.lock().unwrap_or_else(|e| e.into_inner()).take()
                     .filter(|(_, at)| at.elapsed() < Duration::from_secs(10))
                     .map(|(kind, _)| kind);
-                if cfg.interval_min == 0 {
-                    wait_interval(IDLE_CHECK_SECS);
-                    continue;
-                }
 
+                let auto_sync = cfg.enabled && cfg.interval_min > 0;
                 let cur_state = status().sync_state;
-                let interval = Duration::from_secs(u64::from(cfg.interval_min) * 60);
+                let probe_interval = Duration::from_secs(
+                    u64::from(if cfg.interval_min > 0 { cfg.interval_min } else { 5 }) * 60,
+                );
                 let backoff_target = Duration::from_secs(
-                    (ERROR_RETRY_BASE_SECS << consecutive_errors.min(5)).min(interval.as_secs()),
+                    (ERROR_RETRY_BASE_SECS << consecutive_errors.min(5))
+                        .min(probe_interval.as_secs()),
                 );
                 let backoff_rem = last_error_at
                     .map(|t| secs_until(t, backoff_target))
                     .unwrap_or(0);
-                let debounce_eligible = local_dirty && cur_state != "conflict";
-                let probe = !local_dirty && cur_state != "conflict" && backoff_rem == 0
-                    && probe_due(activity, last_remote_probe.map(|t| t.elapsed()), interval);
+                let debounce_eligible = auto_sync && local_dirty && cur_state != "conflict";
 
                 let quiet_rem = dirty_last_edit
                     .map(|t| secs_until(t, Duration::from_secs(DEBOUNCE_SECS)))
@@ -458,6 +512,15 @@ pub fn start(app: AppHandle) {
                     .unwrap_or(MAX_DIRTY_WAIT_SECS);
                 let debounce_due =
                     debounce_eligible && backoff_rem == 0 && (quiet_rem == 0 || max_wait_rem == 0);
+                let initial_probe = last_remote_probe.is_none();
+                let probe = !debounce_due
+                    && backoff_rem == 0
+                    && (initial_probe
+                        || probe_due(
+                            activity,
+                            last_remote_probe.map(|t| t.elapsed()),
+                            probe_interval,
+                        ));
 
                 if !debounce_due && !probe {
                     // A timer can discover external writes, but never initiates a clean remote check.
@@ -535,7 +598,11 @@ pub fn start(app: AppHandle) {
                     Ok(backup::BackupOutcome::Unchanged) => {
                         consecutive_errors = 0;
                         last_error_at = None;
-                        mark_unchanged(&app);
+                        if !debounce_due && cached_dirty.0 {
+                            mark_dirty(&app, cached_dirty.1);
+                        } else {
+                            mark_unchanged(&app);
+                        }
                     }
                     Err(err) => {
                         consecutive_errors = consecutive_errors.saturating_add(1);

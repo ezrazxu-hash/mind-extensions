@@ -940,6 +940,7 @@ pub(super) fn push_delta(
         encrypted,
         sha256: plain_sha256,
         blob_keys,
+        pending_changes: 0,
     };
 
     Ok(BackupOutcome::Saved(BackupResult {

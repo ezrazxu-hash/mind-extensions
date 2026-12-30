@@ -188,7 +188,37 @@ section{background:var(--bg-list);border-right:1px solid var(--line);padding:14p
 .iconBtn:hover{background:var(--bg-hover);color:var(--text)}
 .iconBtn svg{width:17px;height:17px}
 .sideScroll{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;padding-bottom:8px}
-.sideFoot{flex:none;border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:1px}
+.sideFoot{flex:none;border-top:1px solid var(--line);padding-top:8px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:4px}
+.sideFoot>#setup{width:auto;padding:7px 8px;gap:6px;white-space:nowrap}
+#sidebarBackup{container-type:inline-size;min-width:0}
+.syncBtn{width:100%;margin:0;padding:7px 6px;gap:5px;font-size:13px;white-space:nowrap;color:var(--text-2);min-width:0}
+.syncBtn svg{width:15px;height:15px;flex:none}
+.syncBtn .syncLabel{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.syncCounts{margin-left:auto;display:inline-flex;align-items:center;gap:3px;flex:none}
+.syncBadge{display:inline-flex;align-items:center;gap:1px;padding:2px 5px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.syncPull{color:#0369a1;background:rgba(14,165,233,.13)}
+.syncPush{color:#b45309;background:rgba(217,119,6,.13)}
+.syncErr{color:var(--danger);background:var(--danger-soft)}
+.syncMuted{font-size:11px;color:var(--m);font-weight:500}
+[data-theme="dark"] .syncPull{color:#7dd3fc;background:rgba(56,189,248,.16)}
+[data-theme="dark"] .syncPush{color:#fcd34d;background:rgba(251,191,36,.16)}
+@keyframes syncSpin{to{transform:rotate(360deg)}}
+.syncBtn.is-syncing svg{animation:syncSpin 1s linear infinite;color:var(--accent)}
+@container (max-width:148px){
+  .syncBtn.has-counts .syncLabelExt{display:none}
+}
+@container (max-width:112px){
+  .syncBtn.has-counts .syncLabel{display:none}
+}
+.cloudSyncSummary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.cloudMetric{padding:11px 13px;border-radius:12px;background:var(--bg-list);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cloudMetric b{display:block;font-size:13px;color:var(--text)}
+.cloudMetric small{display:block;margin-top:2px;font-size:11.5px;color:var(--m)}
+.cloudMetricVal{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;padding:3px 9px;border-radius:999px;line-height:1.2}
+.cloudPreviewBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:14px;padding:9px 11px;border-radius:10px;background:var(--bg-subtle);border:1px dashed var(--line-strong);font-size:12px;color:var(--m)}
+.cloudPreviewBar button{height:24px;padding:0 8px;font-size:11.5px;border-radius:999px;border:1px solid var(--line-strong);background:var(--bg-elevated);color:var(--text-2)}
+.cloudPreviewBar button:hover{background:var(--bg-hover);color:var(--text)}
+.cloudPreviewBar button.active{background:var(--btn-primary-bg);border-color:var(--btn-primary-border);color:var(--btn-primary-text);font-weight:600}
 aside button{width:100%;justify-content:start;padding:7px 10px;gap:10px;margin:1px 0;border-radius:9px;font-size:13.5px;color:var(--text-2);overflow-wrap:anywhere}
 aside button svg{width:16px;height:16px;color:var(--m);transition:color .14s,transform .14s}
 aside button:hover{background:var(--bg-hover);color:var(--text)}
@@ -1015,6 +1045,25 @@ aside #groups button.active{box-shadow:var(--nav-active-shadow)}
   <button class="iconBtn" id="cloudClose" aria-label="关闭" onclick="$('cloudDesk').close()"></button>
  </div>
  <div class="cloudContent">
+  <div class="cloudPreviewBar" id="cloudPreviewBar">
+   <span>左下角状态预览：</span>
+   <button type="button" data-preset="both">双向 ↓2 ↑3</button>
+   <button type="button" data-preset="pull">仅待拉取 ↓4</button>
+   <button type="button" data-preset="push">仅待推送 ↑3</button>
+   <button type="button" data-preset="synced">已同步</button>
+   <button type="button" data-preset="syncing">同步中</button>
+   <button type="button" data-preset="error">异常</button>
+  </div>
+  <div class="cloudSyncSummary">
+   <div class="cloudMetric">
+    <div><b>待从云端拉取</b><small id="cloudPullHint">云端有更新可拉取</small></div>
+    <span class="cloudMetricVal syncPull" id="cloudPullNum">↓2</span>
+   </div>
+   <div class="cloudMetric">
+    <div><b>待推送到云端</b><small id="cloudPushHint">本机变更等待上传</small></div>
+    <span class="cloudMetricVal syncPush" id="cloudPushNum">↑3</span>
+   </div>
+  </div>
   <form id="cloudForm">
    <div class="row"><label for="cloudTitle">本次同步标题 <small>（选填）</small></label><small id="cloudLength">0 / 50</small></div>
    <input id="cloudTitle" maxlength="50" autocomplete="off" placeholder="例如：敲定周六读书会安排" aria-describedby="cloudHint">
@@ -1084,9 +1133,10 @@ aside #groups button.active{box-shadow:var(--nav-active-shadow)}
     <div id="tags"></div>
   </div>
   <div class="sideFoot">
-    <button type="button" id="syncDeskBtn" onclick="openCloudDesk()"></button>
     <button onclick="settings()" id="setup"></button>
-    <button type="button" id="themeSideBtn" onclick="toggleTheme()"></button>
+    <div id="sidebarBackup">
+      <button type="button" id="syncDeskBtn" class="syncBtn" onclick="openCloudDesk()"></button>
+    </div>
   </div>
 </aside>
 <div class="columnGrip" data-column="sidebar" role="separator" aria-orientation="vertical" tabindex="0"
@@ -4637,7 +4687,57 @@ function openVersionDesk(record=null){
  reset()
  if(!desk.open)desk.showModal()
 }
-$('syncDeskBtn').innerHTML=icon('刷新')+'云端同步<small style="margin-left:auto;color:var(--accent-ink)">示例</small>'
+const cloudSyncDemo={state:'both',pull:2,push:3}
+function renderSyncDeskBtn(){
+ const btn=$('syncDeskBtn')
+ const {state,pull,push}=cloudSyncDemo
+ const hasCounts=(state==='both'||state==='pull'||state==='push')&&(pull>0||push>0)
+ btn.className='syncBtn'+(hasCounts?' has-counts':'')+(state==='syncing'?' is-syncing':'')
+ let rightHtml=''
+ const tips=[]
+ if(state==='syncing'){
+  rightHtml='<span class="syncCounts"><span class="syncMuted">同步中</span></span>'
+  tips.push('正在与云端同步…')
+ }else if(state==='error'){
+  rightHtml='<span class="syncCounts"><span class="syncBadge syncErr">异常</span></span>'
+  tips.push('云端同步异常，点击查看详情')
+ }else if(hasCounts){
+  const parts=[]
+  if(pull>0){
+   parts.push('<span class="syncBadge syncPull" title="云端有 '+pull+' 条待拉取">↓'+pull+'</span>')
+   tips.push('云端 '+pull+' 条待拉取')
+  }
+  if(push>0){
+   parts.push('<span class="syncBadge syncPush" title="本机有 '+push+' 条待推送">↑'+push+'</span>')
+   tips.push('本机 '+push+' 条待推送')
+  }
+  rightHtml='<span class="syncCounts">'+parts.join('')+'</span>'
+ }else{
+  tips.push('已与云端同步')
+ }
+ btn.title='同步与合并 · '+tips.join('，')
+ btn.setAttribute('aria-label',btn.title)
+ btn.innerHTML=icon('刷新')+'<span class="syncLabel">同步<span class="syncLabelExt">与合并</span></span>'+rightHtml
+ if($('cloudPullNum')){
+  $('cloudPullNum').textContent='↓'+pull
+  $('cloudPushNum').textContent='↑'+push
+  $('cloudPullHint').textContent=pull>0?'云端有 '+pull+' 条变更待拉取':'云端暂无新变更'
+  $('cloudPushHint').textContent=push>0?'本机有 '+push+' 条变更待推送':'本机变更已全部上传'
+  $('cloudPreviewBar').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.preset===state))
+ }
+}
+$('cloudPreviewBar').onclick=e=>{
+ const b=e.target.closest('button[data-preset]');if(!b)return
+ const p=b.dataset.preset
+ if(p==='both')Object.assign(cloudSyncDemo,{state:'both',pull:2,push:3})
+ else if(p==='pull')Object.assign(cloudSyncDemo,{state:'pull',pull:4,push:0})
+ else if(p==='push')Object.assign(cloudSyncDemo,{state:'push',pull:0,push:3})
+ else if(p==='synced')Object.assign(cloudSyncDemo,{state:'synced',pull:0,push:0})
+ else if(p==='syncing')Object.assign(cloudSyncDemo,{state:'syncing',pull:2,push:3})
+ else if(p==='error')Object.assign(cloudSyncDemo,{state:'error',pull:1,push:2})
+ renderSyncDeskBtn()
+}
+renderSyncDeskBtn()
 $('cloudHeading').insertAdjacentHTML('afterbegin',icon('刷新'))
 $('cloudClose').innerHTML=icon('清除')
 // 整次同步的演示记录独立于单条正文历史，仅保留在当前页面。
@@ -4686,6 +4786,8 @@ $('cloudForm').onsubmit=e=>{
  const time=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
  addCloudEntry(name,'今天 '+time,'本机',cloudBatches[cloudRound])
  $('cloudStatus').textContent='模拟同步成功 · 已添加到顶部'
+ Object.assign(cloudSyncDemo,{state:'synced',pull:0,push:0})
+ renderSyncDeskBtn()
  cloudRound=(cloudRound+1)%cloudBatches.length
  $('cloudTitle').value=''
  updateCloudForm()
